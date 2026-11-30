@@ -216,16 +216,24 @@ export function FinancialCalendar() {
           <Button
             variant="outline"
             size="sm"
-            className={cn("hidden h-10", view !== "grid" && "md:inline-flex", view === null && "xl:hidden")}
-            onClick={() => setView("grid")}
+            className="hidden h-10 md:inline-flex aria-pressed:bg-accent"
+            aria-pressed={view === "grid" ? true : view === "agenda" ? false : undefined}
+            onClick={(event) => {
+              setView("grid");
+              event.currentTarget.focus();
+            }}
           >
             Month grid
           </Button>
           <Button
             variant="outline"
             size="sm"
-            className={cn("hidden h-10", view === "grid" && "md:inline-flex", view === null && "xl:inline-flex")}
-            onClick={() => setView("agenda")}
+            className="hidden h-10 md:inline-flex aria-pressed:bg-accent"
+            aria-pressed={view === "agenda" ? true : view === "grid" ? false : undefined}
+            onClick={(event) => {
+              setView("agenda");
+              event.currentTarget.focus();
+            }}
           >
             Agenda
           </Button>
