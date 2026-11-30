@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/civil-date";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, FileText, Loader2, RefreshCw } from "lucide-react";
@@ -297,7 +298,7 @@ export default function DashboardPage() {
                       </span>
                       <span className="block truncate text-xs capitalize text-muted-foreground">
                         {tx.payee ? `${tx.category} · ` : null}
-                        {tx.type} · {new Date(tx.date).toLocaleDateString("en-GB")}
+                        {tx.type} · {formatCalendarDate(tx.date)}
                       </span>
                     </span>
                     <span

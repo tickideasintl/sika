@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import { CircleDollarSign, Edit2, PiggyBank, Plus, Trash2 } from "lucide-react";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
@@ -66,7 +67,7 @@ export function GoalsManagement() {
   const [activityForm, setActivityForm] = useState({
     type: "contribution" as "contribution" | "spending",
     amount: "",
-    occurredOn: new Date().toISOString().slice(0, 10),
+    occurredOn: localDateString(),
     notes: "",
   });
   const [formData, setFormData] = useState({
@@ -199,7 +200,7 @@ export function GoalsManagement() {
     setActivityForm({
       type: "contribution",
       amount: "",
-      occurredOn: new Date().toISOString().slice(0, 10),
+      occurredOn: localDateString(),
       notes: "",
     });
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -31,7 +32,7 @@ interface CalendarResponse {
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function currentPeriodMonth() {
-  return `${new Date().toISOString().slice(0, 7)}-01`;
+  return `${localDateString().slice(0, 7)}-01`;
 }
 
 function shiftMonth(periodMonth: string, offset: number) {
@@ -256,7 +257,7 @@ export function FinancialCalendar() {
               {days.map((day, index) => {
                 const events = day == null ? [] : (eventsByDay.get(day) ?? []);
                 const isToday =
-                  periodMonth === todayKey && day === today.getUTCDate();
+                  periodMonth === todayKey && day === today.getDate();
                 return (
                   <div
                     key={`${day ?? "blank"}-${index}`}

@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useMemo, useState } from "react";
 import { ArrowRight, CheckCircle2, Loader2, Plus, Trash2, WalletCards } from "lucide-react";
 import { useWorkspace } from "@/contexts/workspace-context";
@@ -53,8 +54,6 @@ const TYPE_CLASS: Partial<Record<FinancialAccountType, FinancialAccountClass>> =
   loan: "liability",
 };
 
-const today = new Date().toISOString().slice(0, 10);
-
 export function FinancialAccountsManagement() {
   const { activeWorkspace } = useWorkspace();
   const { toast } = useToast();
@@ -75,17 +74,17 @@ export function FinancialAccountsManagement() {
     accountType: "checking" as FinancialAccountType,
     accountClass: "asset" as FinancialAccountClass,
     openingBalance: "0",
-    openingDate: today,
+    openingDate: localDateString(),
   });
   const [transferForm, setTransferForm] = useState({
     fromAccountId: "",
     toAccountId: "",
     amount: "",
-    date: today,
+    date: localDateString(),
     notes: "",
   });
   const [reconcileForm, setReconcileForm] = useState({
-    statementDate: today,
+    statementDate: localDateString(),
     statementBalance: "",
   });
 
@@ -142,7 +141,7 @@ export function FinancialAccountsManagement() {
         accountType: "checking",
         accountClass: "asset",
         openingBalance: "0",
-        openingDate: today,
+        openingDate: localDateString(),
       });
       refresh();
     } catch (error) {
@@ -172,7 +171,7 @@ export function FinancialAccountsManagement() {
       });
       toast({ title: "Transfer recorded", description: "Both account balances have been updated." });
       setTransferOpen(false);
-      setTransferForm({ fromAccountId: "", toAccountId: "", amount: "", date: today, notes: "" });
+      setTransferForm({ fromAccountId: "", toAccountId: "", amount: "", date: localDateString(), notes: "" });
       refresh();
     } catch (error) {
       toast({
@@ -314,7 +313,7 @@ export function FinancialAccountsManagement() {
                       size="sm"
                       variant="outline"
                       onClick={() => {
-                        setReconcileForm({ statementDate: today, statementBalance: account.current_balance.toFixed(2) });
+                        setReconcileForm({ statementDate: localDateString(), statementBalance: account.current_balance.toFixed(2) });
                         setReconcileAccount(account);
                       }}
                     >
