@@ -12,7 +12,7 @@ import {
   normaliseRebillAmount,
   type RebillMode,
 } from "@/lib/rebill";
-import { formatUtcDate, getCurrentUtcDate } from "@/lib/outgoings-date";
+import { getCurrentUtcDate } from "@/lib/outgoings-date";
 import { assertChange } from "@/lib/recurring-money-occurrences";
 import {
   isScheduleActiveOnDate,
@@ -335,42 +335,6 @@ export async function recordAmountChange(
 
     if (!existing) throw new Error("Recurring outgoing not found or unauthorized");
 
-    const existingChanges = await tx
-      .select()
-      .from(recurringMoneyAmountChanges)
-      .where(
-        and(
-          eq(recurringMoneyAmountChanges.workspaceId, workspaceId),
-          eq(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyId),
-        ),
-      );
-
-    // Seed the prior baseline into history on the first recorded change so
-    // the user keeps a clear before/after trail.
-    if (existingChanges.length === 0 && Number(existing.amount) !== parsed.amount) {
-      const baselineDate = existing.startDate ?? formatUtcDate(existing.createdAt);
-      if (baselineDate < parsed.effectiveFrom) {
-        await tx
-          .insert(recurringMoneyAmountChanges)
-          .values({
-            id: genId(),
-            userId,
-            workspaceId,
-            recurringMoneyId,
-            amount: existing.amount,
-            effectiveFrom: baselineDate,
-            note: "Initial amount",
-            createdAt: existing.createdAt,
-          })
-          .onConflictDoNothing({
-            target: [
-              recurringMoneyAmountChanges.recurringMoneyId,
-              recurringMoneyAmountChanges.effectiveFrom,
-            ],
-          });
-      }
-    }
-
     const [change] = await tx
       .insert(recurringMoneyAmountChanges)
       .values({
@@ -415,25 +379,14 @@ export async function recordAmountChange(
       createdAt: row.createdAt,
     }));
 
+    // Keep recurring_outgoings.amount as the original base rate; callers resolve
+    // effective-dated amounts via resolveEffectiveAmount so deleting a change or
+    // projecting dates before effectiveFrom always falls back cleanly.
     const effectiveAmount = resolveEffectiveAmount(
       Number(existing.amount),
       amountChanges,
       asOfDate,
     );
-    if (effectiveAmount !== Number(existing.amount)) {
-      await tx
-        .update(recurringOutgoings)
-        .set({
-          amount: String(effectiveAmount),
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(recurringOutgoings.id, recurringMoneyId),
-            eq(recurringOutgoings.workspaceId, workspaceId),
-          ),
-        );
-    }
 
     return {
       change: {
@@ -514,20 +467,6 @@ export async function deleteAmountChange(
       amountChanges,
       asOfDate,
     );
-    if (effectiveAmount !== Number(existing.amount)) {
-      await tx
-        .update(recurringOutgoings)
-        .set({
-          amount: String(effectiveAmount),
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(recurringOutgoings.id, recurringMoneyId),
-            eq(recurringOutgoings.workspaceId, workspaceId),
-          ),
-        );
-    }
 
     return { amountChanges, effectiveAmount };
   });

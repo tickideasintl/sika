@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
@@ -14,6 +14,9 @@ import {
   type FrontedPayment,
   type RebillMode,
 } from "@/lib/rebill";
+import { getCurrentUtcDate } from "@/lib/outgoings-date";
+import { isScheduleActiveOnDate, resolveEffectiveAmount } from "@/lib/recurring-schedule";
+import { loadAmountChangesBySchedule } from "./recurring-outgoings";
 import {
   clientCreateSchema,
   clientUpdateSchema,
@@ -133,21 +136,22 @@ export async function listWithRollups(
     // yearly renewal would be reported as if it were charged every month.
     db
       .select({
+        id: recurringOutgoings.id,
         clientId: recurringOutgoings.clientId,
-        count: sql<number>`count(*)::int`,
-        monthly: sql<string>`coalesce(sum(${recurringOutgoings.amount}) filter (where ${recurringOutgoings.frequency} = 'monthly'), 0)`,
+        amount: recurringOutgoings.amount,
+        frequency: recurringOutgoings.frequency,
+        isActive: recurringOutgoings.isActive,
+        startDate: recurringOutgoings.startDate,
+        endDate: recurringOutgoings.endDate,
       })
       .from(recurringOutgoings)
       .where(
         and(
           eq(recurringOutgoings.workspaceId, workspaceId),
           eq(recurringOutgoings.isActive, true),
-          sql`(${recurringOutgoings.startDate} IS NULL OR ${recurringOutgoings.startDate} <= CURRENT_DATE)`,
-          sql`(${recurringOutgoings.endDate} IS NULL OR ${recurringOutgoings.endDate} >= CURRENT_DATE)`,
           inArray(recurringOutgoings.clientId, ids),
         ),
-      )
-      .groupBy(recurringOutgoings.clientId),
+      ),
     // One-off money tagged straight to a client.
     db
       .select({
@@ -189,11 +193,33 @@ export async function listWithRollups(
     target.set(row.clientId, list);
   }
 
-  const services = new Map(
-    serviceRows
-      .filter((row): row is typeof row & { clientId: string } => row.clientId !== null)
-      .map((row) => [row.clientId, { count: row.count, monthly: Number(row.monthly) }]),
+  const today = getCurrentUtcDate();
+  const activeServiceRows = serviceRows.filter(
+    (row): row is typeof row & { clientId: string } =>
+      row.clientId !== null &&
+      isScheduleActiveOnDate(
+        { isActive: row.isActive, startDate: row.startDate, endDate: row.endDate },
+        today,
+      ),
   );
+  const amountChangesBySchedule = await loadAmountChangesBySchedule(
+    workspaceId,
+    activeServiceRows.map((row) => row.id),
+  );
+  const services = new Map<string, { count: number; monthly: number }>();
+  for (const row of activeServiceRows) {
+    const entry = services.get(row.clientId) ?? { count: 0, monthly: 0 };
+    entry.count += 1;
+    if (row.frequency === "monthly") {
+      const effectiveAmount = resolveEffectiveAmount(
+        Number(row.amount),
+        amountChangesBySchedule.get(row.id) ?? [],
+        today,
+      );
+      entry.monthly += effectiveAmount;
+    }
+    services.set(row.clientId, entry);
+  }
 
   return rows.map((row) => {
     const service = services.get(row.id);
