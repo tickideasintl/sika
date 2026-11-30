@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -67,15 +68,13 @@ function ordinal(day: number) {
 }
 
 function formatPeriod(start: string, end: string) {
-  const from = new Date(start);
-  const to = new Date(end);
-  const sameYear = from.getFullYear() === to.getFullYear();
-  const fromLabel = from.toLocaleDateString("en-GB", {
+  const sameYear = start.slice(0, 4) === end.slice(0, 4);
+  const fromLabel = formatCalendarDate(start, {
     day: "numeric",
     month: "short",
     ...(sameYear ? {} : { year: "numeric" }),
   });
-  const toLabel = to.toLocaleDateString("en-GB", {
+  const toLabel = formatCalendarDate(end, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -289,7 +288,7 @@ export function DebtDetail({ debtId }: { debtId: string }) {
                             {statement.due_date && (
                               <p className="truncate text-[11.5px] text-muted-foreground">
                                 Due{" "}
-                                {new Date(statement.due_date).toLocaleDateString("en-GB", {
+                                {formatCalendarDate(statement.due_date, {
                                   day: "numeric",
                                   month: "short",
                                 })}
@@ -486,7 +485,7 @@ export function DebtDetail({ debtId }: { debtId: string }) {
                     >
                       <CalendarDays className="size-3.5 flex-none text-muted-foreground" />
                       <span className="flex-1 text-[12.5px] text-muted-foreground tabular-nums">
-                        {new Date(payment.paid_at).toLocaleDateString("en-GB")}
+                        {formatCalendarDate(payment.paid_at)}
                         {payment.notes && (
                           <span className="ml-2 text-foreground">{payment.notes}</span>
                         )}
@@ -573,7 +572,7 @@ function PaymentDialog({
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [amount, setAmount] = useState("");
-  const [paidAt, setPaidAt] = useState(new Date().toISOString().slice(0, 10));
+  const [paidAt, setPaidAt] = useState(localDateString());
   const [notes, setNotes] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {

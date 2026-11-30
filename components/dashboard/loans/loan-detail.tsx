@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -137,7 +138,7 @@ export function LoanDetail({ loanId }: { loanId: string }) {
   const overdue =
     data.expected_payback_date != null &&
     interest.settled_on == null &&
-    data.expected_payback_date < new Date().toISOString().slice(0, 10);
+    data.expected_payback_date < localDateString();
 
   // The overrun is the whole point of the page: what they agreed to versus what
   // it has actually reached.

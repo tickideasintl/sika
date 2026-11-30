@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -83,7 +84,7 @@ export function LoansGivenManagement() {
   const [formData, setFormData] = useState<LoanFormData>({
     borrowerName: "",
     amount: "",
-    loanDate: new Date().toISOString().split("T")[0],
+    loanDate: localDateString(),
     expectedPaybackDate: "",
     interestRate: "",
     notes: "",
@@ -93,7 +94,7 @@ export function LoansGivenManagement() {
     setFormData({
       borrowerName: "",
       amount: "",
-      loanDate: new Date().toISOString().split("T")[0],
+      loanDate: localDateString(),
       expectedPaybackDate: "",
       interestRate: "",
       notes: "",
@@ -200,7 +201,7 @@ export function LoansGivenManagement() {
   const isOverdue = (item: ApiLoanGiven) => {
     if (!item.expected_payback_date) return false;
     if (item.status === "fully_repaid") return false;
-    return new Date(item.expected_payback_date) < new Date();
+    return item.expected_payback_date < localDateString();
   };
 
   if (loading) {
@@ -410,7 +411,7 @@ export function LoansGivenManagement() {
                       Loan Date
                     </span>
                     <span className="font-medium">
-                      {new Date(item.loan_date).toLocaleDateString("en-GB")}
+                      {formatCalendarDate(item.loan_date)}
                     </span>
                   </div>
 
@@ -426,7 +427,7 @@ export function LoansGivenManagement() {
                         }`}
                       >
                         {overdue && <AlertTriangle className="size-3" />}
-                        {new Date(item.expected_payback_date).toLocaleDateString("en-GB")}
+                        {formatCalendarDate(item.expected_payback_date)}
                         {overdue && (
                           <span className="text-xs ml-1">(overdue)</span>
                         )}

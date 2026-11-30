@@ -32,24 +32,24 @@ export default function SettingsPage() {
         <SettingsNav sections={sections} />
 
         <div className="flex min-w-0 flex-col gap-[18px]">
-          <section id="workspace-members" className="scroll-mt-6">
+          <section id="workspace-members" tabIndex={-1} className="scroll-mt-6">
             <WorkspaceMembersSettings />
           </section>
 
-          <section id="notifications" className="scroll-mt-6 space-y-[18px]">
+          <section id="notifications" tabIndex={-1} className="scroll-mt-6 space-y-[18px]">
             <PushNotificationSettings />
             <EmailNotificationSettings />
           </section>
 
-          <section id="data-resilience" className="scroll-mt-6">
+          <section id="data-resilience" tabIndex={-1} className="scroll-mt-6">
             <BackupStatusSettings />
           </section>
 
-          <section id="ai-provider" className="scroll-mt-6">
+          <section id="ai-provider" tabIndex={-1} className="scroll-mt-6">
             <AIProviderSettings />
           </section>
 
-          <section id="projected-income" className="scroll-mt-6 space-y-4">
+          <section id="projected-income" tabIndex={-1} className="scroll-mt-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
                 Projected income
@@ -63,7 +63,7 @@ export default function SettingsPage() {
             <ProjectedIncomeManagement />
           </section>
 
-          <section id="budgets" className="scroll-mt-6 space-y-4">
+          <section id="budgets" tabIndex={-1} className="scroll-mt-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
                 Budgets
@@ -75,7 +75,7 @@ export default function SettingsPage() {
             <BudgetManagement />
           </section>
 
-          <section id="categories" className="scroll-mt-6 space-y-4">
+          <section id="categories" tabIndex={-1} className="scroll-mt-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
                 Categories
@@ -88,7 +88,7 @@ export default function SettingsPage() {
             <CategoryManagement />
           </section>
 
-          <section id="transaction-rules" className="scroll-mt-6 space-y-4">
+          <section id="transaction-rules" tabIndex={-1} className="scroll-mt-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
                 Transaction rules
@@ -100,7 +100,7 @@ export default function SettingsPage() {
             <TransactionRulesManagement />
           </section>
 
-          <section id="goals" className="scroll-mt-6 space-y-4">
+          <section id="goals" tabIndex={-1} className="scroll-mt-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
                 Goals
