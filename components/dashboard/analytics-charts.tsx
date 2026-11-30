@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/utils";
+import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import { buildMonthlySeries, buildReportChartAxis, type MonthlySeriesPoint } from "@/lib/report-series";
@@ -264,12 +265,7 @@ export function AnalyticsCharts() {
         url += `&startDate=${startDate}&endDate=${endDate}`;
       }
 
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error("Failed to load analytics");
-      }
-
-      const data = (await response.json()) as AnalyticsData;
+      const data = await apiFetch<AnalyticsData>(url);
       setAnalytics(data);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Failed to load analytics";
