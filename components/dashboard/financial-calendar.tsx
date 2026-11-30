@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -30,6 +30,21 @@ interface CalendarResponse {
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DEFAULT_GRID_QUERY = "(min-width: 80rem)";
+
+function subscribeDefaultGrid(onChange: () => void) {
+  const query = window.matchMedia(DEFAULT_GRID_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function getDefaultGrid() {
+  return window.matchMedia(DEFAULT_GRID_QUERY).matches;
+}
+
+function getServerDefaultGrid() {
+  return false;
+}
 
 function currentPeriodMonth() {
   return `${new Date().toISOString().slice(0, 7)}-01`;
@@ -122,6 +137,7 @@ export function FinancialCalendar() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"grid" | "agenda" | null>(null);
+  const defaultGrid = useSyncExternalStore(subscribeDefaultGrid, getDefaultGrid, getServerDefaultGrid);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
@@ -175,6 +191,7 @@ export function FinancialCalendar() {
   }, [data]);
   const today = new Date();
   const todayKey = currentPeriodMonth();
+  const gridActive = view === "grid" || (view === null && defaultGrid);
   const gridVisibility = view === "grid" ? "hidden md:block" : view === "agenda" ? "hidden" : "hidden xl:block";
   const agendaVisibility = view === "grid" ? "md:hidden" : view === "agenda" ? "" : "xl:hidden";
   const dayEvents = selectedDay == null ? [] : eventsByDay.get(selectedDay) ?? [];
@@ -217,7 +234,7 @@ export function FinancialCalendar() {
             variant="outline"
             size="sm"
             className="hidden h-10 md:inline-flex aria-pressed:bg-accent"
-            aria-pressed={view === "grid" ? true : view === "agenda" ? false : undefined}
+            aria-pressed={gridActive}
             onClick={(event) => {
               setView("grid");
               event.currentTarget.focus();
@@ -229,7 +246,7 @@ export function FinancialCalendar() {
             variant="outline"
             size="sm"
             className="hidden h-10 md:inline-flex aria-pressed:bg-accent"
-            aria-pressed={view === "agenda" ? true : view === "grid" ? false : undefined}
+            aria-pressed={!gridActive}
             onClick={(event) => {
               setView("agenda");
               event.currentTarget.focus();
