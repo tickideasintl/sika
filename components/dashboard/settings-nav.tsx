@@ -47,14 +47,17 @@ export function SettingsNav({ sections }: { sections: SettingsSection[] }) {
       <label className="block space-y-1.5 text-sm font-medium lg:hidden">
         Settings section
         <select
-          value={activeId ?? ""}
+          value=""
           onChange={(event) => {
             const id = event.target.value;
+            if (!id) return;
             setActiveId(id);
-            window.location.hash = id;
+            if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
+            document.getElementById(id)?.scrollIntoView();
           }}
           className="block h-11 w-full rounded-xl border border-border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
+          <option value="" disabled>Jump to a section</option>
           {sections.map((section) => (
             <option key={section.id} value={section.id}>{section.label}</option>
           ))}
