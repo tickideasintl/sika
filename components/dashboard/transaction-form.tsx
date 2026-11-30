@@ -25,6 +25,7 @@ import {
 import { GivingSupportingDocuments } from "./giving/giving-supporting-documents";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
+import { localDateString } from "@/lib/civil-date";
 import { receiptUpdate } from "@/lib/receipt-update";
 import type {
   ApiFinancialAccount,
@@ -100,7 +101,7 @@ export function TransactionForm({
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     amount: "",
-    date: new Date().toISOString().split("T")[0],
+    date: localDateString(),
     type: defaultType,
     accountId: NO_ACCOUNT,
     status: "cleared" as TransactionStatus,
@@ -140,7 +141,7 @@ export function TransactionForm({
 
     setFormData({
       amount: "",
-      date: new Date().toISOString().split("T")[0],
+      date: localDateString(),
       type: defaultType,
       accountId: NO_ACCOUNT,
       status: "cleared",
