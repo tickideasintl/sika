@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn, formatCurrency } from "@/lib/utils";
 import { getDueState } from "@/lib/outgoings-date";
+import { getOccurrenceDueDay } from "@/lib/recurring-schedule";
 import { useDebtDueDates } from "@/hooks/use-debt-due-dates";
 import { attentionRowLink, EmptyState } from "@/components/dashboard/panel";
 import {
@@ -32,7 +33,12 @@ type RecurringMoneyItem = {
   is_active: boolean
   day_of_month: number
   frequency: string
-  occurrence: { expected_amount?: number; recorded_amount: number; outstanding_amount: number } | null
+  occurrence: {
+    due_date?: string
+    expected_amount?: number
+    recorded_amount: number
+    outstanding_amount: number
+  } | null
 }
 
 interface OutgoingsResponse {
@@ -102,7 +108,7 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
       if (!outgoing.is_active || !outgoing.occurrence || itemIsPaid(outgoing)) continue;
 
       const { dueDate, daysUntilDue, urgency, isDueNow } = getDueState(
-        outgoing.day_of_month,
+        getOccurrenceDueDay(outgoing.day_of_month, outgoing.occurrence.due_date),
         false,
         now
       );
@@ -119,7 +125,7 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
           day: "numeric",
           month: "short",
         })} · ${outgoing.frequency}`,
-        amount: outgoing.occurrence.expected_amount ?? outgoing.amount,
+        amount: outgoing.occurrence.outstanding_amount,
         icon: overdue ? AlertCircle : Clock,
         tone: "obligation",
         rank: overdue ? 0 : 1,

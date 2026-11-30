@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   getNextScheduledAmountChange,
+  getOccurrenceDueDay,
   isDateWithinScheduleBounds,
   isScheduleActiveOnDate,
   isScheduleEndedAsOf,
@@ -84,5 +85,12 @@ describe("recurring schedule lifecycle helpers", () => {
       effectiveFrom: "2026-09-01",
     });
     assert.equal(getNextScheduledAmountChange(changes, "2026-09-01"), null);
+  });
+
+  it("extracts occurrence due day from frozen due_date before falling back to dayOfMonth", () => {
+    assert.equal(getOccurrenceDueDay(25, "2026-11-05"), 5);
+    assert.equal(getOccurrenceDueDay(25, null), 25);
+    assert.equal(getOccurrenceDueDay(25, undefined), 25);
+    assert.equal(getOccurrenceDueDay(25, "invalid"), 25);
   });
 });

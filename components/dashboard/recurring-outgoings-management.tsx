@@ -28,7 +28,7 @@ import {
   getCurrentUtcDate,
   getDueState,
 } from "@/lib/outgoings-date";
-import { isScheduleEndedAsOf } from "@/lib/recurring-schedule";
+import { getOccurrenceDueDay, isScheduleEndedAsOf } from "@/lib/recurring-schedule";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -564,17 +564,18 @@ export function RecurringOutgoingsManagement() {
   const endedOutgoings = outgoings
     .filter((o) => isScheduleEndedAsOf({ isActive: o.is_active, endDate: o.end_date }, today))
     .sort((a, b) => (b.end_date ?? "").localeCompare(a.end_date ?? "") || a.name.localeCompare(b.name));
-  const dueThisMonth = activeOutgoings.filter((o) => o.occurrence !== null);
+  const dueThisMonth = outgoings.filter((o) => o.occurrence !== null);
   const paidCount = dueThisMonth.filter((o) => itemIsPaid(o)).length;
   const overdueCount = dueThisMonth.filter(
     (o) =>
       !itemIsPaid(o) &&
-      getDueState(o.day_of_month, false).urgency === "overdue",
+      getDueState(getOccurrenceDueDay(o.day_of_month, o.occurrence?.due_date), false).urgency ===
+        "overdue",
   ).length;
   const upcomingCount = dueThisMonth.length - paidCount - overdueCount;
   const unpaidTotal = dueThisMonth
     .filter((o) => !itemIsPaid(o))
-    .reduce((sum, o) => sum + (o.occurrence?.expected_amount ?? o.amount), 0);
+    .reduce((sum, o) => sum + (o.occurrence?.outstanding_amount ?? o.amount), 0);
   // Share of income needs income, which this endpoint does not carry.
   const shareOfIncome =
     monthlyIncome && monthlyIncome > 0
@@ -974,7 +975,11 @@ export function RecurringOutgoingsManagement() {
                 ),
               );
               const hasOccurrence = item.occurrence !== null;
-              const due = getDueState(item.day_of_month, isPaid);
+              const effectiveDueDay = getOccurrenceDueDay(
+                item.day_of_month,
+                item.occurrence?.due_date,
+              );
+              const due = getDueState(effectiveDueDay, isPaid);
               const isOverdue = hasOccurrence && !isPaid && item.is_active && due.urgency === "overdue";
               const isToday = hasOccurrence && !isPaid && item.is_active && due.urgency === "today";
               const isLogging = loggingPayment === item.id;
@@ -1175,69 +1180,111 @@ export function RecurringOutgoingsManagement() {
             </h2>
           </div>
           <ul>
-            {endedOutgoings.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-t border-border/60 px-5 py-3 opacity-75 sm:px-6"
-              >
-                <span className="w-9 flex-none text-center text-xs text-muted-foreground tabular-nums">
-                  {item.day_of_month}
-                  {getOrdinalSuffix(item.day_of_month)}
-                </span>
+            {endedOutgoings.map((item) => {
+              const hasOccurrence = item.occurrence !== null;
+              const isPaid = itemIsPaid(item);
+              const canUndo = Boolean(
+                item.occurrence?.settlements.some(
+                  (settlement) => settlement.provenance === "lifecycle-created",
+                ),
+              );
+              const isLogging = loggingPayment === item.id;
+              const displayAmount = item.occurrence?.expected_amount ?? item.amount;
 
-                <CalendarOff className="size-4 flex-none text-muted-foreground" />
-
-                <span className="min-w-[7rem] flex-1">
-                  <span className="block truncate text-[13.5px] font-medium text-muted-foreground">
-                    {item.name}
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-t border-border/60 px-5 py-3 opacity-75 sm:px-6"
+                >
+                  <span className="w-9 flex-none text-center text-xs text-muted-foreground tabular-nums">
+                    {item.day_of_month}
+                    {getOrdinalSuffix(item.day_of_month)}
                   </span>
-                  <span className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted-foreground">
-                    <span>
-                      {item.end_date
-                        ? `Ended ${formatShortDate(item.end_date)}`
-                        : "Paused"}
+
+                  <CalendarOff className="size-4 flex-none text-muted-foreground" />
+
+                  <span className="min-w-[7rem] flex-1">
+                    <span className="block truncate text-[13.5px] font-medium text-muted-foreground">
+                      {item.name}
                     </span>
-                    {item.category && <span>· {item.category}</span>}
+                    <span className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted-foreground">
+                      <span>
+                        {item.end_date
+                          ? `Ended ${formatShortDate(item.end_date)}`
+                          : "Paused"}
+                      </span>
+                      {item.category && <span>· {item.category}</span>}
+                      {hasOccurrence && !isPaid && (
+                        <span className="text-obligation">· Final bill unpaid</span>
+                      )}
+                    </span>
                   </span>
-                </span>
 
-                <span className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2 sm:w-auto sm:flex-nowrap">
-                  <span className="flex-none text-right text-sm font-semibold text-muted-foreground tabular-nums sm:w-[96px]">
-                    {formatCurrency(item.amount)}
-                  </span>
+                  <span className="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-2 sm:w-auto sm:flex-nowrap">
+                    <span className="flex-none text-right text-sm font-semibold text-muted-foreground tabular-nums sm:w-[96px]">
+                      {formatCurrency(displayAmount)}
+                    </span>
 
-                  <span className="flex flex-none items-center gap-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8 px-2.5 text-xs"
-                      onClick={() => handleResume(item)}
-                    >
-                      <RotateCcw className="mr-1 size-3" />
-                      Resume
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-8"
-                      aria-label={`Edit ${item.name}`}
-                      onClick={() => openEditDialog(item)}
-                    >
-                      <Edit2 className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-8 text-destructive hover:text-destructive"
-                      aria-label={`Delete ${item.name}`}
-                      onClick={() => handleDelete(item)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    <span className="flex flex-none items-center gap-1">
+                      {hasOccurrence &&
+                        (isPaid && canUndo ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2 text-xs text-muted-foreground"
+                            onClick={() => handleUndoPayment(item)}
+                          >
+                            <Undo2 className="size-3" />
+                            Undo
+                          </Button>
+                        ) : !isPaid ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 px-2.5 text-xs"
+                            disabled={isLogging}
+                            onClick={() => handleLogPayment(item)}
+                          >
+                            {isLogging ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : (
+                              <Circle className="size-3" />
+                            )}
+                            Log paid
+                          </Button>
+                        ) : null)}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => handleResume(item)}
+                      >
+                        <RotateCcw className="mr-1 size-3" />
+                        Resume
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-8"
+                        aria-label={`Edit ${item.name}`}
+                        onClick={() => openEditDialog(item)}
+                      >
+                        <Edit2 className="size-3.5" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-8 text-destructive hover:text-destructive"
+                        aria-label={`Delete ${item.name}`}
+                        onClick={() => handleDelete(item)}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </span>
                   </span>
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

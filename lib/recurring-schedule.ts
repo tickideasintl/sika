@@ -77,3 +77,18 @@ export function getNextScheduledAmountChange<T extends AmountChangePoint>(
   }
   return next;
 }
+
+/**
+ * Extract the day-of-month from a frozen/projected occurrence `due_date`
+ * (`YYYY-MM-DD`), falling back to the schedule's `dayOfMonth`.
+ */
+export function getOccurrenceDueDay(
+  dayOfMonth: number,
+  dueDate?: string | null,
+): number {
+  if (dueDate && /^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    const parsed = Number(dueDate.slice(8, 10));
+    if (parsed >= 1 && parsed <= 31) return parsed;
+  }
+  return dayOfMonth;
+}
