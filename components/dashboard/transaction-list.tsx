@@ -587,7 +587,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                 <label className="-ml-2 flex min-h-10 cursor-pointer items-center gap-3 px-2">
                   <input
                     type="checkbox"
-                    aria-label="Select all transactions on this page"
+                    aria-label="Select all on page"
                     checked={transactions.length > 0 && transactions.every((transaction) => selectedIds.has(transaction.id))}
                     onChange={(event) => setSelectedIds(event.target.checked ? new Set(transactions.map((transaction) => transaction.id)) : new Set())}
                     className="size-4 accent-primary"
