@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2, Camera, ChevronDown } from "lucide-react";
 import {
   Dialog,
@@ -99,6 +99,7 @@ export function TransactionForm({
   const [loading, setLoading] = useState(false);
   const [categoryValidationAttempted, setCategoryValidationAttempted] = useState(false);
   const categoryErrorId = useId();
+  const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
@@ -198,6 +199,8 @@ export function TransactionForm({
 
     if (!hasCategory) {
       setCategoryValidationAttempted(true);
+      categoryTrigger.current?.scrollIntoView({ block: "center" });
+      categoryTrigger.current?.focus({ preventScroll: true });
       return;
     }
 
@@ -329,6 +332,7 @@ export function TransactionForm({
                 onValueChange={(value) => setFormData((prev) => ({ ...prev, category: value }))}
               >
                 <SelectTrigger
+                  ref={categoryTrigger}
                   id="category"
                   aria-required="true"
                   aria-label="Category"
