@@ -12,7 +12,6 @@ export async function getTransactionStatement(
       workspaceName: workspaces.name,
       workspaceCurrency: workspaces.currency,
       accountName: financialAccounts.name,
-      accountCurrency: financialAccounts.currency,
       transaction: {
         id: transactions.id,
         date: transactions.date,
@@ -48,7 +47,7 @@ export async function getTransactionStatement(
       ...row.transaction,
       accountId: row.accountName === null ? null : row.transaction.accountId,
       accountName: row.accountName,
-      currency: row.accountCurrency ?? row.workspaceCurrency,
+      currency: workspace.workspaceCurrency,
     }] : []),
   };
 }
