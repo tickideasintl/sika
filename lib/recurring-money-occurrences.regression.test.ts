@@ -99,12 +99,13 @@ describe(
         const rollover = createRecurringMoneyOccurrences(fixedClock("2028-04-01T00:30:00Z"));
         assert.equal((await rollover.month(workspaceId, "2028-03-01")).occurrences.length, 0);
         assert.equal(
-          (await rollover.month(workspaceId, "2028-03-01", 7 * 60)).occurrences[0]?.state,
+          (await rollover.month(workspaceId, "2028-03-01", "2028-03-31")).occurrences[0]?.state,
           "projected",
           "March is still current west of UTC when the UTC clock rolls into April",
         );
+        assert.equal((await rollover.month(workspaceId, "2028-02-01", "2028-03-31")).occurrences.length, 0);
         const eastward = createRecurringMoneyOccurrences(fixedClock("2028-03-31T12:30:00Z"));
-        assert.equal((await eastward.month(workspaceId, "2028-03-01", -14 * 60)).occurrences.length, 0);
+        assert.equal((await eastward.month(workspaceId, "2028-03-01", "2028-04-01")).occurrences.length, 0);
         await assert.rejects(
           () =>
             occurrences.revise(workspaceId, {

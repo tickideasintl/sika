@@ -234,12 +234,12 @@ async function listDebtEvents(workspaceId: string, periodMonth: string) {
 }
 
 /** Return one workspace month without adding expectations to the ledger. */
-export async function getMonth(workspaceId: string, periodMonth: string, timeZoneOffset = 0) {
+export async function getMonth(workspaceId: string, periodMonth: string, localToday?: string) {
   workspaceIdSchema.parse(workspaceId);
   periodMonthSchema.parse(periodMonth);
 
   const [occurrences, debtEvents] = await Promise.all([
-    recurringMoneyOccurrences.month(workspaceId, periodMonth, timeZoneOffset),
+    recurringMoneyOccurrences.month(workspaceId, periodMonth, localToday),
     listDebtEvents(workspaceId, periodMonth),
   ]);
   const recurringEvents: FinancialCalendarEvent[] = occurrences.occurrences.map((occurrence) => ({
