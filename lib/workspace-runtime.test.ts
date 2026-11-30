@@ -64,6 +64,12 @@ it("refresh keeps the selected workspace and clears missing/empty membership", (
   assert.equal(resolveWorkspace([], "b"), null);
 });
 
+it("loads Reports analytics through the workspace-aware request helper", () => {
+  const reports = readFileSync(new URL("../components/dashboard/analytics-charts.tsx", import.meta.url), "utf8");
+  assert.match(reports, /\bapiFetch<AnalyticsData>\(url\)/);
+  assert.doesNotMatch(reports, /\bfetch\(/);
+});
+
 it("scans multipart receipts and saves their keys in the same non-default workspace", async () => {
   bindWorkspace({ id: "business-workspace", currency: "GBP" });
   const upload = new FormData();
