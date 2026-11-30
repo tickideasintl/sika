@@ -169,7 +169,7 @@ export function TransactionForm({
       amount: data.amount ? data.amount.toString() : prev.amount,
       date: data.date || prev.date,
       type: "expense",
-      category: data.category || prev.category,
+      category: categories?.find((cat) => cat.type === "expense" && cat.name === data.category)?.name ?? "",
       payee: data.vendor || prev.payee,
     }));
 
@@ -187,7 +187,7 @@ export function TransactionForm({
       return;
     }
 
-    if (!formData.category) {
+    if (!formData.category || (!transaction && !filteredCategories.some((cat) => cat.name === formData.category))) {
       toast({ title: "Error", description: "Please select a category", variant: "destructive" });
       return;
     }
