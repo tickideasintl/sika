@@ -581,7 +581,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
           ) : (
             <div>
               <div
-                className="hidden gap-4 px-6 py-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground xl:grid xl:grid-cols-[var(--cols)]"
+                className="hidden gap-4 px-6 py-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground sm:flex xl:grid xl:grid-cols-[var(--cols)]"
                 style={{ "--cols": TX_COLUMNS } as React.CSSProperties}
               >
                 <label className="-ml-2 flex min-h-10 cursor-pointer items-center gap-3 px-2">
@@ -592,11 +592,12 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                     onChange={(event) => setSelectedIds(event.target.checked ? new Set(transactions.map((transaction) => transaction.id)) : new Set())}
                     className="size-4 accent-primary"
                   />
-                  Payee / category
+                  <span className="xl:hidden">Select all on page</span>
+                  <span className="hidden xl:inline">Payee / category</span>
                 </label>
-                <span>Tags</span>
-                <span>Date</span>
-                <span className="text-right">Amount</span>
+                <span className="hidden xl:inline">Tags</span>
+                <span className="hidden xl:inline">Date</span>
+                <span className="hidden text-right xl:inline">Amount</span>
                 <span className="sr-only">Actions</span>
               </div>
 
