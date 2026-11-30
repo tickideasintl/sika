@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import {
   Plus,
@@ -43,7 +44,7 @@ export function RepaymentSection({ loanId, onChanged }: RepaymentSectionProps) {
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
     amount: "",
-    repaymentDate: new Date().toISOString().split("T")[0],
+    repaymentDate: localDateString(),
     notes: "",
   });
 
@@ -71,7 +72,7 @@ export function RepaymentSection({ loanId, onChanged }: RepaymentSectionProps) {
       setIsAddOpen(false);
       setFormData({
         amount: "",
-        repaymentDate: new Date().toISOString().split("T")[0],
+        repaymentDate: localDateString(),
         notes: "",
       });
       refresh();
@@ -192,7 +193,7 @@ export function RepaymentSection({ loanId, onChanged }: RepaymentSectionProps) {
                     {formatCurrency(repayment.amount)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(repayment.repayment_date).toLocaleDateString("en-GB")}
+                    {formatCalendarDate(repayment.repayment_date)}
                     {repayment.notes && (
                       <span className="ml-2">{repayment.notes}</span>
                     )}

@@ -235,7 +235,7 @@ export function TransactionForm({
           formData.givingDesignationId !== NO_GIVING_DESIGNATION
             ? formData.givingDesignationId
             : null,
-        notes: formData.notes || undefined,
+        notes: formData.notes || null,
         tags: formData.tags
           .split(",")
           .map((tag) => tag.trim())
@@ -274,7 +274,7 @@ export function TransactionForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{transaction ? "Edit transaction" : "Add transaction"}</DialogTitle>
           <DialogDescription>

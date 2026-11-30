@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,7 +72,7 @@ export function GivingCommitments() {
   const [designationId, setDesignationId] = useState(NO_DESIGNATION);
   const [amount, setAmount] = useState("");
   const [frequency, setFrequency] = useState<GivingCommitmentFrequency>("monthly");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(localDateString());
   const [endDate, setEndDate] = useState("");
   const [saving, setSaving] = useState(false);
 
