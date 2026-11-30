@@ -1,7 +1,7 @@
 "use client";
 
 import { localDateString } from "@/lib/civil-date";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Loader2, Plus, Trash2, WalletCards } from "lucide-react";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { apiFetch, useApiQuery } from "@/hooks/use-api";
@@ -67,6 +67,8 @@ export function FinancialAccountsManagement() {
 
   const [accountOpen, setAccountOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const accountDraftEdited = useRef(false);
+  const transferDraftEdited = useRef(false);
   const [reconcileAccount, setReconcileAccount] = useState<ApiFinancialAccount | null>(null);
   const [saving, setSaving] = useState(false);
   const [accountForm, setAccountForm] = useState({
@@ -109,23 +111,36 @@ export function FinancialAccountsManagement() {
   };
 
   const openAccountDialog = () => {
-    const openingDate = localDateString();
-    setAccountForm((current) => ({ ...current, openingDate }));
+    if (!accountDraftEdited.current) {
+      const openingDate = localDateString();
+      setAccountForm((current) => ({ ...current, openingDate }));
+    }
     setAccountOpen(true);
   };
 
   const openTransferDialog = () => {
-    const date = localDateString();
-    setTransferForm((current) => ({ ...current, date }));
+    if (!transferDraftEdited.current) {
+      const date = localDateString();
+      setTransferForm((current) => ({ ...current, date }));
+    }
     setTransferOpen(true);
   };
 
+  const editAccountForm = (changes: Partial<typeof accountForm>) => {
+    accountDraftEdited.current = true;
+    setAccountForm((current) => ({ ...current, ...changes }));
+  };
+
+  const editTransferForm = (changes: Partial<typeof transferForm>) => {
+    transferDraftEdited.current = true;
+    setTransferForm((current) => ({ ...current, ...changes }));
+  };
+
   const changeAccountType = (accountType: FinancialAccountType) => {
-    setAccountForm((current) => ({
-      ...current,
+    editAccountForm({
       accountType,
-      accountClass: TYPE_CLASS[accountType] ?? current.accountClass,
-    }));
+      accountClass: TYPE_CLASS[accountType] ?? accountForm.accountClass,
+    });
   };
 
   const createAccount = async (event: React.FormEvent) => {
@@ -148,6 +163,7 @@ export function FinancialAccountsManagement() {
       });
       toast({ title: "Account added", description: `${accountForm.name} is ready to use.` });
       setAccountOpen(false);
+      accountDraftEdited.current = false;
       setAccountForm({
         name: "",
         accountType: "checking",
@@ -183,6 +199,7 @@ export function FinancialAccountsManagement() {
       });
       toast({ title: "Transfer recorded", description: "Both account balances have been updated." });
       setTransferOpen(false);
+      transferDraftEdited.current = false;
       setTransferForm({ fromAccountId: "", toAccountId: "", amount: "", date: localDateString(), notes: "" });
       refresh();
     } catch (error) {
@@ -369,7 +386,7 @@ export function FinancialAccountsManagement() {
             <DialogDescription>The opening balance is the amount held—or owed—on the opening date.</DialogDescription>
           </DialogHeader>
           <form onSubmit={createAccount} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="account-name">Name</Label><Input id="account-name" value={accountForm.name} onChange={(e) => setAccountForm((v) => ({ ...v, name: e.target.value }))} placeholder="Main current account" required /></div>
+            <div className="space-y-2"><Label htmlFor="account-name">Name</Label><Input id="account-name" value={accountForm.name} onChange={(e) => editAccountForm({ name: e.target.value })} placeholder="Main current account" required /></div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Type</Label>
@@ -380,13 +397,13 @@ export function FinancialAccountsManagement() {
               </div>
               <div className="space-y-2">
                 <Label>Class</Label>
-                <Select value={accountForm.accountClass} onValueChange={(value) => setAccountForm((v) => ({ ...v, accountClass: value as FinancialAccountClass }))} disabled={accountForm.accountType !== "other"}>
+                <Select value={accountForm.accountClass} onValueChange={(value) => editAccountForm({ accountClass: value as FinancialAccountClass })} disabled={accountForm.accountType !== "other"}>
                   <SelectTrigger aria-label="Account class"><SelectValue /></SelectTrigger>
                   <SelectContent><SelectItem value="asset">Asset</SelectItem><SelectItem value="liability">Liability</SelectItem></SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2"><Label htmlFor="opening-balance">Opening balance</Label><Input id="opening-balance" type="number" min="0" step="0.01" value={accountForm.openingBalance} onChange={(e) => setAccountForm((v) => ({ ...v, openingBalance: e.target.value }))} required /></div>
-              <div className="space-y-2"><Label htmlFor="opening-date">Opening date</Label><Input id="opening-date" type="date" value={accountForm.openingDate} onChange={(e) => setAccountForm((v) => ({ ...v, openingDate: e.target.value }))} required /></div>
+              <div className="space-y-2"><Label htmlFor="opening-balance">Opening balance</Label><Input id="opening-balance" type="number" min="0" step="0.01" value={accountForm.openingBalance} onChange={(e) => editAccountForm({ openingBalance: e.target.value })} required /></div>
+              <div className="space-y-2"><Label htmlFor="opening-date">Opening date</Label><Input id="opening-date" type="date" value={accountForm.openingDate} onChange={(e) => editAccountForm({ openingDate: e.target.value })} required /></div>
             </div>
             <DialogFooter><Button type="submit" disabled={saving}>{saving && <Loader2 className="size-4 animate-spin" />}Add account</Button></DialogFooter>
           </form>
@@ -398,12 +415,12 @@ export function FinancialAccountsManagement() {
           <DialogHeader><DialogTitle>Record transfer</DialogTitle><DialogDescription>Transfers change account balances but never count as income, expense, or giving.</DialogDescription></DialogHeader>
           <form onSubmit={createTransfer} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2"><Label>From</Label><Select value={transferForm.fromAccountId} onValueChange={(value) => setTransferForm((v) => ({ ...v, fromAccountId: value }))}><SelectTrigger aria-label="From account"><SelectValue placeholder="Select account" /></SelectTrigger><SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id} disabled={a.id === transferForm.toAccountId}>{a.name}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-2"><Label>To</Label><Select value={transferForm.toAccountId} onValueChange={(value) => setTransferForm((v) => ({ ...v, toAccountId: value }))}><SelectTrigger aria-label="To account"><SelectValue placeholder="Select account" /></SelectTrigger><SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id} disabled={a.id === transferForm.fromAccountId}>{a.name}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-2"><Label htmlFor="transfer-amount">Amount</Label><Input id="transfer-amount" type="number" min="0.01" step="0.01" value={transferForm.amount} onChange={(e) => setTransferForm((v) => ({ ...v, amount: e.target.value }))} required /></div>
-              <div className="space-y-2"><Label htmlFor="transfer-date">Date</Label><Input id="transfer-date" type="date" value={transferForm.date} onChange={(e) => setTransferForm((v) => ({ ...v, date: e.target.value }))} required /></div>
+              <div className="space-y-2"><Label>From</Label><Select value={transferForm.fromAccountId} onValueChange={(value) => editTransferForm({ fromAccountId: value })}><SelectTrigger aria-label="From account"><SelectValue placeholder="Select account" /></SelectTrigger><SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id} disabled={a.id === transferForm.toAccountId}>{a.name}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-2"><Label>To</Label><Select value={transferForm.toAccountId} onValueChange={(value) => editTransferForm({ toAccountId: value })}><SelectTrigger aria-label="To account"><SelectValue placeholder="Select account" /></SelectTrigger><SelectContent>{accounts.map((a) => <SelectItem key={a.id} value={a.id} disabled={a.id === transferForm.fromAccountId}>{a.name}</SelectItem>)}</SelectContent></Select></div>
+              <div className="space-y-2"><Label htmlFor="transfer-amount">Amount</Label><Input id="transfer-amount" type="number" min="0.01" step="0.01" value={transferForm.amount} onChange={(e) => editTransferForm({ amount: e.target.value })} required /></div>
+              <div className="space-y-2"><Label htmlFor="transfer-date">Date</Label><Input id="transfer-date" type="date" value={transferForm.date} onChange={(e) => editTransferForm({ date: e.target.value })} required /></div>
             </div>
-            <div className="space-y-2"><Label htmlFor="transfer-notes">Notes</Label><Textarea id="transfer-notes" value={transferForm.notes} onChange={(e) => setTransferForm((v) => ({ ...v, notes: e.target.value }))} /></div>
+            <div className="space-y-2"><Label htmlFor="transfer-notes">Notes</Label><Textarea id="transfer-notes" value={transferForm.notes} onChange={(e) => editTransferForm({ notes: e.target.value })} /></div>
             <DialogFooter><Button type="submit" disabled={saving || !transferForm.fromAccountId || !transferForm.toAccountId}>{saving && <Loader2 className="size-4 animate-spin" />}Record transfer</Button></DialogFooter>
           </form>
         </DialogContent>
