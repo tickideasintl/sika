@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import type { ApiFinancialAccount, TransactionType } from "@/types";
@@ -51,7 +52,7 @@ export function QuickAddTransaction({ onOpenFullForm, onTransactionAdded }: Quic
   const [category, setCategory] = useState("");
   const [payee, setPayee] = useState("");
   const [accountId, setAccountId] = useState(NO_ACCOUNT);
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(localDateString());
 
   const filteredCategories = useMemo(
     () => (categories ?? []).filter((item) => item.type === type),

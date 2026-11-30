@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/civil-date";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, CheckCheck, FileText, ListFilter, Pencil, Search, Trash2, TrendingUp } from "lucide-react";
 import type {
@@ -230,15 +231,14 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const groupedByDay = useMemo(() => {
     const groups: { key: string; label: string; items: ApiTransaction[] }[] = [];
     for (const tx of transactions) {
-      const date = new Date(tx.date);
-      const key = date.toISOString().slice(0, 10);
+      const key = tx.date;
       const last = groups[groups.length - 1];
       if (last?.key === key) {
         last.items.push(tx);
       } else {
         groups.push({
           key,
-          label: date.toLocaleDateString("en-GB", {
+          label: formatCalendarDate(tx.date, {
             weekday: "long",
             day: "numeric",
             month: "long",
@@ -695,7 +695,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                       </div>
 
                       <span className="hidden text-[13px] text-muted-foreground xl:block">
-                        {new Date(transaction.date).toLocaleDateString("en-GB", {
+                        {formatCalendarDate(transaction.date, {
                           day: "numeric",
                           month: "short",
                         })}
