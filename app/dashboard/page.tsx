@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/civil-date";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, FileText, Loader2, RefreshCw } from "lucide-react";
@@ -81,8 +82,9 @@ export default function DashboardPage() {
     if (!userId) return;
 
     const range = dashboardDateRange(period);
+    const rangeQuery = `startDate=${range.startDate}&endDate=${range.endDate}`;
 
-    const analyticsPromise = apiFetch<AnalyticsResponse>(`/api/analytics?period=${period}`)
+    const analyticsPromise = apiFetch<AnalyticsResponse>(`/api/analytics?period=custom&${rangeQuery}`)
       .then((data) => {
         setTotals(data);
         setAnalyticsError(null);
@@ -94,7 +96,7 @@ export default function DashboardPage() {
       });
 
     const transactionsPromise = apiFetch<TransactionsResponse>(
-      `/api/transactions?pageSize=6&startDate=${range.startDate}&endDate=${range.endDate}`,
+      `/api/transactions?pageSize=6&${rangeQuery}`,
     )
       .then((recentData) => {
         setRecentTransactions(recentData.transactions);
@@ -297,7 +299,7 @@ export default function DashboardPage() {
                       </span>
                       <span className="block truncate text-xs capitalize text-muted-foreground">
                         {tx.payee ? `${tx.category} · ` : null}
-                        {tx.type} · {new Date(tx.date).toLocaleDateString("en-GB")}
+                        {tx.type} · {formatCalendarDate(tx.date)}
                       </span>
                     </span>
                     <span

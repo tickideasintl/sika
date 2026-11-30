@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useMemo, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 import { apiFetch } from "@/hooks/use-api";
@@ -45,7 +46,7 @@ interface StatementDialogProps {
   onSaved: () => void;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDateString();
 
 function toNumber(value: string): number | null {
   if (value.trim() === "") return null;
@@ -251,7 +252,7 @@ export function StatementDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Close statement</DialogTitle>
         </DialogHeader>

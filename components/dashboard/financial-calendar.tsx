@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
 import { useWorkspace } from "@/contexts/workspace-context";
+import { localDateString } from "@/lib/civil-date";
 import type { ApiFinancialCalendarEvent } from "@/types";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -47,7 +48,7 @@ function getServerDefaultGrid() {
 }
 
 function currentPeriodMonth() {
-  return `${new Date().toISOString().slice(0, 7)}-01`;
+  return `${localDateString().slice(0, 7)}-01`;
 }
 
 function shiftMonth(periodMonth: string, offset: number) {
@@ -151,7 +152,7 @@ export function FinancialCalendar() {
       const result = await apiFetch<CalendarResponse>("/api/financial-calendar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodMonth }),
+        body: JSON.stringify({ periodMonth, localToday: localDateString() }),
       });
       if (version === requestVersion.current) setData(result);
     } catch (loadError) {
@@ -307,7 +308,7 @@ export function FinancialCalendar() {
               {days.map((day, index) => {
                 const events = day == null ? [] : (eventsByDay.get(day) ?? []);
                 const isToday =
-                  periodMonth === todayKey && day === today.getUTCDate();
+                  periodMonth === todayKey && day === today.getDate();
                 return (
                   <div
                     key={`${day ?? "blank"}-${index}`}
