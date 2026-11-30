@@ -132,7 +132,7 @@ export function FinancialCalendar() {
       const result = await apiFetch<CalendarResponse>("/api/financial-calendar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodMonth }),
+        body: JSON.stringify({ periodMonth, timeZoneOffset: new Date().getTimezoneOffset() }),
       });
       if (version === requestVersion.current) setData(result);
     } catch (loadError) {
