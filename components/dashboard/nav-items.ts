@@ -116,6 +116,10 @@ export const allNavItems: NavItem[] = [
   settingsItem,
 ];
 
+export function isNavItemActive(pathname: string, href: string): boolean {
+  return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
+}
+
 /** The four that earn a slot in the mobile tab bar, in nav order. */
 export const mobileTabItems: NavItem[] = allNavItems.filter((item) => item.mobileTab);
 

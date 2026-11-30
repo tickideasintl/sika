@@ -2,7 +2,7 @@
 
 import { formatCalendarDate } from "@/lib/civil-date";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, CheckCheck, FileText, Pencil, Search, Trash2, TrendingUp } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CheckCheck, FileText, ListFilter, Pencil, Search, Trash2, TrendingUp } from "lucide-react";
 import type {
   ApiFinancialAccount,
   ApiGivingRecipient,
@@ -124,6 +124,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const [assigneeFilter, setAssigneeFilter] = useState<AssigneeFilter>("all");
   const [locationFilterReady, setLocationFilterReady] = useState(false);
   const [tagFilter, setTagFilter] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkCategory, setBulkCategory] = useState("");
   const [bulkPayee, setBulkPayee] = useState("");
@@ -334,75 +335,113 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   };
 
   const displayPage = page + 1;
+  const activeFilterCount = [
+    Boolean(tagFilter.trim()),
+    accountFilter !== "all",
+    statusFilter !== "all",
+    reviewFilter !== "all",
+    assigneeFilter !== "all",
+  ].filter(Boolean).length;
+
+  function clearSecondaryFilters() {
+    setTagFilter("");
+    setAccountFilter("all");
+    setStatusFilter("all");
+    setReviewFilter("all");
+    setAssigneeFilter("all");
+    replaceQuery((params) => params.delete("needsReview"));
+  }
 
   return (
     <>
-      <div className="flex flex-col gap-2.5 min-[860px]:flex-row min-[860px]:flex-wrap min-[860px]:items-center">
-        <div className="relative min-w-[240px] flex-1">
-          <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            id="transaction-search"
-            placeholder="Search payee, category, notes, or tags"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-[38px] scroll-mt-6 bg-card pl-9"
-          />
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="transaction-search"
+              aria-label="Search transactions"
+              placeholder="Search payee, category, notes, or tags"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-10 scroll-mt-6 bg-card pl-9"
+            />
+          </div>
+          <Button
+            type="button"
+            variant={activeFilterCount ? "secondary" : "outline"}
+            className="h-10"
+            aria-expanded={filtersOpen}
+            aria-controls="transaction-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <ListFilter />
+            Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
+          </Button>
         </div>
+        <div id="transaction-filters" hidden={!filtersOpen}>
+          <div className="grid gap-2.5 rounded-xl border border-border/60 bg-card p-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Input
+              aria-label="Filter by exact tag"
+              placeholder="Exact tag"
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+              className="h-10 bg-card"
+            />
 
-        <Input
-          placeholder="Exact tag"
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          className="h-[38px] bg-card min-[860px]:w-[190px]"
-        />
+            <Select value={accountFilter} onValueChange={setAccountFilter}>
+              <SelectTrigger className="h-10" aria-label="Filter by account">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All accounts</SelectItem>
+                {accounts.map((account) => (
+                  <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-        <Select value={accountFilter} onValueChange={setAccountFilter}>
-          <SelectTrigger className="h-[38px] min-[860px]:w-[190px]" aria-label="Filter by account">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All accounts</SelectItem>
-            {accounts.map((account) => (
-              <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
+              <SelectTrigger className="h-10" aria-label="Filter by status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="cleared">Cleared</SelectItem>
+                <SelectItem value="reconciled">Reconciled</SelectItem>
+              </SelectContent>
+            </Select>
 
-        <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
-          <SelectTrigger className="h-[38px] min-[860px]:w-[150px]" aria-label="Filter by status">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="cleared">Cleared</SelectItem>
-            <SelectItem value="reconciled">Reconciled</SelectItem>
-          </SelectContent>
-        </Select>
+            <Select value={reviewFilter} onValueChange={(value) => setReviewFilter(value as ReviewFilter)}>
+              <SelectTrigger className="h-10" aria-label="Filter by review state">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All review states</SelectItem>
+                <SelectItem value="needs_review">Needs review</SelectItem>
+                <SelectItem value="reviewed">Reviewed</SelectItem>
+              </SelectContent>
+            </Select>
 
-        <Select value={reviewFilter} onValueChange={(value) => setReviewFilter(value as ReviewFilter)}>
-          <SelectTrigger className="h-[38px] min-[860px]:w-[160px]" aria-label="Filter by review state">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All review states</SelectItem>
-            <SelectItem value="needs_review">Needs review</SelectItem>
-            <SelectItem value="reviewed">Reviewed</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={assigneeFilter} onValueChange={(value) => setAssigneeFilter(value as AssigneeFilter)}>
-          <SelectTrigger className="h-[38px] min-[860px]:w-[150px]" aria-label="Filter by reviewer">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All reviewers</SelectItem>
-            <SelectItem value="mine">Assigned to me</SelectItem>
-            <SelectItem value="unassigned">Unassigned</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <div className="flex flex-wrap gap-1.5 min-[860px]:ml-auto min-[860px]:shrink-0">
+            <Select value={assigneeFilter} onValueChange={(value) => setAssigneeFilter(value as AssigneeFilter)}>
+              <SelectTrigger className="h-10" aria-label="Filter by reviewer">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All reviewers</SelectItem>
+                <SelectItem value="mine">Assigned to me</SelectItem>
+                <SelectItem value="unassigned">Unassigned</SelectItem>
+              </SelectContent>
+            </Select>
+            {activeFilterCount > 0 && (
+              <Button type="button" variant="ghost" className="h-10" onClick={clearSecondaryFilters}>
+                Clear filters
+              </Button>
+            )}
+          </div>
+        </div>
+        <div role="group" aria-label="Transaction type" className="grid grid-cols-4 gap-1.5 sm:flex">
           {typeFilterOptions.map((option) => (
             <Button
               key={option.value}
@@ -410,7 +449,8 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
               size="sm"
               variant={typeFilter === option.value ? "default" : "outline"}
               onClick={() => setTypeFilter(option.value)}
-              className="h-[38px] flex-1 px-2 min-[860px]:flex-none min-[860px]:px-3.5"
+              aria-pressed={typeFilter === option.value}
+              className="h-10 px-1.5 sm:px-3.5"
             >
               {option.label}
             </Button>
@@ -428,6 +468,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                 type="button"
                 variant="ghost"
                 size="sm"
+                className="h-10"
                 onClick={() => {
                   setCategoryFilter("");
                   replaceQuery((params) => {
@@ -452,6 +493,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                 type="button"
                 variant="ghost"
                 size="sm"
+                className="h-10"
                 onClick={() => {
                   setStartDateFilter("");
                   setEndDateFilter("");
@@ -469,16 +511,16 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
       ) : null}
 
       {selectedIds.size > 0 && (
-        <div className="flex flex-col gap-2 rounded-xl border border-border/60 bg-card p-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 rounded-xl border border-border/60 bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center">
           <span className="text-sm font-medium tabular-nums">{selectedIds.size} selected</span>
           <Input
             value={bulkCategory}
             onChange={(event) => setBulkCategory(event.target.value)}
             placeholder="Set category"
             maxLength={100}
-            className="h-9 sm:max-w-[190px]"
+            className="h-10 sm:max-w-[190px]"
           />
-          <Button type="button" size="sm" variant="outline" disabled={bulkSaving || !bulkCategory.trim()} onClick={() => void applyBulkUpdate({ category: bulkCategory.trim() })}>
+          <Button type="button" size="sm" className="h-10" variant="outline" disabled={bulkSaving || !bulkCategory.trim()} onClick={() => void applyBulkUpdate({ category: bulkCategory.trim() })}>
             Apply category
           </Button>
           <Input
@@ -486,12 +528,12 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
             onChange={(event) => setBulkPayee(event.target.value)}
             placeholder="Set payee"
             maxLength={200}
-            className="h-9 sm:max-w-[190px]"
+            className="h-10 sm:max-w-[190px]"
           />
-          <Button type="button" size="sm" variant="outline" disabled={bulkSaving || !bulkPayee.trim()} onClick={() => void applyBulkUpdate({ payee: bulkPayee.trim() })}>
+          <Button type="button" size="sm" className="h-10" variant="outline" disabled={bulkSaving || !bulkPayee.trim()} onClick={() => void applyBulkUpdate({ payee: bulkPayee.trim() })}>
             Apply payee
           </Button>
-          <Button type="button" size="sm" disabled={bulkSaving} onClick={() => void applyBulkUpdate({ needsReview: false })}>
+          <Button type="button" size="sm" className="h-10" disabled={bulkSaving} onClick={() => void applyBulkUpdate({ needsReview: false })}>
             <CheckCheck className="size-4" /> Mark reviewed
           </Button>
           <Select
@@ -500,7 +542,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
               ...(value !== "unassigned" && { needsReview: true }),
             })}
           >
-            <SelectTrigger className="h-9 sm:w-[170px]" aria-label="Assign selected transactions">
+            <SelectTrigger className="h-10 sm:w-[170px]" aria-label="Assign selected transactions">
               <SelectValue placeholder="Assign reviewer" />
             </SelectTrigger>
             <SelectContent>
@@ -538,25 +580,24 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
             </div>
           ) : (
             <div>
-              {/* Column head, desktop only: below sm the row restates its own
-                  fields, so a header would label columns that are not there. */}
               <div
-                className="hidden gap-4 px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground sm:grid sm:grid-cols-[var(--cols)] sm:px-6"
+                className="hidden gap-4 px-6 py-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground sm:flex xl:grid xl:grid-cols-[var(--cols)]"
                 style={{ "--cols": TX_COLUMNS } as React.CSSProperties}
               >
-                <span className="flex items-center gap-3">
+                <label className="-ml-2 flex min-h-10 cursor-pointer items-center gap-3 px-2">
                   <input
                     type="checkbox"
-                    aria-label="Select all transactions on this page"
+                    aria-label="Select all on page"
                     checked={transactions.length > 0 && transactions.every((transaction) => selectedIds.has(transaction.id))}
                     onChange={(event) => setSelectedIds(event.target.checked ? new Set(transactions.map((transaction) => transaction.id)) : new Set())}
                     className="size-4 accent-primary"
                   />
-                  Payee / category
-                </span>
-                <span>Tags</span>
-                <span>Date</span>
-                <span className="text-right">Amount</span>
+                  <span className="xl:hidden">Select all on page</span>
+                  <span className="hidden xl:inline">Payee / category</span>
+                </label>
+                <span className="hidden xl:inline">Tags</span>
+                <span className="hidden xl:inline">Date</span>
+                <span className="hidden text-right xl:inline">Amount</span>
                 <span className="sr-only">Actions</span>
               </div>
 
@@ -569,17 +610,19 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                   {group.items.map((transaction) => (
                     <div
                       key={transaction.id}
-                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b border-border/60 px-5 py-3.5 transition-colors hover:bg-secondary/40 sm:grid-cols-[var(--cols)] sm:px-6"
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border/60 px-4 py-2 transition-colors hover:bg-secondary/40 sm:px-6 xl:grid-cols-[var(--cols)] xl:gap-x-4"
                       style={{ "--cols": TX_COLUMNS } as React.CSSProperties}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${transaction.payee || transaction.category}`}
-                          checked={selectedIds.has(transaction.id)}
-                          onChange={() => toggleSelected(transaction.id)}
-                          className="size-4 shrink-0 accent-primary"
-                        />
+                      <div className="flex min-w-0 items-center gap-2">
+                        <label className="-ml-2 -mr-1 flex size-10 shrink-0 cursor-pointer items-center justify-center">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${transaction.payee || transaction.category}`}
+                            checked={selectedIds.has(transaction.id)}
+                            onChange={() => toggleSelected(transaction.id)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
                         <div
                           className={cn(
                             "flex size-7 shrink-0 items-center justify-center rounded-[9px]",
@@ -628,10 +671,15 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                               ].filter(Boolean).join(" · ")}
                             </p>
                           )}
+                          {transaction.tags.length > 0 && (
+                            <p className="truncate text-xs text-muted-foreground xl:hidden">
+                              {transaction.tags.map((tag) => `#${tag}`).join(" · ")}
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      <div className="hidden flex-wrap gap-1.5 sm:flex">
+                      <div className="hidden flex-wrap gap-1.5 xl:flex">
                         {transaction.tags.length === 0 ? (
                           <span className="text-xs text-muted-foreground">—</span>
                         ) : (
@@ -646,7 +694,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                         )}
                       </div>
 
-                      <span className="hidden text-[13px] text-muted-foreground sm:block">
+                      <span className="hidden text-[13px] text-muted-foreground xl:block">
                         {formatCalendarDate(transaction.date, {
                           day: "numeric",
                           month: "short",
@@ -662,12 +710,12 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                         {formatSignedAmount(transaction.type, transaction.amount)}
                       </span>
 
-                      <span className="col-span-2 flex items-center justify-end gap-1 sm:col-auto">
+                      <span className="col-span-2 flex items-center justify-end gap-1 xl:col-auto">
                         <Button
                           type="button"
                           size="icon"
                           variant="ghost"
-                          className="size-8"
+                          className="size-10"
                           aria-label={`Edit ${transaction.category}`}
                           onClick={() => handleEdit(transaction)}
                           disabled={transaction.status === "reconciled"}
@@ -679,7 +727,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                           type="button"
                           size="icon"
                           variant="ghost"
-                          className="size-8 text-destructive hover:text-destructive"
+                          className="size-10 text-destructive hover:text-destructive"
                           aria-label={`Delete ${transaction.category}`}
                           onClick={() => handleDelete(transaction.id)}
                           disabled={transaction.status === "reconciled"}
@@ -701,13 +749,13 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                 Page {displayPage}
               </span>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="h-8" onClick={handlePrev} disabled={page <= 0 || loadingFirst || loadingPage}>
+                <Button variant="outline" size="sm" className="h-10" onClick={handlePrev} disabled={page <= 0 || loadingFirst || loadingPage}>
                   Previous
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8"
+                  className="h-10"
                   onClick={handleNext}
                   disabled={!hasMore || loadingFirst || loadingPage}
                 >
