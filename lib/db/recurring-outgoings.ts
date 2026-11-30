@@ -243,7 +243,7 @@ export async function getMonthlyTotal(
   };
 }
 
-async function loadAmountChangesBySchedule(
+export async function loadAmountChangesBySchedule(
   workspaceId: string,
   recurringMoneyIds: string[],
 ) {
