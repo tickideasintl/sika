@@ -43,7 +43,7 @@ export function PageHeaderActions({
       <div className="flex w-full items-center gap-2 min-[860px]:w-auto">
         <Link
           href="/dashboard/transactions#transaction-search"
-          className="hidden h-[38px] w-[200px] items-center gap-2 rounded-[11px] border border-border bg-card px-3 text-[13px] text-muted-foreground transition-colors hover:border-foreground/20 hover:bg-secondary/60 hover:text-foreground min-[860px]:flex"
+          className="hidden h-10 w-[200px] items-center gap-2 rounded-[11px] border border-border bg-card px-3 text-[13px] text-muted-foreground transition-colors hover:border-foreground/20 hover:bg-secondary/60 hover:text-foreground min-[860px]:flex"
         >
           <Search className="size-3.5 flex-none" />
           <span>Search</span>

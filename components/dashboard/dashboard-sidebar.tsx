@@ -10,7 +10,7 @@ import {
 import { SikaLogo } from "@/components/sika-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
-import { navGroups, settingsItem } from "@/components/dashboard/nav-items";
+import { isNavItemActive, navGroups, settingsItem } from "@/components/dashboard/nav-items";
 import { AccountMenu, type AccountUser } from "@/components/dashboard/account-menu";
 import { useDueOutgoingsCount } from "@/hooks/use-due-outgoings";
 import { useNotifications } from "@/hooks/use-notifications";
@@ -18,7 +18,7 @@ import { usePartyLabels } from "@/hooks/use-party-labels";
 import { cn } from "@/lib/utils";
 
 const itemClasses =
-  "flex h-[38px] items-center gap-[11px] rounded-[10px] px-2.5 text-[13.5px] font-medium transition-colors";
+  "flex h-10 items-center gap-[11px] rounded-[10px] px-2.5 text-[13.5px] font-medium transition-colors";
 
 export function NavLink({
   href,
@@ -34,7 +34,7 @@ export function NavLink({
   badgeNoun?: string;
 }) {
   const pathname = usePathname();
-  const active = pathname === href;
+  const active = isNavItemActive(pathname, href);
 
   return (
     <Link
