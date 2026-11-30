@@ -1,3 +1,4 @@
+import { localDateString } from "@/lib/civil-date";
 import { getDateRange } from "@/lib/db/helpers";
 import type { DateRange } from "@/lib/db/helpers";
 
@@ -31,8 +32,8 @@ export function budgetApiPeriod(
   return "monthly";
 }
 
-export function dashboardDateRange(period: DashboardPeriod): DateRange {
-  return getDateRange(period);
+export function dashboardDateRange(period: DashboardPeriod, now?: Date): DateRange {
+  return getDateRange(period, undefined, localDateString(now));
 }
 
 export function periodOption(period: DashboardPeriod) {

@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn, formatCurrency } from "@/lib/utils";
 import { formatDaysUntilDue, getDueState } from "@/lib/outgoings-date";
+import { getOccurrenceDueDay } from "@/lib/recurring-schedule";
 import { useDebtDueDates } from "@/hooks/use-debt-due-dates";
 import { quietLink } from "@/components/dashboard/panel";
 
@@ -17,7 +18,12 @@ type RecurringMoneyItem = {
   amount: number
   is_active: boolean
   day_of_month: number
-  occurrence: { recorded_amount: number; outstanding_amount: number } | null
+  occurrence: {
+    due_date?: string
+    expected_amount?: number
+    recorded_amount: number
+    outstanding_amount: number
+  } | null
 }
 
 interface OutgoingsResponse {
@@ -70,17 +76,18 @@ export function UpcomingBills() {
   const { items: debtDues } = useDebtDueDates();
 
   const { upcoming, unpaidTotal, committedTotal, hasBills } = useMemo(() => {
-    const active = (data?.items ?? []).filter((o) => o.is_active);
+    const active = (data?.items ?? []).filter((o) => o.is_active && o.occurrence !== null);
     const unpaid = active.filter((o) => !itemIsPaid(o));
     const now = new Date();
 
     const dated: UpcomingRow[] = unpaid.map((outgoing) => {
-      const due = getDueState(outgoing.day_of_month, false, now);
+      const dueDay = getOccurrenceDueDay(outgoing.day_of_month, outgoing.occurrence?.due_date);
+      const due = getDueState(dueDay, false, now);
       return {
         key: outgoing.id,
         name: outgoing.name,
-        amount: outgoing.amount,
-        dayLabel: `${outgoing.day_of_month}${ordinal(outgoing.day_of_month)}`,
+        amount: outgoing.occurrence?.outstanding_amount ?? outgoing.amount,
+        dayLabel: `${dueDay}${ordinal(dueDay)}`,
         daysUntilDue: due.daysUntilDue,
         isDueNow: due.isDueNow,
         urgency: due.urgency,

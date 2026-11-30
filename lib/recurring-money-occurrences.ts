@@ -1,11 +1,17 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
+  recurringMoneyAmountChanges,
   recurringMoneySettlements,
   recurringMoneyOccurrences,
   recurringOutgoings,
   transactions,
 } from "@/db/schema";
+import {
+  isDateWithinScheduleBounds,
+  resolveEffectiveAmount,
+  type AmountChangePoint,
+} from "@/lib/recurring-schedule";
 import {
   amountSchema,
   boundedDateSchema,
@@ -165,7 +171,7 @@ export type RelatedChange =
     };
 
 export interface RecurringMoneyOccurrences {
-  month(workspaceId: string, periodMonth: string): Promise<OccurrenceMonth>;
+  month(workspaceId: string, periodMonth: string, localToday?: string): Promise<OccurrenceMonth>;
   settle(workspaceId: string, request: SettlementRequest): Promise<SettlementResult>;
   revise(
     workspaceId: string,
@@ -281,15 +287,56 @@ function statusFor(expectedAmount: number, recordedAmount: number): OccurrenceSt
   return "overpaid";
 }
 
-function projectedOccurrence(schedule: ScheduleRow, periodMonth: string): RecurringMoneyOccurrence {
-  const expectedAmount = Number(schedule.amount);
+async function loadScheduleAmountChanges(
+  executor: Executor,
+  workspaceId: string,
+  recurringMoneyIds: string[],
+): Promise<Map<string, AmountChangePoint[]>> {
+  const grouped = new Map<string, AmountChangePoint[]>();
+  if (recurringMoneyIds.length === 0) return grouped;
+  const rows = await executor
+    .select({
+      recurringMoneyId: recurringMoneyAmountChanges.recurringMoneyId,
+      amount: recurringMoneyAmountChanges.amount,
+      effectiveFrom: recurringMoneyAmountChanges.effectiveFrom,
+    })
+    .from(recurringMoneyAmountChanges)
+    .where(
+      and(
+        eq(recurringMoneyAmountChanges.workspaceId, workspaceId),
+        inArray(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyIds),
+      ),
+    );
+  for (const row of rows) {
+    const point: AmountChangePoint = {
+      amount: Number(row.amount),
+      effectiveFrom: row.effectiveFrom,
+    };
+    const existing = grouped.get(row.recurringMoneyId);
+    if (existing) existing.push(point);
+    else grouped.set(row.recurringMoneyId, [point]);
+  }
+  return grouped;
+}
+
+function projectedOccurrence(
+  schedule: ScheduleRow,
+  periodMonth: string,
+  amountChanges: readonly AmountChangePoint[] = [],
+): RecurringMoneyOccurrence {
+  const dueDate = dateForPeriod(periodMonth, schedule.dayOfMonth);
+  const expectedAmount = resolveEffectiveAmount(
+    Number(schedule.amount),
+    amountChanges,
+    dueDate,
+  );
   return {
     id: occurrenceId(schedule.id, periodMonth),
     recurringMoneyId: schedule.id,
     periodMonth,
     state: "projected",
     name: schedule.name,
-    dueDate: dateForPeriod(periodMonth, schedule.dayOfMonth),
+    dueDate,
     expectedAmount,
     type: schedule.type,
     category: schedule.category,
@@ -441,7 +488,12 @@ async function lockOccurrence(
   if (recorded) return;
 
   const [schedule] = await executor
-    .select({ id: recurringOutgoings.id })
+    .select({
+      id: recurringOutgoings.id,
+      dayOfMonth: recurringOutgoings.dayOfMonth,
+      startDate: recurringOutgoings.startDate,
+      endDate: recurringOutgoings.endDate,
+    })
     .from(recurringOutgoings)
     .where(
       and(
@@ -456,6 +508,12 @@ async function lockOccurrence(
   if (!schedule) {
     throw new RecurringMoneyOccurrenceError(
       "Inactive or missing Recurring money cannot create a new occurrence",
+    );
+  }
+  const dueDate = dateForPeriod(reference.periodMonth, schedule.dayOfMonth);
+  if (!isDateWithinScheduleBounds(dueDate, schedule)) {
+    throw new RecurringMoneyOccurrenceError(
+      "Recurring money is outside its active date range for this period",
     );
   }
 }
@@ -504,6 +562,18 @@ async function materializeOccurrence(
       "Inactive or missing Recurring money cannot create a new occurrence",
     );
   }
+  const dueDate = dateForPeriod(reference.periodMonth, schedule.dayOfMonth);
+  if (!isDateWithinScheduleBounds(dueDate, schedule)) {
+    throw new RecurringMoneyOccurrenceError(
+      "Recurring money is outside its active date range for this period",
+    );
+  }
+  const changesBySchedule = await loadScheduleAmountChanges(executor, workspaceId, [schedule.id]);
+  const expectedAmount = resolveEffectiveAmount(
+    Number(schedule.amount),
+    changesBySchedule.get(schedule.id) ?? [],
+    dueDate,
+  );
 
   await executor
     .insert(recurringMoneyOccurrences)
@@ -514,8 +584,8 @@ async function materializeOccurrence(
       recurringMoneyId: schedule.id,
       name: schedule.name,
       periodMonth: reference.periodMonth,
-      dueDate: dateForPeriod(reference.periodMonth, schedule.dayOfMonth),
-      expectedAmount: schedule.amount,
+      dueDate,
+      expectedAmount: String(expectedAmount),
       type: schedule.type,
       category: schedule.category,
       payee: schedule.vendor,
@@ -616,18 +686,25 @@ async function importMatchPool(
           eq(recurringOutgoings.frequency, "monthly"),
         ),
       );
+    const changesBySchedule = await loadScheduleAmountChanges(
+      executor,
+      workspaceId,
+      schedules.map((schedule) => schedule.id),
+    );
     for (const schedule of schedules) {
+      const changes = changesBySchedule.get(schedule.id) ?? [];
       for (const periodMonth of projectionMonths) {
         const id = occurrenceId(schedule.id, periodMonth);
         if (recordedKeys.has(id)) continue;
         const dueDate = dateForPeriod(periodMonth, schedule.dayOfMonth);
+        if (!isDateWithinScheduleBounds(dueDate, schedule)) continue;
         if (dueDate < firstDate || dueDate > lastDate) continue;
         pool.push({
           occurrenceId: id,
           recurringMoneyId: schedule.id,
           periodMonth,
           dueDate,
-          expectedAmount: Number(schedule.amount),
+          expectedAmount: resolveEffectiveAmount(Number(schedule.amount), changes, dueDate),
           recordedAmount: 0,
           type: schedule.type,
           payee: schedule.vendor,
@@ -733,12 +810,12 @@ function uniqueImportCandidates(candidates: ValidatedImportCandidate[]) {
 export function createRecurringMoneyOccurrences(
   clock: Clock = systemClock,
 ): RecurringMoneyOccurrences {
-  async function month(workspaceId: string, periodMonth: string): Promise<OccurrenceMonth> {
+  async function month(workspaceId: string, periodMonth: string, localToday?: string): Promise<OccurrenceMonth> {
     workspaceIdSchema.parse(workspaceId);
     periodMonthSchema.parse(periodMonth);
     const recorded = await loadRecordedMonth(db, workspaceId, periodMonth);
     const occurrences = [...recorded];
-    const currentPeriodMonth = getPeriodMonthFromDate(formatUtcDate(clock.now()));
+    const currentPeriodMonth = getPeriodMonthFromDate(localToday ?? formatUtcDate(clock.now()));
 
     if (periodMonth >= currentPeriodMonth) {
       const recordedScheduleIds = new Set(recorded.map((occurrence) => occurrence.recurringMoneyId));
@@ -752,10 +829,18 @@ export function createRecurringMoneyOccurrences(
             eq(recurringOutgoings.frequency, "monthly"),
           ),
         );
+      const changesBySchedule = await loadScheduleAmountChanges(
+        db,
+        workspaceId,
+        schedules.map((schedule) => schedule.id),
+      );
       for (const schedule of schedules) {
-        if (!recordedScheduleIds.has(schedule.id)) {
-          occurrences.push(projectedOccurrence(schedule, periodMonth));
-        }
+        if (recordedScheduleIds.has(schedule.id)) continue;
+        const dueDate = dateForPeriod(periodMonth, schedule.dayOfMonth);
+        if (!isDateWithinScheduleBounds(dueDate, schedule)) continue;
+        occurrences.push(
+          projectedOccurrence(schedule, periodMonth, changesBySchedule.get(schedule.id) ?? []),
+        );
       }
     }
 

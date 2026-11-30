@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useMemo, useState } from "react";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import { useWorkspace } from "@/contexts/workspace-context";
@@ -22,8 +23,8 @@ function getMonthRange() {
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
 
   return {
-    startDate: start.toISOString().split("T")[0],
-    endDate: end.toISOString().split("T")[0],
+    startDate: localDateString(start),
+    endDate: localDateString(end),
   };
 }
 
@@ -58,7 +59,7 @@ export function OnboardingCard({ onCompleted }: OnboardingCardProps) {
         transaction: transactionAmount
           ? {
               amount: Number.parseFloat(transactionAmount),
-              date: new Date().toISOString().split("T")[0],
+              date: localDateString(),
               type: "expense",
               category: transactionCategory,
               notes: "Created during onboarding",

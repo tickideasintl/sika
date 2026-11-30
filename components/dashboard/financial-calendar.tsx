@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -11,10 +11,12 @@ import {
 } from "lucide-react";
 import { apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
 import { useWorkspace } from "@/contexts/workspace-context";
+import { localDateString } from "@/lib/civil-date";
 import type { ApiFinancialCalendarEvent } from "@/types";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState, StatTile } from "@/components/dashboard/panel";
 
 interface CalendarResponse {
@@ -29,9 +31,24 @@ interface CalendarResponse {
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DEFAULT_GRID_QUERY = "(min-width: 80rem)";
+
+function subscribeDefaultGrid(onChange: () => void) {
+  const query = window.matchMedia(DEFAULT_GRID_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function getDefaultGrid() {
+  return window.matchMedia(DEFAULT_GRID_QUERY).matches;
+}
+
+function getServerDefaultGrid() {
+  return false;
+}
 
 function currentPeriodMonth() {
-  return `${new Date().toISOString().slice(0, 7)}-01`;
+  return `${localDateString().slice(0, 7)}-01`;
 }
 
 function shiftMonth(periodMonth: string, offset: number) {
@@ -120,6 +137,10 @@ export function FinancialCalendar() {
   const [data, setData] = useState<CalendarResponse>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<"grid" | "agenda" | null>(null);
+  const defaultGrid = useSyncExternalStore(subscribeDefaultGrid, getDefaultGrid, getServerDefaultGrid);
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const requestVersion = useRef(0);
 
   const load = useCallback(async () => {
@@ -131,7 +152,7 @@ export function FinancialCalendar() {
       const result = await apiFetch<CalendarResponse>("/api/financial-calendar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodMonth }),
+        body: JSON.stringify({ periodMonth, localToday: localDateString() }),
       });
       if (version === requestVersion.current) setData(result);
     } catch (loadError) {
@@ -171,6 +192,10 @@ export function FinancialCalendar() {
   }, [data]);
   const today = new Date();
   const todayKey = currentPeriodMonth();
+  const gridActive = view === "grid" || (view === null && defaultGrid);
+  const gridVisibility = view === "grid" ? "hidden md:block" : view === "agenda" ? "hidden" : "hidden xl:block";
+  const agendaVisibility = view === "grid" ? "md:hidden" : view === "agenda" ? "" : "xl:hidden";
+  const dayEvents = selectedDay == null ? [] : eventsByDay.get(selectedDay) ?? [];
 
   return (
     <div className="space-y-[18px]">
@@ -184,7 +209,7 @@ export function FinancialCalendar() {
           >
             <ChevronLeft />
           </Button>
-          <h2 className="min-w-[170px] text-center font-display text-lg font-semibold tracking-[-0.015em]">
+          <h2 className="min-w-0 flex-1 text-center font-display text-lg font-semibold tracking-[-0.015em] sm:min-w-[170px]">
             {monthLabel(periodMonth)}
           </h2>
           <Button
@@ -196,14 +221,41 @@ export function FinancialCalendar() {
             <ChevronRight />
           </Button>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={periodMonth === todayKey}
-          onClick={() => setPeriodMonth(todayKey)}
-        >
-          Today
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-10 flex-1"
+            disabled={periodMonth === todayKey}
+            onClick={() => setPeriodMonth(todayKey)}
+          >
+            Today
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="hidden h-10 md:inline-flex aria-pressed:bg-accent"
+            aria-pressed={gridActive}
+            onClick={(event) => {
+              setView("grid");
+              event.currentTarget.focus();
+            }}
+          >
+            Month grid
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="hidden h-10 md:inline-flex aria-pressed:bg-accent"
+            aria-pressed={!gridActive}
+            onClick={(event) => {
+              setView("agenda");
+              event.currentTarget.focus();
+            }}
+          >
+            Agenda
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -244,7 +296,7 @@ export function FinancialCalendar() {
             />
           </div>
 
-          <Card className="hidden overflow-hidden md:block">
+          <Card role="region" aria-label="Month grid" className={cn("overflow-hidden", gridVisibility)}>
             <div className="grid grid-cols-7 border-b border-border/70 bg-sunken">
               {WEEKDAYS.map((weekday) => (
                 <div key={weekday} className="px-3 py-2.5 text-center text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
@@ -256,7 +308,7 @@ export function FinancialCalendar() {
               {days.map((day, index) => {
                 const events = day == null ? [] : (eventsByDay.get(day) ?? []);
                 const isToday =
-                  periodMonth === todayKey && day === today.getUTCDate();
+                  periodMonth === todayKey && day === today.getDate();
                 return (
                   <div
                     key={`${day ?? "blank"}-${index}`}
@@ -278,9 +330,17 @@ export function FinancialCalendar() {
                             <CalendarEvent key={event.id} event={event} currency={currency} compact />
                           ))}
                           {events.length > 3 && (
-                            <p className="px-2 text-[10.5px] text-muted-foreground">
+                            <button
+                              type="button"
+                              className="flex min-h-10 w-full items-center justify-center rounded-lg bg-secondary px-1 text-xs font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              aria-label={`Show all ${events.length} events for day ${day}`}
+                              onClick={(event) => {
+                                moreButton.current = event.currentTarget;
+                                setSelectedDay(day);
+                              }}
+                            >
                               +{events.length - 3} more
-                            </p>
+                            </button>
                           )}
                         </div>
                       </>
@@ -291,7 +351,7 @@ export function FinancialCalendar() {
             </div>
           </Card>
 
-          <div className="space-y-4 md:hidden">
+          <section aria-label="Agenda" className={cn("space-y-4", agendaVisibility)}>
             {data.events.length === 0 ? (
               <Card>
                 <EmptyState
@@ -317,7 +377,24 @@ export function FinancialCalendar() {
                 </section>
               ))
             )}
-          </div>
+          </section>
+
+          <Dialog open={selectedDay !== null} onOpenChange={(open) => { if (!open) setSelectedDay(null); }}>
+            <DialogContent
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                moreButton.current?.focus();
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>{selectedDay} {monthLabel(periodMonth)}</DialogTitle>
+                <DialogDescription>{dayEvents.length} scheduled items</DialogDescription>
+              </DialogHeader>
+              <div className="max-h-[60dvh] space-y-2 overflow-y-auto">
+                {dayEvents.map((event) => <CalendarEvent key={event.id} event={event} currency={currency} />)}
+              </div>
+            </DialogContent>
+          </Dialog>
 
           <Card>
             <CardContent className="flex flex-wrap gap-x-5 gap-y-2 py-4 text-xs text-muted-foreground sm:py-4">

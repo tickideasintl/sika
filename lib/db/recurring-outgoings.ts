@@ -1,9 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
   givingDesignations,
   givingRecipients,
+  recurringMoneyAmountChanges,
   recurringOutgoings,
 } from "@/db/schema";
 import {
@@ -11,11 +12,17 @@ import {
   normaliseRebillAmount,
   type RebillMode,
 } from "@/lib/rebill";
+import { getCurrentUtcDate } from "@/lib/outgoings-date";
 import { assertChange } from "@/lib/recurring-money-occurrences";
+import {
+  isScheduleActiveOnDate,
+  resolveEffectiveAmount,
+} from "@/lib/recurring-schedule";
 import * as clientsService from "./clients";
 import * as givingRecipientsService from "./giving-recipients";
 import {
   idSchema,
+  recurringAmountChangeSchema,
   recurringOutgoingCreateSchema,
   recurringOutgoingUpdateSchema,
   workspaceIdSchema,
@@ -43,6 +50,8 @@ export interface CreateInput {
   givingDesignationId?: string | null;
   rebillMode?: RebillMode;
   rebillAmount?: number | null;
+  startDate?: string | null;
+  endDate?: string | null;
   notes?: string | null;
 }
 
@@ -59,8 +68,16 @@ export interface UpdateInput {
   givingDesignationId?: string | null;
   rebillMode?: RebillMode;
   rebillAmount?: number | null;
+  startDate?: string | null;
+  endDate?: string | null;
   notes?: string | null;
   isActive?: boolean;
+}
+
+export interface AmountChangeInput {
+  amount: number;
+  effectiveFrom: string;
+  note?: string | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -151,6 +168,8 @@ export async function list(
       givingDesignationName: givingDesignations.name,
       rebillMode: recurringOutgoings.rebillMode,
       rebillAmount: recurringOutgoings.rebillAmount,
+      startDate: recurringOutgoings.startDate,
+      endDate: recurringOutgoings.endDate,
       notes: recurringOutgoings.notes,
       isActive: recurringOutgoings.isActive,
       createdAt: recurringOutgoings.createdAt,
@@ -171,15 +190,20 @@ export async function list(
  * fronts for someone else. `total` remains their sum, because the ledger never
  * nets a recovered cost away — see `lib/rebill.ts`.
  */
-export async function getMonthlyTotal(workspaceId: string) {
+export async function getMonthlyTotal(
+  workspaceId: string,
+  asOfDate: string = getCurrentUtcDate(),
+) {
   workspaceIdSchema.parse(workspaceId);
 
-  const [result] = await db
+  const rows = await db
     .select({
-      total: sql<string>`coalesce(sum(${recurringOutgoings.amount}), 0)`,
-      count: sql<number>`count(*)`,
-      overhead: sql<string>`coalesce(sum(${recurringOutgoings.amount}) filter (where ${recurringOutgoings.rebillMode} = 'none'), 0)`,
-      passThrough: sql<string>`coalesce(sum(${recurringOutgoings.amount}) filter (where ${recurringOutgoings.rebillMode} <> 'none'), 0)`,
+      id: recurringOutgoings.id,
+      amount: recurringOutgoings.amount,
+      rebillMode: recurringOutgoings.rebillMode,
+      startDate: recurringOutgoings.startDate,
+      endDate: recurringOutgoings.endDate,
+      isActive: recurringOutgoings.isActive,
     })
     .from(recurringOutgoings)
     .where(
@@ -191,12 +215,261 @@ export async function getMonthlyTotal(workspaceId: string) {
       ),
     );
 
+  const activeRows = rows.filter((row) => isScheduleActiveOnDate(row, asOfDate));
+  const changesBySchedule = await loadAmountChangesBySchedule(
+    workspaceId,
+    activeRows.map((row) => row.id),
+  );
+
+  let total = 0;
+  let overhead = 0;
+  let passThrough = 0;
+  for (const row of activeRows) {
+    const effective = resolveEffectiveAmount(
+      Number(row.amount),
+      changesBySchedule.get(row.id) ?? [],
+      asOfDate,
+    );
+    total += effective;
+    if (row.rebillMode === "none") overhead += effective;
+    else passThrough += effective;
+  }
+
   return {
-    total: Number(result.total),
-    count: result.count,
-    overhead: Number(result.overhead),
-    passThrough: Number(result.passThrough),
+    total: Math.round(total * 100) / 100,
+    count: activeRows.length,
+    overhead: Math.round(overhead * 100) / 100,
+    passThrough: Math.round(passThrough * 100) / 100,
   };
+}
+
+export async function loadAmountChangesBySchedule(
+  workspaceId: string,
+  recurringMoneyIds: string[],
+) {
+  const grouped = new Map<
+    string,
+    Array<{ id: string; amount: number; effectiveFrom: string; note: string | null; createdAt: Date }>
+  >();
+  if (recurringMoneyIds.length === 0) return grouped;
+
+  const rows = await db
+    .select()
+    .from(recurringMoneyAmountChanges)
+    .where(
+      and(
+        eq(recurringMoneyAmountChanges.workspaceId, workspaceId),
+        inArray(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyIds),
+      ),
+    )
+    .orderBy(desc(recurringMoneyAmountChanges.effectiveFrom));
+
+  for (const row of rows) {
+    const item = {
+      id: row.id,
+      amount: Number(row.amount),
+      effectiveFrom: row.effectiveFrom,
+      note: row.note,
+      createdAt: row.createdAt,
+    };
+    const existing = grouped.get(row.recurringMoneyId);
+    if (existing) existing.push(item);
+    else grouped.set(row.recurringMoneyId, [item]);
+  }
+  return grouped;
+}
+
+/** List effective-dated amount changes for one schedule or the entire workspace. */
+export async function listAmountChanges(
+  workspaceId: string,
+  recurringMoneyId?: string,
+) {
+  workspaceIdSchema.parse(workspaceId);
+  if (recurringMoneyId !== undefined) idSchema.parse(recurringMoneyId);
+
+  const conditions = [eq(recurringMoneyAmountChanges.workspaceId, workspaceId)];
+  if (recurringMoneyId !== undefined) {
+    conditions.push(eq(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyId));
+  }
+
+  const rows = await db
+    .select()
+    .from(recurringMoneyAmountChanges)
+    .where(and(...conditions))
+    .orderBy(desc(recurringMoneyAmountChanges.effectiveFrom));
+
+  return rows.map((row) => ({
+    id: row.id,
+    recurringMoneyId: row.recurringMoneyId,
+    amount: Number(row.amount),
+    effectiveFrom: row.effectiveFrom,
+    note: row.note,
+    createdAt: row.createdAt,
+  }));
+}
+
+/** Record or schedule an effective-dated amount change for a recurring item. */
+export async function recordAmountChange(
+  workspaceId: string,
+  recurringMoneyId: string,
+  input: AmountChangeInput,
+  asOfDate: string = getCurrentUtcDate(),
+) {
+  workspaceIdSchema.parse(workspaceId);
+  idSchema.parse(recurringMoneyId);
+  const parsed = recurringAmountChangeSchema.parse(input);
+  const userId = await ownerUserId(workspaceId);
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(recurringOutgoings)
+      .where(
+        and(
+          eq(recurringOutgoings.id, recurringMoneyId),
+          eq(recurringOutgoings.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+      .for("update");
+
+    if (!existing) throw new Error("Recurring outgoing not found or unauthorized");
+
+    const [change] = await tx
+      .insert(recurringMoneyAmountChanges)
+      .values({
+        id: genId(),
+        userId,
+        workspaceId,
+        recurringMoneyId,
+        amount: String(parsed.amount),
+        effectiveFrom: parsed.effectiveFrom,
+        note: parsed.note ?? null,
+        createdAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          recurringMoneyAmountChanges.recurringMoneyId,
+          recurringMoneyAmountChanges.effectiveFrom,
+        ],
+        set: {
+          amount: String(parsed.amount),
+          note: parsed.note ?? null,
+        },
+      })
+      .returning();
+
+    const allRows = await tx
+      .select()
+      .from(recurringMoneyAmountChanges)
+      .where(
+        and(
+          eq(recurringMoneyAmountChanges.workspaceId, workspaceId),
+          eq(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyId),
+        ),
+      )
+      .orderBy(desc(recurringMoneyAmountChanges.effectiveFrom));
+
+    const amountChanges = allRows.map((row) => ({
+      id: row.id,
+      recurringMoneyId: row.recurringMoneyId,
+      amount: Number(row.amount),
+      effectiveFrom: row.effectiveFrom,
+      note: row.note,
+      createdAt: row.createdAt,
+    }));
+
+    // Keep recurring_outgoings.amount as the original base rate; callers resolve
+    // effective-dated amounts via resolveEffectiveAmount so deleting a change or
+    // projecting dates before effectiveFrom always falls back cleanly.
+    const effectiveAmount = resolveEffectiveAmount(
+      Number(existing.amount),
+      amountChanges,
+      asOfDate,
+    );
+
+    return {
+      change: {
+        id: change.id,
+        recurringMoneyId: change.recurringMoneyId,
+        amount: Number(change.amount),
+        effectiveFrom: change.effectiveFrom,
+        note: change.note,
+        createdAt: change.createdAt,
+      },
+      amountChanges,
+      effectiveAmount,
+    };
+  });
+}
+
+/** Delete an amount change entry and re-sync the schedule's current effective amount. */
+export async function deleteAmountChange(
+  workspaceId: string,
+  recurringMoneyId: string,
+  changeId: string,
+  asOfDate: string = getCurrentUtcDate(),
+) {
+  workspaceIdSchema.parse(workspaceId);
+  idSchema.parse(recurringMoneyId);
+  idSchema.parse(changeId);
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(recurringOutgoings)
+      .where(
+        and(
+          eq(recurringOutgoings.id, recurringMoneyId),
+          eq(recurringOutgoings.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+      .for("update");
+
+    if (!existing) throw new Error("Recurring outgoing not found or unauthorized");
+
+    const [deleted] = await tx
+      .delete(recurringMoneyAmountChanges)
+      .where(
+        and(
+          eq(recurringMoneyAmountChanges.id, changeId),
+          eq(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyId),
+          eq(recurringMoneyAmountChanges.workspaceId, workspaceId),
+        ),
+      )
+      .returning();
+
+    if (!deleted) throw new Error("Amount change not found or unauthorized");
+
+    const remainingRows = await tx
+      .select()
+      .from(recurringMoneyAmountChanges)
+      .where(
+        and(
+          eq(recurringMoneyAmountChanges.workspaceId, workspaceId),
+          eq(recurringMoneyAmountChanges.recurringMoneyId, recurringMoneyId),
+        ),
+      )
+      .orderBy(desc(recurringMoneyAmountChanges.effectiveFrom));
+
+    const amountChanges = remainingRows.map((row) => ({
+      id: row.id,
+      recurringMoneyId: row.recurringMoneyId,
+      amount: Number(row.amount),
+      effectiveFrom: row.effectiveFrom,
+      note: row.note,
+      createdAt: row.createdAt,
+    }));
+
+    const effectiveAmount = resolveEffectiveAmount(
+      Number(existing.amount),
+      amountChanges,
+      asOfDate,
+    );
+
+    return { amountChanges, effectiveAmount };
+  });
 }
 
 /** Create a new recurring outgoing. */
@@ -241,6 +514,8 @@ export async function create(workspaceId: string, input: CreateInput) {
       givingDesignationId,
       rebillMode,
       rebillAmount: rebillAmount === null ? null : String(rebillAmount),
+      startDate: input.startDate ?? null,
+      endDate: input.endDate ?? null,
       notes: input.notes ?? null,
       isActive: true,
       createdAt: now,
@@ -299,6 +574,11 @@ export async function update(
           : Number(existing.rebillAmount);
     const rebillAmount = normaliseRebillAmount(rebillMode, patchedAmount);
     assertRebillShape({ rebillMode, clientId, rebillAmount });
+    const startDate = input.startDate !== undefined ? input.startDate : existing.startDate;
+    const endDate = input.endDate !== undefined ? input.endDate : existing.endDate;
+    if (startDate && endDate && startDate > endDate) {
+      throw new RecurringMoneyShapeError("End date must be on or after start date");
+    }
     if (!existing.workspaceId) {
       throw new Error("This recurring item has no workspace, so it cannot be updated");
     }
@@ -333,6 +613,8 @@ export async function update(
         }),
         ...(input.givingRecipientId !== undefined && { givingRecipientId }),
         ...(input.givingDesignationId !== undefined && { givingDesignationId }),
+        ...(input.startDate !== undefined && { startDate: input.startDate }),
+        ...(input.endDate !== undefined && { endDate: input.endDate }),
         ...(input.notes !== undefined && { notes: input.notes }),
         ...(input.isActive !== undefined && { isActive: input.isActive }),
         updatedAt: new Date(),

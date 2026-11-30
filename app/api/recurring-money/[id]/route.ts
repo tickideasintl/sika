@@ -50,6 +50,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           ? body.rebillAmount
           : body.rebill_amount,
       }),
+      ...((Object.hasOwn(body, "startDate") || Object.hasOwn(body, "start_date")) && {
+        startDate: Object.hasOwn(body, "startDate") ? body.startDate : body.start_date,
+      }),
+      ...((Object.hasOwn(body, "endDate") || Object.hasOwn(body, "end_date")) && {
+        endDate: Object.hasOwn(body, "endDate") ? body.endDate : body.end_date,
+      }),
       ...(body.notes !== undefined && { notes: body.notes }),
       ...(isActive !== undefined && { isActive }),
     };

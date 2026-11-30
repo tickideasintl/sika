@@ -13,6 +13,7 @@ const REQUIRED_TABLES = [
   "categories",
   "budgets",
   "recurring_outgoings",
+  "recurring_money_amount_changes",
   "debts_credits",
   "debt_balance_logs",
   "loans_given",
@@ -62,6 +63,9 @@ const REQUIRED_COLUMNS = [
   { table: "backup_status", column: "last_successful_at" },
   // migration 0042 — loan interest accrual freeze
   { table: "loans_given", column: "accrual_stopped_on" },
+  // migration 0046 — recurring payment lifecycle and amount changes
+  { table: "recurring_outgoings", column: "start_date" },
+  { table: "recurring_outgoings", column: "end_date" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

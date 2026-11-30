@@ -3,7 +3,9 @@ import * as clientsService from "@/lib/db/clients";
 import * as outgoingsService from "@/lib/db/recurring-outgoings";
 import * as transactionsService from "@/lib/db/transactions";
 import { errorResponse } from "@/lib/api-errors";
+import { getCurrentUtcDate } from "@/lib/outgoings-date";
 import { expectsRecovery, isPassThrough, type RebillMode } from "@/lib/rebill";
+import { resolveEffectiveAmount } from "@/lib/recurring-schedule";
 import { NextRequest, NextResponse } from "next/server";
 import { toClient } from "../route";
 
@@ -23,31 +25,40 @@ export async function GET(
     const client = await clientsService.getWithRollup(workspaceId, id);
     const outgoings = await outgoingsService.list(workspaceId, undefined, "expense");
     const activity = await transactionsService.list(workspaceId, { clientId: id });
+    const clientOutgoings = outgoings.filter((row) => row.clientId === id);
+    const amountChangesBySchedule = await outgoingsService.loadAmountChangesBySchedule(
+      workspaceId,
+      clientOutgoings.map((row) => row.id),
+    );
+    const today = getCurrentUtcDate();
 
-    const services = outgoings
-      .filter((row) => row.clientId === id)
-      .map((row) => {
-        const mode = row.rebillMode as RebillMode;
-        return {
-          id: row.id,
-          name: row.name,
-          amount: Number(row.amount),
-          day_of_month: row.dayOfMonth,
-          frequency: row.frequency,
-          category: row.category,
-          vendor: row.vendor,
-          rebill_mode: mode,
-          rebill_amount: row.rebillAmount === null ? null : Number(row.rebillAmount),
-          /** What one cycle is expected to bring back; null when nothing is. */
-          expected_per_cycle: expectsRecovery(mode)
-            ? mode === "fixed"
-              ? Number(row.rebillAmount ?? 0)
-              : Number(row.amount)
-            : null,
-          is_pass_through: isPassThrough(mode),
-          is_active: row.isActive,
-        };
-      });
+    const services = clientOutgoings.map((row) => {
+      const mode = row.rebillMode as RebillMode;
+      const effectiveAmount = resolveEffectiveAmount(
+        Number(row.amount),
+        amountChangesBySchedule.get(row.id) ?? [],
+        today,
+      );
+      return {
+        id: row.id,
+        name: row.name,
+        amount: effectiveAmount,
+        day_of_month: row.dayOfMonth,
+        frequency: row.frequency,
+        category: row.category,
+        vendor: row.vendor,
+        rebill_mode: mode,
+        rebill_amount: row.rebillAmount === null ? null : Number(row.rebillAmount),
+        /** What one cycle is expected to bring back; null when nothing is. */
+        expected_per_cycle: expectsRecovery(mode)
+          ? mode === "fixed"
+            ? Number(row.rebillAmount ?? 0)
+            : effectiveAmount
+          : null,
+        is_pass_through: isPassThrough(mode),
+        is_active: row.isActive,
+      };
+    });
 
     return NextResponse.json({
       client: toClient(client),

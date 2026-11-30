@@ -96,6 +96,16 @@ describe(
           0,
           "past months must not invent occurrences from today's schedule",
         );
+        const rollover = createRecurringMoneyOccurrences(fixedClock("2028-04-01T00:30:00Z"));
+        assert.equal((await rollover.month(workspaceId, "2028-03-01")).occurrences.length, 0);
+        assert.equal(
+          (await rollover.month(workspaceId, "2028-03-01", "2028-03-31")).occurrences[0]?.state,
+          "projected",
+          "March is still current west of UTC when the UTC clock rolls into April",
+        );
+        assert.equal((await rollover.month(workspaceId, "2028-02-01", "2028-03-31")).occurrences.length, 0);
+        const eastward = createRecurringMoneyOccurrences(fixedClock("2028-03-31T12:30:00Z"));
+        assert.equal((await eastward.month(workspaceId, "2028-03-01", "2028-04-01")).occurrences.length, 0);
         await assert.rejects(
           () =>
             occurrences.revise(workspaceId, {
@@ -374,6 +384,147 @@ describe(
           (await transactionsService.list(workspaceId)).filter((row) => row.needsReview).length,
           1,
           "the losing concurrent row must remain imported but unlinked for review",
+        );
+      } finally {
+        await db.delete(users).where(eq(users.id, userId));
+      }
+    });
+
+    it("respects startDate and endDate bounds while keeping already-recorded occurrences", async () => {
+      const { userId, workspaceId } = await fixture("Bounds user");
+      try {
+        const schedule = await recurringMoneyService.create(workspaceId, {
+          name: "Gym Membership",
+          amount: 45,
+          dayOfMonth: 10,
+          category: "Memberships",
+          startDate: "2028-06-01",
+          endDate: "2028-07-31",
+        });
+
+        const may = await occurrences.month(workspaceId, "2028-05-01");
+        assert.equal(
+          may.occurrences.some((row) => row.recurringMoneyId === schedule.id),
+          false,
+          "must not project before startDate",
+        );
+
+        const june = await occurrences.month(workspaceId, "2028-06-01");
+        assert.equal(
+          june.occurrences.some((row) => row.recurringMoneyId === schedule.id),
+          true,
+          "must project within startDate..endDate",
+        );
+
+        const july = await occurrences.month(workspaceId, "2028-07-01");
+        const julyOcc = july.occurrences.find((row) => row.recurringMoneyId === schedule.id);
+        assert.ok(julyOcc, "must project in the end month when due date <= endDate");
+        await occurrences.settle(workspaceId, {
+          action: "mark-paid",
+          occurrenceId: julyOcc.id,
+          paidAt: "2028-07-10",
+        });
+
+        const august = await occurrences.month(workspaceId, "2028-08-01");
+        assert.equal(
+          august.occurrences.some((row) => row.recurringMoneyId === schedule.id),
+          false,
+          "must not project after endDate",
+        );
+
+        // Even if the schedule is ended earlier afterward, the recorded July occurrence remains.
+        await recurringMoneyService.update(workspaceId, schedule.id, {
+          endDate: "2028-06-30",
+          isActive: false,
+        });
+        const julyAfterEnd = await occurrences.month(workspaceId, "2028-07-01");
+        const recordedJuly = julyAfterEnd.occurrences.find(
+          (row) => row.recurringMoneyId === schedule.id,
+        );
+        assert.equal(recordedJuly?.state, "recorded");
+        assert.equal(recordedJuly?.status, "settled");
+      } finally {
+        await db.delete(users).where(eq(users.id, userId));
+      }
+    });
+
+    it("applies effective-dated amount changes to future projections without mutating past recorded occurrences", async () => {
+      const { userId, workspaceId } = await fixture("Amount changes user");
+      try {
+        const schedule = await recurringMoneyService.create(workspaceId, {
+          name: "Broadband",
+          amount: 40,
+          dayOfMonth: 12,
+          category: "Phone & Internet",
+          startDate: "2028-04-01",
+        });
+
+        // Settle April at the original £40 rate.
+        const april = await occurrences.month(workspaceId, "2028-04-01");
+        const aprilOcc = april.occurrences.find((row) => row.recurringMoneyId === schedule.id);
+        assert.equal(aprilOcc?.expectedAmount, 40);
+        await occurrences.settle(workspaceId, {
+          action: "mark-paid",
+          occurrenceId: aprilOcc!.id,
+          paidAt: "2028-04-12",
+        });
+
+        // Schedule a rate increase to £52 starting 2028-06-01.
+        const recorded = await recurringMoneyService.recordAmountChange(
+          workspaceId,
+          schedule.id,
+          { amount: 52, effectiveFrom: "2028-06-01", note: "Annual price rise" },
+          "2028-04-15",
+        );
+        assert.equal(recorded.effectiveAmount, 40);
+
+        const may = await occurrences.month(workspaceId, "2028-05-01");
+        assert.equal(
+          may.occurrences.find((row) => row.recurringMoneyId === schedule.id)?.expectedAmount,
+          40,
+        );
+
+        const june = await occurrences.month(workspaceId, "2028-06-01");
+        assert.equal(
+          june.occurrences.find((row) => row.recurringMoneyId === schedule.id)?.expectedAmount,
+          52,
+        );
+
+        // Past recorded April occurrence remains frozen at £40.
+        const aprilAfter = await occurrences.month(workspaceId, "2028-04-01");
+        assert.equal(
+          aprilAfter.occurrences.find((row) => row.recurringMoneyId === schedule.id)?.expectedAmount,
+          40,
+        );
+
+        // Updating the same effectiveFrom date upserts the change, and deleting restores £40.
+        await recurringMoneyService.recordAmountChange(
+          workspaceId,
+          schedule.id,
+          { amount: 55, effectiveFrom: "2028-06-01", note: "Updated rise" },
+          "2028-06-15",
+        );
+        const juneUpdated = await occurrences.month(workspaceId, "2028-06-01");
+        assert.equal(
+          juneUpdated.occurrences.find((row) => row.recurringMoneyId === schedule.id)
+            ?.expectedAmount,
+          55,
+        );
+
+        const changes = await recurringMoneyService.listAmountChanges(workspaceId, schedule.id);
+        const juneChange = changes.find((c) => c.effectiveFrom === "2028-06-01");
+        assert.ok(juneChange);
+        await recurringMoneyService.deleteAmountChange(
+          workspaceId,
+          schedule.id,
+          juneChange.id,
+          "2028-06-15",
+        );
+        const juneRestored = await occurrences.month(workspaceId, "2028-06-01");
+        assert.equal(
+          juneRestored.occurrences.find((row) => row.recurringMoneyId === schedule.id)
+            ?.expectedAmount,
+          40,
         );
       } finally {
         await db.delete(users).where(eq(users.id, userId));
