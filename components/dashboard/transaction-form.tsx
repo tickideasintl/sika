@@ -1,5 +1,6 @@
 "use client";
 
+import { localDateString } from "@/lib/civil-date";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Camera, Pencil } from "lucide-react";
 import {
@@ -100,7 +101,7 @@ export function TransactionForm({
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     amount: "",
-    date: new Date().toISOString().split("T")[0],
+    date: localDateString(),
     type: defaultType,
     accountId: NO_ACCOUNT,
     status: "cleared" as TransactionStatus,
@@ -140,7 +141,7 @@ export function TransactionForm({
 
     setFormData({
       amount: "",
-      date: new Date().toISOString().split("T")[0],
+      date: localDateString(),
       type: defaultType,
       accountId: NO_ACCOUNT,
       status: "cleared",
@@ -222,7 +223,7 @@ export function TransactionForm({
           formData.givingDesignationId !== NO_GIVING_DESIGNATION
             ? formData.givingDesignationId
             : null,
-        notes: formData.notes || undefined,
+        notes: formData.notes || null,
         tags: formData.tags
           .split(",")
           .map((tag) => tag.trim())

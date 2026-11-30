@@ -165,7 +165,7 @@ export type RelatedChange =
     };
 
 export interface RecurringMoneyOccurrences {
-  month(workspaceId: string, periodMonth: string): Promise<OccurrenceMonth>;
+  month(workspaceId: string, periodMonth: string, localToday?: string): Promise<OccurrenceMonth>;
   settle(workspaceId: string, request: SettlementRequest): Promise<SettlementResult>;
   revise(
     workspaceId: string,
@@ -733,12 +733,12 @@ function uniqueImportCandidates(candidates: ValidatedImportCandidate[]) {
 export function createRecurringMoneyOccurrences(
   clock: Clock = systemClock,
 ): RecurringMoneyOccurrences {
-  async function month(workspaceId: string, periodMonth: string): Promise<OccurrenceMonth> {
+  async function month(workspaceId: string, periodMonth: string, localToday?: string): Promise<OccurrenceMonth> {
     workspaceIdSchema.parse(workspaceId);
     periodMonthSchema.parse(periodMonth);
     const recorded = await loadRecordedMonth(db, workspaceId, periodMonth);
     const occurrences = [...recorded];
-    const currentPeriodMonth = getPeriodMonthFromDate(formatUtcDate(clock.now()));
+    const currentPeriodMonth = getPeriodMonthFromDate(localToday ?? formatUtcDate(clock.now()));
 
     if (periodMonth >= currentPeriodMonth) {
       const recordedScheduleIds = new Set(recorded.map((occurrence) => occurrence.recurringMoneyId));

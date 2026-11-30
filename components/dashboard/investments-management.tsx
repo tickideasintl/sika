@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate } from "@/lib/civil-date";
 import { useState } from "react";
 import {
   Plus,
@@ -326,7 +327,7 @@ export function InvestmentsManagement() {
                           <p className="truncate text-[13.5px] font-medium">{item.name}</p>
                           <p className="truncate text-[11.5px] text-muted-foreground">
                             Purchased{" "}
-                            {new Date(item.purchase_date).toLocaleDateString("en-GB")}
+                            {formatCalendarDate(item.purchase_date)}
                             {item.quantity != null && ` · qty ${item.quantity}`}
                           </p>
                         </div>
