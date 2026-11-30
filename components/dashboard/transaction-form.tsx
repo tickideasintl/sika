@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Loader2, Camera, ChevronDown } from "lucide-react";
 import {
   Dialog,
@@ -97,6 +97,8 @@ export function TransactionForm({
   );
 
   const [loading, setLoading] = useState(false);
+  const [categoryValidationAttempted, setCategoryValidationAttempted] = useState(false);
+  const categoryErrorId = useId();
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
@@ -118,6 +120,7 @@ export function TransactionForm({
   useEffect(() => {
     if (!open) return;
 
+    setCategoryValidationAttempted(false);
     if (transaction) {
       setFormData({
         amount: transaction.amount.toString(),
@@ -162,6 +165,9 @@ export function TransactionForm({
     () => (categories ?? []).filter((cat) => cat.type === formData.type),
     [categories, formData.type]
   );
+  const hasCategory = Boolean(formData.category) &&
+    (Boolean(transaction) || filteredCategories.some((cat) => cat.name === formData.category));
+  const showCategoryError = categoryValidationAttempted && !hasCategory;
 
   const handleScanComplete = (data: ReceiptScanResult) => {
     const expenseCategories = categories?.filter((cat) => cat.type === "expense") ?? [];
@@ -190,8 +196,8 @@ export function TransactionForm({
       return;
     }
 
-    if (!formData.category || (!transaction && !filteredCategories.some((cat) => cat.name === formData.category))) {
-      toast({ title: "Error", description: "Please select a category", variant: "destructive" });
+    if (!hasCategory) {
+      setCategoryValidationAttempted(true);
       return;
     }
 
@@ -322,7 +328,13 @@ export function TransactionForm({
                 value={formData.category}
                 onValueChange={(value) => setFormData((prev) => ({ ...prev, category: value }))}
               >
-                <SelectTrigger id="category" aria-required="true" aria-label="Category">
+                <SelectTrigger
+                  id="category"
+                  aria-required="true"
+                  aria-label="Category"
+                  aria-invalid={showCategoryError || undefined}
+                  aria-describedby={showCategoryError ? categoryErrorId : undefined}
+                >
                   <SelectValue placeholder="Select category" />
                 </SelectTrigger>
                 <SelectContent>
@@ -333,6 +345,9 @@ export function TransactionForm({
                   ))}
                 </SelectContent>
               </Select>
+              <p id={categoryErrorId} role="alert" className="text-sm text-destructive empty:m-0">
+                {showCategoryError ? "Please select a category" : ""}
+              </p>
             </div>
 
             {receiptStorageId && (
