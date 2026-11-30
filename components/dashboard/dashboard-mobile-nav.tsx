@@ -6,6 +6,7 @@ import { Bell, MoreHorizontal, Search } from "lucide-react";
 import { SikaLogo } from "@/components/sika-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
+  isNavItemActive,
   mobileMoreGroups,
   mobileTabItems,
   settingsItem,
@@ -42,7 +43,7 @@ export function DashboardMobileHeader({ user }: { user: AccountUser }) {
   return (
     <div className="flex items-center justify-between gap-3 lg:hidden">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <Link href="/dashboard">
+        <Link href="/dashboard" className="flex min-h-10 items-center">
           <SikaLogo size="sm" />
         </Link>
         <WorkspaceSwitcher variant="compact" />
@@ -52,7 +53,7 @@ export function DashboardMobileHeader({ user }: { user: AccountUser }) {
         <Link
           href="/dashboard/notifications"
           aria-label={`${notifications?.unread ?? 0} unread notifications`}
-          className="relative flex size-[38px] items-center justify-center rounded-[11px] border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+          className="relative flex size-10 items-center justify-center rounded-[11px] border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
         >
           <Bell className="size-4" />
           {(notifications?.unread ?? 0) > 0 && (
@@ -64,15 +65,15 @@ export function DashboardMobileHeader({ user }: { user: AccountUser }) {
         <Link
           href="/dashboard/transactions#transaction-search"
           aria-label="Search transactions"
-          className="flex size-[38px] items-center justify-center rounded-[11px] border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+          className="flex size-10 items-center justify-center rounded-[11px] border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
         >
           <Search className="size-4" />
         </Link>
-        <ThemeToggle />
+        <ThemeToggle className="size-10" />
         <AccountMenu user={user} align="end">
           <button
             aria-label="Account menu"
-            className="flex size-9 items-center justify-center rounded-full bg-track text-xs font-semibold"
+            className="flex size-10 items-center justify-center rounded-full bg-track text-xs font-semibold"
           >
             {initial}
           </button>
@@ -98,7 +99,7 @@ export function DashboardTabBar() {
   const partyLabels = usePartyLabels();
 
   const moreItems = [...mobileMoreGroups.flatMap((group) => group.items), settingsItem];
-  const moreActive = moreItems.some((item) => item.href === pathname);
+  const moreActive = moreItems.some((item) => isNavItemActive(pathname, item.href));
 
   return (
     <nav
@@ -107,12 +108,12 @@ export function DashboardTabBar() {
     >
       {mobileTabItems.map((item) => {
         const Icon = item.icon;
-        const active = pathname === item.href;
+        const active = isNavItemActive(pathname, item.href);
         return (
           <Link
             key={item.href}
             href={item.href}
-            aria-current={active ? "page" : undefined}
+            aria-current={pathname === item.href ? "page" : undefined}
             className={cn(
               slotClasses,
               active
@@ -134,6 +135,7 @@ export function DashboardTabBar() {
 
       <DropdownMenu>
         <DropdownMenuTrigger
+          aria-current={moreActive ? "true" : undefined}
           className={cn(
             slotClasses,
             moreActive
@@ -163,14 +165,14 @@ export function DashboardTabBar() {
               )}
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href;
+                const active = isNavItemActive(pathname, item.href);
                 const badge = item.showsNotificationBadge ? notifications?.unread : undefined;
                 return (
                   <DropdownMenuItem key={item.href} asChild>
                     <Link
                       href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={cn("gap-2.5", active && "bg-accent text-foreground")}
+                      aria-current={pathname === item.href ? "page" : undefined}
+                      className={cn("min-h-10 gap-2.5", active && "bg-accent text-foreground")}
                     >
                       <Icon className="size-4 flex-none" />
                       {item.usesPartyLabel ? partyLabels.plural : item.label}
@@ -192,8 +194,8 @@ export function DashboardTabBar() {
               href={settingsItem.href}
               aria-current={pathname === settingsItem.href ? "page" : undefined}
               className={cn(
-                "gap-2.5",
-                pathname === settingsItem.href && "bg-accent text-foreground"
+                "min-h-10 gap-2.5",
+                isNavItemActive(pathname, settingsItem.href) && "bg-accent text-foreground"
               )}
             >
               <settingsItem.icon className="size-4 flex-none" />

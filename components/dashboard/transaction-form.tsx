@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, Camera, Pencil } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Loader2, Camera, ChevronDown } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +25,7 @@ import {
 import { GivingSupportingDocuments } from "./giving/giving-supporting-documents";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
+import { localDateString } from "@/lib/civil-date";
 import { receiptUpdate } from "@/lib/receipt-update";
 import type {
   ApiFinancialAccount,
@@ -96,11 +97,14 @@ export function TransactionForm({
   );
 
   const [loading, setLoading] = useState(false);
+  const [categoryValidationAttempted, setCategoryValidationAttempted] = useState(false);
+  const categoryErrorId = useId();
+  const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     amount: "",
-    date: new Date().toISOString().split("T")[0],
+    date: localDateString(),
     type: defaultType,
     accountId: NO_ACCOUNT,
     status: "cleared" as TransactionStatus,
@@ -117,6 +121,7 @@ export function TransactionForm({
   useEffect(() => {
     if (!open) return;
 
+    setCategoryValidationAttempted(false);
     if (transaction) {
       setFormData({
         amount: transaction.amount.toString(),
@@ -140,7 +145,7 @@ export function TransactionForm({
 
     setFormData({
       amount: "",
-      date: new Date().toISOString().split("T")[0],
+      date: localDateString(),
       type: defaultType,
       accountId: NO_ACCOUNT,
       status: "cleared",
@@ -161,14 +166,20 @@ export function TransactionForm({
     () => (categories ?? []).filter((cat) => cat.type === formData.type),
     [categories, formData.type]
   );
+  const hasCategory = Boolean(formData.category) &&
+    (Boolean(transaction) || filteredCategories.some((cat) => cat.name === formData.category));
+  const showCategoryError = categoryValidationAttempted && !hasCategory;
 
   const handleScanComplete = (data: ReceiptScanResult) => {
+    const expenseCategories = categories?.filter((cat) => cat.type === "expense") ?? [];
+    const scannedCategory = expenseCategories.find((cat) => cat.name === data.category);
     setFormData((prev) => ({
       ...prev,
       amount: data.amount ? data.amount.toString() : prev.amount,
       date: data.date || prev.date,
       type: "expense",
-      category: data.category || prev.category,
+      category: scannedCategory?.name ??
+        (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
       payee: data.vendor || prev.payee,
     }));
 
@@ -186,8 +197,10 @@ export function TransactionForm({
       return;
     }
 
-    if (!formData.category) {
-      toast({ title: "Error", description: "Please select a category", variant: "destructive" });
+    if (!hasCategory) {
+      setCategoryValidationAttempted(true);
+      categoryTrigger.current?.scrollIntoView({ block: "center" });
+      categoryTrigger.current?.focus({ preventScroll: true });
       return;
     }
 
@@ -222,7 +235,7 @@ export function TransactionForm({
           formData.givingDesignationId !== NO_GIVING_DESIGNATION
             ? formData.givingDesignationId
             : null,
-        notes: formData.notes || undefined,
+        notes: formData.notes || null,
         tags: formData.tags
           .split(",")
           .map((tag) => tag.trim())
@@ -261,41 +274,86 @@ export function TransactionForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{transaction ? "Edit transaction" : "Add transaction"}</DialogTitle>
           <DialogDescription>
-            Keep it simple. Add your income, expense, or giving in a few fields.
+            {transaction ? "Update this ledger entry." : "Enter an amount, type, and category."}
           </DialogDescription>
         </DialogHeader>
-
-        {!transaction && (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              size="lg"
-              variant={mode === "manual" ? "default" : "outline"}
-              onClick={() => setMode("manual")}
-            >
-              <Pencil className="size-4" />
-              Manual
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant={mode === "scan" ? "default" : "outline"}
-              onClick={() => setMode("scan")}
-            >
-              <Camera className="size-4" />
-              Scan Receipt
-            </Button>
-          </div>
-        )}
 
         {!transaction && mode === "scan" ? (
           <ReceiptScanner onScanComplete={handleScanComplete} onCancel={() => setMode("manual")} />
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="amount">Amount</Label>
+              <Input
+                id="amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                placeholder="0.00"
+                value={formData.amount}
+                onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
+                required
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="type">Type</Label>
+              <Select
+                value={formData.type}
+                onValueChange={(value: TransactionType) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    type: value,
+                    category: "",
+                    givingRecipientId: NO_GIVING_RECIPIENT,
+                    givingDesignationId: NO_GIVING_DESIGNATION,
+                  }))
+                }
+              >
+                <SelectTrigger id="type" aria-label="Transaction type">
+                  <SelectValue placeholder="Select type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="income">Income</SelectItem>
+                  <SelectItem value="expense">Expense</SelectItem>
+                  <SelectItem value="giving">Giving</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="category">Category</Label>
+              <Select
+                value={formData.category}
+                onValueChange={(value) => setFormData((prev) => ({ ...prev, category: value }))}
+              >
+                <SelectTrigger
+                  ref={categoryTrigger}
+                  id="category"
+                  aria-required="true"
+                  aria-label="Category"
+                  aria-invalid={showCategoryError || undefined}
+                  aria-describedby={showCategoryError ? categoryErrorId : undefined}
+                >
+                  <SelectValue placeholder="Select category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {filteredCategories.map((cat) => (
+                    <SelectItem key={cat.id} value={cat.name}>
+                      {cat.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p id={categoryErrorId} role="alert" className="text-sm text-destructive empty:m-0">
+                {showCategoryError ? "Please select a category" : ""}
+              </p>
+            </div>
+
             {receiptStorageId && (
               <div className="flex items-center justify-between gap-3 rounded-[0.6875rem] border border-border/60 p-3">
                 <p className="text-sm text-muted-foreground">Receipt attached</p>
@@ -310,219 +368,172 @@ export function TransactionForm({
                 </Button>
               </div>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="type">Type</Label>
-                <Select
-                  value={formData.type}
-                  onValueChange={(value: TransactionType) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      type: value,
-                      category: "",
-                      givingRecipientId: NO_GIVING_RECIPIENT,
-                      givingDesignationId: NO_GIVING_DESIGNATION,
-                    }))
-                  }
-                >
-                  <SelectTrigger id="type" aria-label="Transaction type">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="income">Income</SelectItem>
-                    <SelectItem value="expense">Expense</SelectItem>
-                    <SelectItem value="giving">Giving</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="amount">Amount</Label>
-                <Input
-                  id="amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  placeholder="0.00"
-                  value={formData.amount}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
-                  required
-                />
-              </div>
-            </div>
-
-            {transaction && (
-              <div className="space-y-2">
-                <Label>Review owner</Label>
-                <Select
-                  value={formData.assignedToUserId}
-                  onValueChange={(value) =>
-                    setFormData((previous) => ({ ...previous, assignedToUserId: value }))
-                  }
-                >
-                  <SelectTrigger aria-label="Transaction review owner"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NO_REVIEWER}>Unassigned</SelectItem>
-                    {(reviewerData?.reviewers ?? []).map((reviewer) => (
-                      <SelectItem key={reviewer.userId} value={reviewer.userId}>
-                        {reviewer.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            {!transaction && !receiptStorageId && (
+              <Button type="button" variant="outline" size="lg" onClick={() => setMode("scan")}>
+                <Camera className="size-4" />
+                Scan receipt
+              </Button>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Account (optional)</Label>
-                <Select
-                  value={formData.accountId}
-                  onValueChange={(value) => setFormData((prev) => ({ ...prev, accountId: value }))}
-                  disabled={transaction?.status === "reconciled"}
-                >
-                  <SelectTrigger aria-label="Financial account">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NO_ACCOUNT}>Unassigned</SelectItem>
-                    {accounts.map((account) => (
-                      <SelectItem key={account.id} value={account.id}>
-                        {account.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Status</Label>
-                <Select
-                  value={formData.status}
-                  onValueChange={(value: TransactionStatus) =>
-                    setFormData((prev) => ({ ...prev, status: value }))
-                  }
-                  disabled={transaction?.status === "reconciled"}
-                >
-                  <SelectTrigger aria-label="Transaction status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="pending">Pending</SelectItem>
-                    <SelectItem value="cleared">Cleared</SelectItem>
-                    {transaction?.status === "reconciled" && (
-                      <SelectItem value="reconciled">Reconciled</SelectItem>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="date">Date</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  value={formData.date}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, date: e.target.value }))}
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="category">Category</Label>
-                <Select
-                  value={formData.category}
-                  onValueChange={(value) => setFormData((prev) => ({ ...prev, category: value }))}
-                >
-                  <SelectTrigger id="category" aria-label="Category">
-                    <SelectValue placeholder="Select category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {filteredCategories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.name}>
-                        {cat.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {formData.type === "giving" ? (
-              <GivingPicker
-                recipientId={formData.givingRecipientId}
-                designationId={formData.givingDesignationId}
-                onRecipientChange={(value) => setFormData((prev) => ({
-                  ...prev,
-                  givingRecipientId: value,
-                  givingDesignationId: NO_GIVING_DESIGNATION,
-                }))}
-                onDesignationChange={(value) => setFormData((prev) => ({
-                  ...prev,
-                  givingDesignationId: value,
-                }))}
-              />
-            ) : (
-              <ClientPicker
-                value={formData.clientId}
-                onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}
-              />
-            )}
-
-            <div className="space-y-2">
-              <Label htmlFor="payee">Payee or merchant (optional)</Label>
-              <Input
-                id="payee"
-                value={formData.payee}
-                onChange={(e) => setFormData((prev) => ({ ...prev, payee: e.target.value }))}
-                placeholder="Who the money was paid to or received from"
-                maxLength={200}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="notes">Notes (optional)</Label>
-              <Textarea
-                id="notes"
-                rows={3}
-                value={formData.notes}
-                onChange={(e) => setFormData((prev) => ({ ...prev, notes: e.target.value }))}
-                placeholder="Optional note"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="tags">Tags (optional)</Label>
-              <Input
-                id="tags"
-                value={formData.tags}
-                onChange={(e) => setFormData((prev) => ({ ...prev, tags: e.target.value }))}
-                placeholder="tax-deductible, reimbursable, vacation"
-              />
-            </div>
-
-            {receiptStorageId && formData.type !== "giving" && (
-              <p className="text-sm text-muted-foreground">Receipt attached</p>
-            )}
-
-            {(formData.type === "giving" || transaction?.type === "giving") && (
-              transaction?.id ? (
+            <details
+              className="group rounded-xl border border-border/60"
+              open={transaction ? true : undefined}
+              onInvalid={(event) => { event.currentTarget.open = true; }}
+            >
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                Optional details
+                <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-4 border-t border-border/60 p-3">
                 <div className="space-y-2">
-                  {formData.type !== "giving" && (
-                    <p className="text-xs text-muted-foreground">
-                      Remove all supporting documents before changing this gift to another type.
-                    </p>
-                  )}
-                  <GivingSupportingDocuments transactionId={transaction.id} />
+                  <Label htmlFor="date">Date</Label>
+                  <Input
+                    id="date"
+                    type="date"
+                    value={formData.date}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, date: e.target.value }))}
+                    required
+                  />
                 </div>
-              ) : (
-                <p className="rounded-xl border border-dashed p-4 text-xs text-muted-foreground">
-                  Save this gift, then edit it to add receipts, acknowledgement letters, or payment evidence.
-                </p>
-              )
-            )}
+
+                {transaction && (
+                  <div className="space-y-2">
+                    <Label>Review owner</Label>
+                    <Select
+                      value={formData.assignedToUserId}
+                      onValueChange={(value) =>
+                        setFormData((previous) => ({ ...previous, assignedToUserId: value }))
+                      }
+                    >
+                      <SelectTrigger aria-label="Transaction review owner"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_REVIEWER}>Unassigned</SelectItem>
+                        {(reviewerData?.reviewers ?? []).map((reviewer) => (
+                          <SelectItem key={reviewer.userId} value={reviewer.userId}>
+                            {reviewer.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Account (optional)</Label>
+                    <Select
+                      value={formData.accountId}
+                      onValueChange={(value) => setFormData((prev) => ({ ...prev, accountId: value }))}
+                      disabled={transaction?.status === "reconciled"}
+                    >
+                      <SelectTrigger aria-label="Financial account">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_ACCOUNT}>Unassigned</SelectItem>
+                        {accounts.map((account) => (
+                          <SelectItem key={account.id} value={account.id}>
+                            {account.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Status</Label>
+                    <Select
+                      value={formData.status}
+                      onValueChange={(value: TransactionStatus) =>
+                        setFormData((prev) => ({ ...prev, status: value }))
+                      }
+                      disabled={transaction?.status === "reconciled"}
+                    >
+                      <SelectTrigger aria-label="Transaction status">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="pending">Pending</SelectItem>
+                        <SelectItem value="cleared">Cleared</SelectItem>
+                        {transaction?.status === "reconciled" && (
+                          <SelectItem value="reconciled">Reconciled</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {formData.type === "giving" ? (
+                  <GivingPicker
+                    recipientId={formData.givingRecipientId}
+                    designationId={formData.givingDesignationId}
+                    onRecipientChange={(value) => setFormData((prev) => ({
+                      ...prev,
+                      givingRecipientId: value,
+                      givingDesignationId: NO_GIVING_DESIGNATION,
+                    }))}
+                    onDesignationChange={(value) => setFormData((prev) => ({
+                      ...prev,
+                      givingDesignationId: value,
+                    }))}
+                  />
+                ) : (
+                  <ClientPicker
+                    value={formData.clientId}
+                    onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}
+                  />
+                )}
+
+                <div className="space-y-2">
+                  <Label htmlFor="payee">Payee or merchant (optional)</Label>
+                  <Input
+                    id="payee"
+                    value={formData.payee}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, payee: e.target.value }))}
+                    placeholder="Who the money was paid to or received from"
+                    maxLength={200}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="notes">Notes (optional)</Label>
+                  <Textarea
+                    id="notes"
+                    rows={3}
+                    value={formData.notes}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, notes: e.target.value }))}
+                    placeholder="Optional note"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="tags">Tags (optional)</Label>
+                  <Input
+                    id="tags"
+                    value={formData.tags}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, tags: e.target.value }))}
+                    placeholder="tax-deductible, reimbursable, vacation"
+                  />
+                </div>
+
+                {(formData.type === "giving" || transaction?.type === "giving") && (
+                  transaction?.id ? (
+                    <div className="space-y-2">
+                      {formData.type !== "giving" && (
+                        <p className="text-xs text-muted-foreground">
+                          Remove all supporting documents before changing this gift to another type.
+                        </p>
+                      )}
+                      <GivingSupportingDocuments transactionId={transaction.id} />
+                    </div>
+                  ) : (
+                    <p className="rounded-xl border border-dashed p-4 text-xs text-muted-foreground">
+                      Save this gift, then edit it to add receipts, acknowledgement letters, or payment evidence.
+                    </p>
+                  )
+                )}
+              </div>
+            </details>
 
             {transaction && (historyData?.events.length ?? 0) > 0 && (
               <div className="space-y-2 rounded-xl border border-border/70 bg-secondary/20 p-4">

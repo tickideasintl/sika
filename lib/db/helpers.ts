@@ -47,40 +47,35 @@ function addUtcDays(date: string, days: number) {
 export function getDateRange(
   period: Period,
   custom?: Partial<DateRange>,
+  endDate = formatUtcDate(new Date()),
 ): DateRange {
   if (period === "custom" && custom?.startDate && custom?.endDate) {
     return { startDate: custom.startDate, endDate: custom.endDate };
   }
 
-  const now = new Date();
-  const endDate = now.toISOString().split("T")[0];
-  let start: Date;
+  const start = parseUtcDate(endDate);
 
   switch (period) {
     case "week":
     case "weekly":
-      start = new Date(now);
-      start.setDate(start.getDate() - 7);
+      start.setUTCDate(start.getUTCDate() - 7);
       break;
     case "quarter":
     case "quarterly":
-      start = new Date(now);
-      start.setMonth(start.getMonth() - 3);
+      start.setUTCMonth(start.getUTCMonth() - 3);
       break;
     case "year":
     case "yearly":
-      start = new Date(now);
-      start.setFullYear(start.getFullYear() - 1);
+      start.setUTCFullYear(start.getUTCFullYear() - 1);
       break;
     case "month":
     case "monthly":
     default:
-      start = new Date(now);
-      start.setMonth(start.getMonth() - 1);
+      start.setUTCMonth(start.getUTCMonth() - 1);
       break;
   }
 
-  return { startDate: start.toISOString().split("T")[0], endDate };
+  return { startDate: formatUtcDate(start), endDate };
 }
 
 export function getPreviousDateRange(range: DateRange): DateRange {

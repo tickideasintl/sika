@@ -1,5 +1,6 @@
 import { AnalyticsChartsClient } from "./analytics-charts-client";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { StatementDownload } from "./statement-download";
 
 export default function ReportsPage() {
   return (
@@ -9,6 +10,7 @@ export default function ReportsPage() {
         title="Reports"
       />
 
+      <StatementDownload />
       <AnalyticsChartsClient />
     </div>
   );

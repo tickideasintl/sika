@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import { ChevronDown, ChevronUp, History, Loader2, Plus } from "lucide-react";
 import { apiFetch, useApiQuery } from "@/hooks/use-api";
@@ -38,7 +39,7 @@ export function BalanceLogSection({ debtId, onChanged }: BalanceLogSectionProps)
   const [formData, setFormData] = useState({
     balance: "",
     notes: "",
-    loggedAt: new Date().toISOString().split("T")[0],
+    loggedAt: localDateString(),
   });
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -66,7 +67,7 @@ export function BalanceLogSection({ debtId, onChanged }: BalanceLogSectionProps)
       setFormData({
         balance: "",
         notes: "",
-        loggedAt: new Date().toISOString().split("T")[0],
+        loggedAt: localDateString(),
       });
       refresh();
       onChanged();
@@ -186,7 +187,7 @@ export function BalanceLogSection({ debtId, onChanged }: BalanceLogSectionProps)
                     {formatCurrency(log.balance)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(log.logged_at).toLocaleDateString("en-GB")}
+                    {formatCalendarDate(log.logged_at)}
                   </p>
                 </div>
                 {change !== null && (

@@ -81,7 +81,7 @@ export function WorkspaceSwitcher({
         className={cn(
           "flex items-center text-left transition-colors",
           compact
-            ? "h-[38px] w-full min-w-0 max-w-[108px] gap-1.5 rounded-[11px] border border-border bg-card px-2.5 text-[11px] font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+            ? "h-10 w-full min-w-10 max-w-[108px] gap-1.5 rounded-[11px] border border-border bg-card px-2.5 text-[11px] font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
             : "h-11 w-full gap-2.5 rounded-xl border border-border bg-card px-2.5 hover:border-foreground/20"
         )}
       >

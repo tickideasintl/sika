@@ -1,5 +1,6 @@
 "use client";
 
+import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import { Plus, History, Loader2 } from "lucide-react";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
@@ -86,7 +87,7 @@ export function EventHistorySection({ investmentId, onChanged }: EventHistorySec
   const [formData, setFormData] = useState({
     eventType: "return" as InvestmentEventType,
     amount: "",
-    eventDate: new Date().toISOString().split("T")[0],
+    eventDate: localDateString(),
     notes: "",
   });
 
@@ -116,7 +117,7 @@ export function EventHistorySection({ investmentId, onChanged }: EventHistorySec
       setFormData({
         eventType: "return",
         amount: "",
-        eventDate: new Date().toISOString().split("T")[0],
+        eventDate: localDateString(),
         notes: "",
       });
       refresh();
@@ -257,7 +258,7 @@ export function EventHistorySection({ investmentId, onChanged }: EventHistorySec
                   {EVENT_TYPE_LABELS[event.event_type]}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {new Date(event.event_date).toLocaleDateString("en-GB")}
+                  {formatCalendarDate(event.event_date)}
                   {event.notes && (
                     <span className="ml-2">· {event.notes}</span>
                   )}

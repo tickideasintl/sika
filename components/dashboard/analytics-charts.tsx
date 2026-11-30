@@ -500,7 +500,7 @@ export function AnalyticsCharts() {
           </div>
           <Button variant="outline" size="sm" onClick={exportCsv}>
             <Download className="size-4" />
-            Export CSV
+            Export category CSV
           </Button>
         </div>
       </div>

@@ -1,13 +1,14 @@
 import { type ClassValue, clsx } from "clsx"
+import { formatCalendarDate } from "@/lib/civil-date";
 import { twMerge } from "tailwind-merge"
 import { DEFAULT_CURRENCY, getStoredWorkspaceCurrency } from "@/lib/currency"
 
 const currencyFormatters = new Map<string, Intl.NumberFormat>()
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
+const dateOptions: Intl.DateTimeFormatOptions = {
   year: "numeric",
   month: "long",
   day: "numeric",
-})
+}
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -35,6 +36,5 @@ export function formatCurrency(amount: number, currency?: string): string {
 }
 
 export function formatDate(date: Date | string): string {
-  const d = typeof date === "string" ? new Date(date) : date
-  return dateFormatter.format(d)
+  return formatCalendarDate(date, dateOptions)
 }

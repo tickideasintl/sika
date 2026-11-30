@@ -3,7 +3,7 @@ import { errorResponse } from "@/lib/api-errors";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as calendarService from "@/lib/db/financial-calendar";
 import { getCurrentUtcDate, getPeriodMonthFromDate } from "@/lib/outgoings-date";
-import { periodMonthSchema } from "@/lib/db/validation";
+import { dateStringSchema, periodMonthSchema } from "@/lib/db/validation";
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,12 +13,13 @@ export async function POST(request: NextRequest) {
       parsedBody && typeof parsedBody === "object"
         ? (parsedBody as Record<string, unknown>)
         : {};
+    const localToday = dateStringSchema.optional().parse(body.localToday);
     const periodMonth = periodMonthSchema.parse(
       body.periodMonth ??
         body.period_month ??
-        getPeriodMonthFromDate(getCurrentUtcDate()),
+        getPeriodMonthFromDate(localToday ?? getCurrentUtcDate()),
     );
-    const calendar = await calendarService.getMonth(workspaceId, periodMonth);
+    const calendar = await calendarService.getMonth(workspaceId, periodMonth, localToday);
     return NextResponse.json({
       period_month: calendar.periodMonth,
       events: calendar.events.map((event) => ({
