@@ -47,6 +47,7 @@ const workspaceExport: WorkspaceExport = {
     categories: [],
     budgets: [],
     recurringOutgoings: [],
+    recurringMoneyAmountChanges: [],
     recurringMoneyOccurrences: [],
     recurringMoneySettlements: [],
     debtsCredits: [],

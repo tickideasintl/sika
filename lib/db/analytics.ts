@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { transactions, debtPayments, debtStatements, debtsCredits, goals, recurringOutgoings } from "@/db/schema";
+import { transactions, debtPayments, debtStatements, debtsCredits, goals } from "@/db/schema";
 import { getCostOfBorrowing } from "./debt-statements";
+import { getMonthlyTotal as getRecurringMonthlyTotal } from "./recurring-outgoings";
 import {
   analyticsQuerySchema,
   workspaceIdSchema,
@@ -313,22 +314,7 @@ async function getActiveGoalsAllocation(
 async function getCommittedMonthlyExpenses(
   workspaceId: string,
 ): Promise<number> {
-  // Get active recurring outgoings
-  const outgoings = await db
-    .select({
-      amount: recurringOutgoings.amount,
-    })
-    .from(recurringOutgoings)
-    .where(
-      and(
-        eq(recurringOutgoings.workspaceId, workspaceId),
-        eq(recurringOutgoings.type, "expense"),
-        eq(recurringOutgoings.isActive, true),
-        eq(recurringOutgoings.frequency, "monthly"),
-      ),
-    );
-
-  const totalOutgoings = outgoings.reduce((sum, o) => sum + Number(o.amount), 0);
+  const { total: totalOutgoings } = await getRecurringMonthlyTotal(workspaceId);
 
   // Minimum debt payments, preferring the latest statement's actual figure over
   // the estimate typed in at setup so this matches the debts page total.
