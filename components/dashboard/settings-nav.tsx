@@ -42,26 +42,49 @@ export function SettingsNav({ sections }: { sections: SettingsSection[] }) {
   return (
     <nav
       aria-label="Settings sections"
-      className="-mx-1 flex gap-0.5 overflow-x-auto px-1 pb-1 lg:sticky lg:top-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0"
+      className="min-w-0 lg:sticky lg:top-6"
     >
-      {sections.map((section) => {
-        const active = section.id === activeId;
-        return (
-          <a
-            key={section.id}
-            href={`#${section.id}`}
-            aria-current={active ? "true" : undefined}
-            className={cn(
-              "flex-none whitespace-nowrap rounded-[9px] px-3 py-2.5 text-[13px] transition-colors",
-              active
-                ? "bg-secondary font-semibold text-foreground"
-                : "font-medium text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {section.label}
-          </a>
-        );
-      })}
+      <label className="block space-y-1.5 text-sm font-medium lg:hidden">
+        Settings section
+        <select
+          value=""
+          onChange={(event) => {
+            const id = event.target.value;
+            if (!id) return;
+            setActiveId(id);
+            if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
+            const section = document.getElementById(id);
+            section?.scrollIntoView();
+            section?.focus({ preventScroll: true });
+          }}
+          className="block h-11 w-full rounded-xl border border-border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <option value="" disabled>Jump to a section</option>
+          {sections.map((section) => (
+            <option key={section.id} value={section.id}>{section.label}</option>
+          ))}
+        </select>
+      </label>
+      <div className="hidden flex-col gap-0.5 lg:flex">
+        {sections.map((section) => {
+          const active = section.id === activeId;
+          return (
+            <a
+              key={section.id}
+              href={`#${section.id}`}
+              aria-current={active ? "true" : undefined}
+              className={cn(
+                "flex-none whitespace-nowrap rounded-[9px] px-3 py-2.5 text-[13px] transition-colors",
+                active
+                  ? "bg-secondary font-semibold text-foreground"
+                  : "font-medium text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {section.label}
+            </a>
+          );
+        })}
+      </div>
     </nav>
   );
 }

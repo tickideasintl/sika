@@ -286,10 +286,9 @@ export function InvestmentsManagement() {
         </DialogContent>
       </Dialog>
 
-      {/* Six comparable columns. The spec floors the grid at 900px and scrolls
-          it horizontally rather than letting the numbers collapse — a cost
-          basis you cannot line up against a current value is not worth showing. */}
-      <div className="overflow-hidden rounded-[18px] border border-border/70 bg-card">
+      <div className={investments.length === 0
+        ? "rounded-[18px] border border-border/70 bg-card"
+        : "lg:overflow-hidden lg:rounded-[18px] lg:border lg:border-border/70 lg:bg-card"}>
         {investments.length === 0 ? (
           <EmptyState
             icon={Landmark}
@@ -297,10 +296,10 @@ export function InvestmentsManagement() {
             description="Add a holding to track its cost basis and current value."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <div className="min-w-[900px]">
+          <div className="lg:overflow-x-auto">
+            <div className="lg:min-w-[900px]">
               <div
-                className="grid grid-cols-[var(--cols)] gap-3 px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground sm:px-6"
+                className="hidden grid-cols-[var(--cols)] gap-3 px-6 py-3 text-[11px] font-semibold uppercase tracking-[0.07em] text-muted-foreground lg:grid"
                 style={{ "--cols": HOLDING_COLUMNS } as React.CSSProperties}
               >
                 <span>Holding</span>
@@ -312,18 +311,21 @@ export function InvestmentsManagement() {
                 <span className="sr-only">Actions</span>
               </div>
 
-              <ul>
+              <ul className="grid gap-3 sm:grid-cols-2 sm:items-start lg:block">
                 {investments.map((item) => {
                   const isPositive = item.gain_loss >= 0;
                   const expanded = expandedId === item.id;
 
                   return (
-                    <li key={item.id} className="border-t border-border/60">
+                    <li
+                      key={item.id}
+                      className={`overflow-hidden rounded-[18px] border border-border/60 bg-card lg:rounded-none lg:border-x-0 lg:border-b-0 ${expanded ? "sm:col-span-2" : ""}`}
+                    >
                       <div
-                        className="grid grid-cols-[var(--cols)] items-center gap-3 px-5 py-3.5 sm:px-6"
+                        className="grid grid-cols-2 items-center gap-3 p-4 lg:grid-cols-[var(--cols)] lg:px-6 lg:py-3.5"
                         style={{ "--cols": HOLDING_COLUMNS } as React.CSSProperties}
                       >
-                        <div className="min-w-0">
+                        <div className="col-span-2 min-w-0 lg:col-auto">
                           <p className="truncate text-[13.5px] font-medium">{item.name}</p>
                           <p className="truncate text-[11.5px] text-muted-foreground">
                             Purchased{" "}
@@ -336,24 +338,27 @@ export function InvestmentsManagement() {
                           {INVESTMENT_TYPE_LABELS[item.investment_type]}
                         </span>
 
-                        <span className="truncate text-[13px] text-muted-foreground">
+                        <span className="truncate text-right text-[13px] text-muted-foreground lg:text-left">
                           {item.platform ?? "—"}
                         </span>
 
-                        <span className="text-right text-[13px] tabular-nums">
+                        <span className="text-[13px] tabular-nums lg:text-right">
+                          <span className="block text-xs text-muted-foreground lg:hidden">Cost basis</span>
                           {formatCurrency(item.cost_basis)}
                         </span>
 
                         <span className="text-right text-sm font-semibold tabular-nums">
+                          <span className="block text-xs font-normal text-muted-foreground lg:hidden">Current value</span>
                           {formatCurrency(item.current_value)}
                         </span>
 
                         {/* Neutral on the way up, Outflow Rose on the way down. */}
                         <span
-                          className={`flex items-center justify-end gap-1.5 text-[13px] font-semibold tabular-nums ${
+                          className={`col-span-2 flex flex-wrap items-center gap-1.5 text-[13px] font-semibold tabular-nums lg:col-auto lg:justify-end ${
                             isPositive ? "text-foreground" : "text-expense"
                           }`}
                         >
+                          <span className="mr-auto text-xs font-normal text-muted-foreground lg:hidden">Gain / loss</span>
                           {isPositive ? (
                             <TrendingUp className="size-3.5" />
                           ) : (
@@ -365,11 +370,11 @@ export function InvestmentsManagement() {
                           {item.gain_loss_pct.toFixed(2)}%)
                         </span>
 
-                        <span className="flex items-center justify-end gap-1">
+                        <span className="col-span-2 flex items-center justify-end gap-1 border-t border-border/60 pt-1 lg:col-auto lg:border-0 lg:pt-0">
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="size-8"
+                            className="size-10 lg:size-8"
                             aria-label={`${expanded ? "Hide" : "Show"} event history for ${item.name}`}
                             aria-expanded={expanded}
                             onClick={() => setExpandedId(expanded ? null : item.id)}
@@ -383,7 +388,7 @@ export function InvestmentsManagement() {
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="size-8"
+                            className="size-10 lg:size-8"
                             aria-label={`Edit ${item.name}`}
                             onClick={() => openEditDialog(item)}
                           >
@@ -392,7 +397,7 @@ export function InvestmentsManagement() {
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="size-8 text-destructive hover:text-destructive"
+                            className="size-10 text-destructive hover:text-destructive lg:size-8"
                             aria-label={`Delete ${item.name}`}
                             onClick={() => handleDelete(item)}
                           >
