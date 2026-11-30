@@ -108,6 +108,18 @@ export function FinancialAccountsManagement() {
     transfersQuery.refresh();
   };
 
+  const openAccountDialog = () => {
+    const openingDate = localDateString();
+    setAccountForm((current) => ({ ...current, openingDate }));
+    setAccountOpen(true);
+  };
+
+  const openTransferDialog = () => {
+    const date = localDateString();
+    setTransferForm((current) => ({ ...current, date }));
+    setTransferOpen(true);
+  };
+
   const changeAccountType = (accountType: FinancialAccountType) => {
     setAccountForm((current) => ({
       ...current,
@@ -264,8 +276,8 @@ export function FinancialAccountsManagement() {
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button onClick={() => setAccountOpen(true)}><Plus className="size-4" /> Add account</Button>
-        <Button variant="outline" onClick={() => setTransferOpen(true)} disabled={accounts.length < 2}>
+        <Button onClick={openAccountDialog}><Plus className="size-4" /> Add account</Button>
+        <Button variant="outline" onClick={openTransferDialog} disabled={accounts.length < 2}>
           <ArrowRight className="size-4" /> Record transfer
         </Button>
       </div>
@@ -277,7 +289,7 @@ export function FinancialAccountsManagement() {
               icon={WalletCards}
               title="No accounts yet"
               description="Add where money is held or owed. Existing transactions stay unassigned until you choose an account."
-              action={<Button onClick={() => setAccountOpen(true)}>Add your first account</Button>}
+              action={<Button onClick={openAccountDialog}>Add your first account</Button>}
             />
           </CardContent>
         </Card>
