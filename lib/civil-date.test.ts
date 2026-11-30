@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { formatCalendarDate, localDateString } from "./civil-date";
+import { dashboardDateRange } from "./dashboard-period";
 
 describe("calendar date display", () => {
   const originalTimeZone = process.env.TZ;
@@ -23,5 +24,19 @@ describe("calendar date display", () => {
     process.env.TZ = "Pacific/Kiritimati";
     assert.equal(formatCalendarDate("2026-07-19"), "19/07/2026");
     assert.equal(localDateString(new Date("2026-07-19T12:30:00Z")), "2026-07-20");
+  });
+
+  it("anchors the dashboard range to the viewer's date on either side of UTC", () => {
+    const instant = new Date("2026-07-19T10:30:00Z");
+    process.env.TZ = "Pacific/Kiritimati";
+    assert.deepEqual(dashboardDateRange("week", instant), {
+      startDate: "2026-07-13",
+      endDate: "2026-07-20",
+    });
+    process.env.TZ = "Pacific/Pago_Pago";
+    assert.deepEqual(dashboardDateRange("week", instant), {
+      startDate: "2026-07-11",
+      endDate: "2026-07-18",
+    });
   });
 });

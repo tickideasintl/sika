@@ -82,8 +82,9 @@ export default function DashboardPage() {
     if (!userId) return;
 
     const range = dashboardDateRange(period);
+    const rangeQuery = `startDate=${range.startDate}&endDate=${range.endDate}`;
 
-    const analyticsPromise = apiFetch<AnalyticsResponse>(`/api/analytics?period=${period}`)
+    const analyticsPromise = apiFetch<AnalyticsResponse>(`/api/analytics?period=custom&${rangeQuery}`)
       .then((data) => {
         setTotals(data);
         setAnalyticsError(null);
@@ -95,7 +96,7 @@ export default function DashboardPage() {
       });
 
     const transactionsPromise = apiFetch<TransactionsResponse>(
-      `/api/transactions?pageSize=6&startDate=${range.startDate}&endDate=${range.endDate}`,
+      `/api/transactions?pageSize=6&${rangeQuery}`,
     )
       .then((recentData) => {
         setRecentTransactions(recentData.transactions);
