@@ -53,7 +53,9 @@ export function SettingsNav({ sections }: { sections: SettingsSection[] }) {
             if (!id) return;
             setActiveId(id);
             if (window.location.hash !== `#${id}`) window.history.pushState(null, "", `#${id}`);
-            document.getElementById(id)?.scrollIntoView();
+            const section = document.getElementById(id);
+            section?.scrollIntoView();
+            section?.focus({ preventScroll: true });
           }}
           className="block h-11 w-full rounded-xl border border-border bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
