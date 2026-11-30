@@ -142,6 +142,8 @@ export async function listWithRollups(
         and(
           eq(recurringOutgoings.workspaceId, workspaceId),
           eq(recurringOutgoings.isActive, true),
+          sql`(${recurringOutgoings.startDate} IS NULL OR ${recurringOutgoings.startDate} <= CURRENT_DATE)`,
+          sql`(${recurringOutgoings.endDate} IS NULL OR ${recurringOutgoings.endDate} >= CURRENT_DATE)`,
           inArray(recurringOutgoings.clientId, ids),
         ),
       )

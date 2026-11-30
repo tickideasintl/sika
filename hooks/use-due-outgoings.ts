@@ -32,6 +32,7 @@ export function useDueOutgoingsCount(): number {
     return data.items.filter(
       (o) =>
         o.is_active &&
+        o.occurrence !== null &&
         !itemIsPaid(o) &&
         getDueState(o.day_of_month, false, now).isDueNow
     ).length;

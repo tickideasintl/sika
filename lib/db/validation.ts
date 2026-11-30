@@ -529,21 +529,28 @@ export const dayOfMonthSchema = z
 
 export const rebillModeSchema = z.enum(["none", "at_cost", "fixed", "bundled"]);
 
-export const recurringOutgoingCreateSchema = z.object({
-  name: z.string().min(1, "name is required").max(100),
-  amount: amountSchema,
-  type: transactionTypeSchema.optional().default("expense"),
-  dayOfMonth: dayOfMonthSchema,
-  frequency: outgoingFrequencySchema.optional().default("monthly"),
-  category: z.string().max(100).nullish(),
-  vendor: z.string().trim().max(100).nullish(),
-  clientId: idSchema.nullish(),
-  givingRecipientId: idSchema.nullish(),
-  givingDesignationId: idSchema.nullish(),
-  rebillMode: rebillModeSchema.optional().default("none"),
-  rebillAmount: amountSchema.nullish(),
-  notes: z.string().nullish(),
-});
+export const recurringOutgoingCreateSchema = z
+  .object({
+    name: z.string().min(1, "name is required").max(100),
+    amount: amountSchema,
+    type: transactionTypeSchema.optional().default("expense"),
+    dayOfMonth: dayOfMonthSchema,
+    frequency: outgoingFrequencySchema.optional().default("monthly"),
+    category: z.string().max(100).nullish(),
+    vendor: z.string().trim().max(100).nullish(),
+    clientId: idSchema.nullish(),
+    givingRecipientId: idSchema.nullish(),
+    givingDesignationId: idSchema.nullish(),
+    rebillMode: rebillModeSchema.optional().default("none"),
+    rebillAmount: amountSchema.nullish(),
+    startDate: boundedDateSchema.nullish(),
+    endDate: boundedDateSchema.nullish(),
+    notes: z.string().nullish(),
+  })
+  .refine(
+    (data) => !data.startDate || !data.endDate || data.startDate <= data.endDate,
+    { message: "endDate must be on or after startDate" },
+  );
 
 export const recurringOutgoingUpdateSchema = z
   .object({
@@ -559,6 +566,8 @@ export const recurringOutgoingUpdateSchema = z
     givingDesignationId: idSchema.nullish(),
     rebillMode: rebillModeSchema.optional(),
     rebillAmount: amountSchema.nullish(),
+    startDate: boundedDateSchema.nullish(),
+    endDate: boundedDateSchema.nullish(),
     notes: z.string().nullish(),
     isActive: z.boolean().optional(),
   })
@@ -576,10 +585,22 @@ export const recurringOutgoingUpdateSchema = z
       data.givingDesignationId !== undefined ||
       data.rebillMode !== undefined ||
       data.rebillAmount !== undefined ||
+      data.startDate !== undefined ||
+      data.endDate !== undefined ||
       data.notes !== undefined ||
       data.isActive !== undefined,
     { message: "At least one field must be provided for update" },
+  )
+  .refine(
+    (data) => !data.startDate || !data.endDate || data.startDate <= data.endDate,
+    { message: "endDate must be on or after startDate" },
   );
+
+export const recurringAmountChangeSchema = z.object({
+  amount: amountSchema,
+  effectiveFrom: boundedDateSchema,
+  note: z.string().trim().max(240).nullish(),
+});
 
 // ─── Outgoing Payment Logs ───────────────────────────────────────────────────
 

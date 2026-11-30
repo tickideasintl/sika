@@ -376,10 +376,19 @@ export interface ApiClientService {
 
 export type OutgoingFrequency = 'monthly' | 'quarterly' | 'yearly'
 
+export interface ApiRecurringAmountChange {
+  id: string
+  amount: number
+  effective_from: string
+  note: string | null
+  created_at: string
+}
+
 export interface ApiRecurringOutgoing {
   id: string
   name: string
   amount: number
+  effective_amount?: number
   type: TransactionType
   day_of_month: number
   frequency: OutgoingFrequency
@@ -393,8 +402,12 @@ export interface ApiRecurringOutgoing {
   giving_designation_name: string | null
   rebill_mode: RebillMode
   rebill_amount: number | null
+  start_date: string | null
+  end_date: string | null
   notes: string | null
   is_active: boolean
+  amount_changes?: ApiRecurringAmountChange[]
+  next_amount_change?: ApiRecurringAmountChange | null
   created_at: string | null
   updated_at: string | null
 }

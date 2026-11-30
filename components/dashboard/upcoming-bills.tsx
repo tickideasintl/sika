@@ -17,7 +17,7 @@ type RecurringMoneyItem = {
   amount: number
   is_active: boolean
   day_of_month: number
-  occurrence: { recorded_amount: number; outstanding_amount: number } | null
+  occurrence: { expected_amount?: number; recorded_amount: number; outstanding_amount: number } | null
 }
 
 interface OutgoingsResponse {
@@ -70,7 +70,7 @@ export function UpcomingBills() {
   const { items: debtDues } = useDebtDueDates();
 
   const { upcoming, unpaidTotal, committedTotal, hasBills } = useMemo(() => {
-    const active = (data?.items ?? []).filter((o) => o.is_active);
+    const active = (data?.items ?? []).filter((o) => o.is_active && o.occurrence !== null);
     const unpaid = active.filter((o) => !itemIsPaid(o));
     const now = new Date();
 
@@ -79,7 +79,7 @@ export function UpcomingBills() {
       return {
         key: outgoing.id,
         name: outgoing.name,
-        amount: outgoing.amount,
+        amount: outgoing.occurrence?.expected_amount ?? outgoing.amount,
         dayLabel: `${outgoing.day_of_month}${ordinal(outgoing.day_of_month)}`,
         daysUntilDue: due.daysUntilDue,
         isDueNow: due.isDueNow,

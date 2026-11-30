@@ -1007,6 +1007,8 @@ export const recurringOutgoings = pgTable(
     }),
     rebillMode: rebillModeEnum("rebill_mode").notNull().default("none"),
     rebillAmount: decimal("rebill_amount", { precision: 10, scale: 2 }), // required when mode is 'fixed'
+    startDate: date("start_date", { mode: "string" }),
+    endDate: date("end_date", { mode: "string" }),
     notes: text("notes"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1017,6 +1019,10 @@ export const recurringOutgoings = pgTable(
     index("idx_recurring_outgoings_client").on(t.clientId),
     index("idx_recurring_outgoings_workspace_type").on(t.workspaceId, t.type, t.isActive),
     check("chk_recurring_outgoings_day_of_month", sql`${t.dayOfMonth} BETWEEN 1 AND 31`),
+    check(
+      "chk_recurring_outgoings_date_range",
+      sql`${t.startDate} IS NULL OR ${t.endDate} IS NULL OR ${t.startDate} <= ${t.endDate}`,
+    ),
     // A rebill mode without a client would claim a recovery from nobody. The
     // ON DELETE SET NULL on client_id would violate this, so deleting a client
     // has to reset the mode first — see `clients.remove`.
@@ -1040,6 +1046,38 @@ export const recurringOutgoings = pgTable(
       "chk_recurring_outgoings_client_type",
       sql`${t.type} = 'expense' OR ${t.clientId} IS NULL`,
     ),
+  ],
+);
+
+/** Effective-dated amount changes for a Recurring money schedule. */
+export const recurringMoneyAmountChanges = pgTable(
+  "recurring_money_amount_changes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    recurringMoneyId: text("recurring_money_id")
+      .notNull()
+      .references(() => recurringOutgoings.id, { onDelete: "cascade" }),
+    amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("idx_recurring_money_amount_changes_effective").on(
+      t.recurringMoneyId,
+      t.effectiveFrom,
+    ),
+    index("idx_recurring_money_amount_changes_workspace").on(
+      t.workspaceId,
+      t.recurringMoneyId,
+    ),
+    check("chk_recurring_money_amount_changes_positive", sql`${t.amount} > 0`),
   ],
 );
 

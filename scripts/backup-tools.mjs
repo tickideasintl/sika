@@ -37,6 +37,7 @@ export const REQUIRED_BACKUP_TABLES = [
   "categories",
   "budgets",
   "recurring_outgoings",
+  "recurring_money_amount_changes",
   "recurring_money_drafts",
   "recurring_money_draft_settlements",
   "debts_credits",
