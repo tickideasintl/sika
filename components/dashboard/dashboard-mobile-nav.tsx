@@ -113,7 +113,7 @@ export function DashboardTabBar() {
           <Link
             key={item.href}
             href={item.href}
-            aria-current={active ? "page" : undefined}
+            aria-current={pathname === item.href ? "page" : undefined}
             className={cn(
               slotClasses,
               active
@@ -171,7 +171,7 @@ export function DashboardTabBar() {
                   <DropdownMenuItem key={item.href} asChild>
                     <Link
                       href={item.href}
-                      aria-current={active ? "page" : undefined}
+                      aria-current={pathname === item.href ? "page" : undefined}
                       className={cn("min-h-10 gap-2.5", active && "bg-accent text-foreground")}
                     >
                       <Icon className="size-4 flex-none" />
@@ -192,7 +192,7 @@ export function DashboardTabBar() {
           <DropdownMenuItem asChild>
             <Link
               href={settingsItem.href}
-              aria-current={isNavItemActive(pathname, settingsItem.href) ? "page" : undefined}
+              aria-current={pathname === settingsItem.href ? "page" : undefined}
               className={cn(
                 "min-h-10 gap-2.5",
                 isNavItemActive(pathname, settingsItem.href) && "bg-accent text-foreground"

@@ -39,7 +39,7 @@ export function NavLink({
   return (
     <Link
       href={href}
-      aria-current={active ? "page" : undefined}
+      aria-current={pathname === href ? "page" : undefined}
       className={cn(
         itemClasses,
         active
