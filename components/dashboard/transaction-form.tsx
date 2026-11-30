@@ -164,12 +164,15 @@ export function TransactionForm({
   );
 
   const handleScanComplete = (data: ReceiptScanResult) => {
+    const expenseCategories = categories?.filter((cat) => cat.type === "expense") ?? [];
+    const scannedCategory = expenseCategories.find((cat) => cat.name === data.category);
     setFormData((prev) => ({
       ...prev,
       amount: data.amount ? data.amount.toString() : prev.amount,
       date: data.date || prev.date,
       type: "expense",
-      category: categories?.find((cat) => cat.type === "expense" && cat.name === data.category)?.name ?? "",
+      category: scannedCategory?.name ??
+        (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
       payee: data.vendor || prev.payee,
     }));
 
