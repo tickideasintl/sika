@@ -1,19 +1,37 @@
 const DEFAULT_AUTH_REDIRECT = "/dashboard";
+const INTERNAL_ORIGIN = "https://sika.local";
 
 /**
  * Ensures post-login redirects stay on this origin and never bounce back onto
- * an auth route or protocol-relative URL.
+ * an auth route, protocol-relative URL, or control-character-obfuscated host.
  */
 export function sanitizeCallbackUrl(callbackUrl?: string | null): string {
   if (!callbackUrl) return DEFAULT_AUTH_REDIRECT;
   const trimmed = callbackUrl.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+  if (!trimmed.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(trimmed)) {
     return DEFAULT_AUTH_REDIRECT;
   }
-  if (trimmed === "/" || trimmed.startsWith("/auth/login")) {
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, INTERNAL_ORIGIN);
+  } catch {
     return DEFAULT_AUTH_REDIRECT;
   }
-  return trimmed;
+
+  if (parsed.origin !== INTERNAL_ORIGIN || !parsed.pathname.startsWith("/")) {
+    return DEFAULT_AUTH_REDIRECT;
+  }
+
+  if (
+    parsed.pathname === "/" ||
+    parsed.pathname === "/auth/login" ||
+    parsed.pathname.startsWith("/auth/login/")
+  ) {
+    return DEFAULT_AUTH_REDIRECT;
+  }
+
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
 /**
