@@ -64,3 +64,15 @@ export function buildLoginHref(pathname?: string | null, search?: string | null)
   }
   return `/?callbackUrl=${encodeURIComponent(target)}`;
 }
+
+let intentionalSignOut = false;
+
+export function markIntentionalSignOut(): void {
+  intentionalSignOut = true;
+}
+
+export function consumeIntentionalSignOut(): boolean {
+  if (!intentionalSignOut) return false;
+  intentionalSignOut = false;
+  return true;
+}

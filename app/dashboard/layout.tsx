@@ -11,7 +11,7 @@ import {
 import { WorkspaceProvider } from "@/contexts/workspace-context";
 import { apiFetch } from "@/hooks/use-api";
 import { authClient } from "@/lib/auth-client";
-import { buildLoginHref } from "@/lib/auth-redirect";
+import { buildLoginHref, consumeIntentionalSignOut } from "@/lib/auth-redirect";
 import { NotificationsProvider } from "@/hooks/use-notifications";
 
 function WorkspaceSeed() {
@@ -35,6 +35,10 @@ export default function DashboardLayout({
 
   useEffect(() => {
     if (!isPending && !session) {
+      if (consumeIntentionalSignOut()) {
+        router.replace("/");
+        return;
+      }
       const search = typeof window !== "undefined" ? window.location.search : "";
       router.replace(buildLoginHref(pathname, search));
       return;

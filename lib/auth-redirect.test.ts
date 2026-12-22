@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildLoginHref, sanitizeCallbackUrl } from "./auth-redirect";
+import {
+  buildLoginHref,
+  consumeIntentionalSignOut,
+  markIntentionalSignOut,
+  sanitizeCallbackUrl,
+} from "./auth-redirect";
 
 describe("auth redirect helpers", () => {
   it("keeps safe relative callback URLs and defaults unsafe or auth routes to /dashboard", () => {
@@ -27,5 +32,12 @@ describe("auth redirect helpers", () => {
       buildLoginHref("/dashboard/transactions", "?type=giving"),
       "/?callbackUrl=%2Fdashboard%2Ftransactions%3Ftype%3Dgiving",
     );
+  });
+
+  it("consumes intentional sign-out once", () => {
+    assert.equal(consumeIntentionalSignOut(), false);
+    markIntentionalSignOut();
+    assert.equal(consumeIntentionalSignOut(), true);
+    assert.equal(consumeIntentionalSignOut(), false);
   });
 });

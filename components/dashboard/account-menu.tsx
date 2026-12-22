@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { consumeIntentionalSignOut, markIntentionalSignOut } from "@/lib/auth-redirect";
 import { useToast } from "@/hooks/use-toast";
 import {
   DropdownMenu,
@@ -44,9 +45,11 @@ export function AccountMenu({
   const { toast } = useToast();
 
   const handleLogout = async () => {
+    markIntentionalSignOut();
     try {
       await authClient.signOut();
     } catch (error: unknown) {
+      consumeIntentionalSignOut();
       // A failed sign-out must not look like a successful one: the session is
       // still live, so say so rather than routing to the login page.
       const message =
@@ -55,7 +58,7 @@ export function AccountMenu({
       return;
     }
     toast({ title: "Logged out", description: "You have been logged out." });
-    router.push("/");
+    router.replace("/");
     router.refresh();
   };
 
