@@ -12,6 +12,7 @@ describe("auth redirect helpers", () => {
     assert.equal(sanitizeCallbackUrl("/auth/login"), "/dashboard");
     assert.equal(sanitizeCallbackUrl("/auth/login?next=/dashboard"), "/dashboard");
     assert.equal(sanitizeCallbackUrl("//evil.example/steal"), "/dashboard");
+    assert.equal(sanitizeCallbackUrl("/.//evil.example/steal"), "/dashboard");
     assert.equal(sanitizeCallbackUrl("/\\evil.example"), "/dashboard");
     assert.equal(sanitizeCallbackUrl("/\t/evil.example"), "/dashboard");
     assert.equal(sanitizeCallbackUrl("/\n/evil.example"), "/dashboard");

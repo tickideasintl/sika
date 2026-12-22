@@ -29,7 +29,11 @@ export function sanitizeCallbackUrl(callbackUrl?: string | null): string {
     return DEFAULT_AUTH_REDIRECT;
   }
 
-  if (parsed.origin !== INTERNAL_ORIGIN || !parsed.pathname.startsWith("/")) {
+  if (
+    parsed.origin !== INTERNAL_ORIGIN ||
+    !parsed.pathname.startsWith("/") ||
+    parsed.pathname.startsWith("//")
+  ) {
     return DEFAULT_AUTH_REDIRECT;
   }
 
