@@ -16,3 +16,12 @@ export function localDateString(date = new Date()): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+export function localDateOffsetString(daysOffset: number, baseDate = new Date()): string {
+  const target = new Date(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate() + daysOffset,
+  );
+  return localDateString(target);
+}

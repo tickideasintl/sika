@@ -55,7 +55,7 @@ export function AccountMenu({
       return;
     }
     toast({ title: "Logged out", description: "You have been logged out." });
-    router.push("/auth/login");
+    router.push("/");
     router.refresh();
   };
 

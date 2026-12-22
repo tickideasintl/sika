@@ -29,8 +29,10 @@ import { GoalsOverview } from "@/components/dashboard/goals-overview";
 import { NetWorthOverview } from "@/components/dashboard/net-worth-overview";
 import { ClientsOverview } from "@/components/dashboard/clients/clients-overview";
 import { OnboardingCard } from "@/components/dashboard/onboarding-card";
+import { TransactionForm } from "@/components/dashboard/transaction-form";
 import { quietLink } from "@/components/dashboard/panel";
 import { useWorkspace } from "@/contexts/workspace-context";
+import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import type { ApiTransaction } from "@/types";
 
 function getGreeting() {
@@ -77,6 +79,7 @@ export default function DashboardPage() {
   const [transactionsError, setTransactionsError] = useState<string | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | undefined>(undefined);
+  const [editingTransaction, setEditingTransaction] = useState<ApiTransaction | null>(null);
 
   const loadData = useCallback(async () => {
     if (!userId) return;
@@ -132,7 +135,11 @@ export default function DashboardPage() {
   useEffect(() => {
     const handler = () => loadData();
     window.addEventListener("workspace-changed", handler);
-    return () => window.removeEventListener("workspace-changed", handler);
+    window.addEventListener(TRANSACTION_CHANGED_EVENT, handler);
+    return () => {
+      window.removeEventListener("workspace-changed", handler);
+      window.removeEventListener(TRANSACTION_CHANGED_EVENT, handler);
+    };
   }, [loadData]);
 
   const analyticsSettled = totals !== undefined || analyticsError !== null;
@@ -283,33 +290,36 @@ export default function DashboardPage() {
             ) : (
               <ul>
                 {recentTransactions.map((tx) => (
-                  <li
-                    key={tx.id}
-                    className="flex items-center gap-3 border-t border-border/60 px-5 py-3.5 sm:px-6"
-                  >
-                    <span
-                      className={cn(
-                        "size-[7px] flex-none rounded-full",
-                        moneyTypeTone(tx.type).bg,
-                      )}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-medium">
-                        {tx.payee || tx.category}
-                      </span>
-                      <span className="block truncate text-xs capitalize text-muted-foreground">
-                        {tx.payee ? `${tx.category} · ` : null}
-                        {tx.type} · {formatCalendarDate(tx.date)}
-                      </span>
-                    </span>
-                    <span
-                      className={cn(
-                        "flex-none text-sm font-semibold tabular-nums",
-                        moneyTypeTone(tx.type).text,
-                      )}
+                  <li key={tx.id} className="border-t border-border/60">
+                    <button
+                      type="button"
+                      onClick={() => setEditingTransaction(tx)}
+                      className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6"
                     >
-                      {formatSignedAmount(tx.type, tx.amount)}
-                    </span>
+                      <span
+                        className={cn(
+                          "size-[7px] flex-none rounded-full",
+                          moneyTypeTone(tx.type).bg,
+                        )}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-medium">
+                          {tx.payee || tx.category}
+                        </span>
+                        <span className="block truncate text-xs capitalize text-muted-foreground">
+                          {tx.payee ? `${tx.category} · ` : null}
+                          {tx.type} · {formatCalendarDate(tx.date)}
+                        </span>
+                      </span>
+                      <span
+                        className={cn(
+                          "flex-none text-sm font-semibold tabular-nums",
+                          moneyTypeTone(tx.type).text,
+                        )}
+                      >
+                        {formatSignedAmount(tx.type, tx.amount)}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -323,6 +333,18 @@ export default function DashboardPage() {
       <NetWorthOverview />
       <ClientsOverview />
       <GoalsOverview />
+
+      <TransactionForm
+        open={editingTransaction !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingTransaction(null);
+        }}
+        transaction={editingTransaction}
+        onSuccess={() => {
+          window.dispatchEvent(new Event(TRANSACTION_CHANGED_EVENT));
+          void loadData();
+        }}
+      />
     </div>
   );
 }

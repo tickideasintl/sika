@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { formatCalendarDate, localDateString } from "./civil-date";
+import { formatCalendarDate, localDateOffsetString, localDateString } from "./civil-date";
 import { dashboardDateRange } from "./dashboard-period";
 
 describe("calendar date display", () => {
@@ -38,5 +38,10 @@ describe("calendar date display", () => {
       startDate: "2026-07-11",
       endDate: "2026-07-18",
     });
+  });
+
+  it("computes local date offsets across month and year boundaries", () => {
+    assert.equal(localDateOffsetString(-1, new Date(2026, 2, 1)), "2026-02-28");
+    assert.equal(localDateOffsetString(-1, new Date(2026, 0, 1)), "2025-12-31");
   });
 });
