@@ -112,6 +112,7 @@ export function TransactionForm({
   const [loading, setLoading] = useState(false);
   const [categoryValidationAttempted, setCategoryValidationAttempted] = useState(false);
   const categoryErrorId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
@@ -324,7 +325,7 @@ export function TransactionForm({
         {!transaction && mode === "scan" ? (
           <ReceiptScanner onScanComplete={handleScanComplete} onCancel={() => setMode("manual")} />
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label id="transaction-type-label">Type</Label>
               <div
@@ -694,7 +695,10 @@ export function TransactionForm({
                   type="button"
                   variant="secondary"
                   className="h-11"
-                  onClick={() => void saveTransaction(true)}
+                  onClick={() => {
+                    if (formRef.current && !formRef.current.reportValidity()) return;
+                    void saveTransaction(true);
+                  }}
                   disabled={loading}
                 >
                   Save &amp; add another
