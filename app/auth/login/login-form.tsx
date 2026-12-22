@@ -44,12 +44,11 @@ export function LoginForm({ callbackUrl = "/dashboard" }: { callbackUrl?: string
         Access your personal and business books.
       </p>
 
-      <form onSubmit={handleLogin} className="mt-6 space-y-4 sm:mt-8">
+      <form method="post" onSubmit={handleLogin} className="mt-6 space-y-4 sm:mt-8">
         <div className="space-y-1.5">
           <Label htmlFor="email">Email</Label>
           <Input
             id="email"
-            name="email"
             type="email"
             inputMode="email"
             autoComplete="email"
@@ -70,7 +69,6 @@ export function LoginForm({ callbackUrl = "/dashboard" }: { callbackUrl?: string
           <div className="relative">
             <Input
               id="password"
-              name="password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               enterKeyHint="done"
