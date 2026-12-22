@@ -30,6 +30,7 @@ export function PageHeaderActions({
       }
 
       if (
+        !event.defaultPrevented &&
         event.key.toLowerCase() === "n" &&
         !event.metaKey &&
         !event.ctrlKey &&
@@ -39,11 +40,16 @@ export function PageHeaderActions({
         const target = event.target as HTMLElement | null;
         if (
           target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.tagName === "SELECT" ||
-            target.isContentEditable)
+          (target.isContentEditable ||
+            Boolean(
+              target.closest(
+                'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="searchbox"], [role="textbox"]',
+              ),
+            ))
         ) {
+          return;
+        }
+        if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) {
           return;
         }
         event.preventDefault();
