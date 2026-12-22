@@ -1,6 +1,16 @@
 const DEFAULT_AUTH_REDIRECT = "/dashboard";
 const INTERNAL_ORIGIN = "https://sika.local";
 
+function hasUnsafePathChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || value[i] === "\\") {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Ensures post-login redirects stay on this origin and never bounce back onto
  * an auth route, protocol-relative URL, or control-character-obfuscated host.
@@ -8,7 +18,7 @@ const INTERNAL_ORIGIN = "https://sika.local";
 export function sanitizeCallbackUrl(callbackUrl?: string | null): string {
   if (!callbackUrl) return DEFAULT_AUTH_REDIRECT;
   const trimmed = callbackUrl.trim();
-  if (!trimmed.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(trimmed)) {
+  if (!trimmed.startsWith("/") || hasUnsafePathChar(trimmed)) {
     return DEFAULT_AUTH_REDIRECT;
   }
 
