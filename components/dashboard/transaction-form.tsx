@@ -342,13 +342,16 @@ export function TransactionForm({
                       role="radio"
                       aria-checked={active}
                       onClick={() =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          type: option.value,
-                          category: prev.type === option.value ? prev.category : "",
-                          givingRecipientId: NO_GIVING_RECIPIENT,
-                          givingDesignationId: NO_GIVING_DESIGNATION,
-                        }))
+                        setFormData((prev) => {
+                          if (prev.type === option.value) return prev;
+                          return {
+                            ...prev,
+                            type: option.value,
+                            category: "",
+                            givingRecipientId: NO_GIVING_RECIPIENT,
+                            givingDesignationId: NO_GIVING_DESIGNATION,
+                          };
+                        })
                       }
                       className={cn(
                         "flex min-h-10 items-center justify-center rounded-[9px] text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
