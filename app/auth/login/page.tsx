@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { isAuthenticated } from "@/lib/auth-server";
+import { sanitizeCallbackUrl } from "@/lib/auth-redirect";
 import { getRegistrationState } from "@/lib/registration";
 import { LoginForm } from "./login-form";
 
@@ -9,11 +12,17 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ callbackUrl?: string }>;
 }) {
-  const registrationState = await getRegistrationState();
-  const { callbackUrl } = await searchParams;
-  const safeCallbackUrl = callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//")
-    ? callbackUrl
-    : "/dashboard";
+  const [{ callbackUrl }, authenticated, registrationState] = await Promise.all([
+    searchParams,
+    isAuthenticated(),
+    getRegistrationState(),
+  ]);
+
+  const safeCallbackUrl = sanitizeCallbackUrl(callbackUrl);
+
+  if (authenticated) {
+    redirect(safeCallbackUrl);
+  }
 
   return (
     <>

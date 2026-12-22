@@ -12,15 +12,15 @@ import { BackupStatusSettings } from "@/components/dashboard/backup-status-setti
 import { WorkspaceMembersSettings } from "@/components/dashboard/workspace-members-settings";
 
 const sections: SettingsSection[] = [
-  { id: "workspace-members", label: "Workspace members" },
-  { id: "notifications", label: "Notifications" },
-  { id: "data-resilience", label: "Data resilience" },
-  { id: "ai-provider", label: "AI provider" },
-  { id: "projected-income", label: "Projected income" },
   { id: "budgets", label: "Budgets" },
+  { id: "projected-income", label: "Projected income" },
+  { id: "goals", label: "Goals" },
   { id: "categories", label: "Categories" },
   { id: "transaction-rules", label: "Transaction rules" },
-  { id: "goals", label: "Goals" },
+  { id: "notifications", label: "Notifications" },
+  { id: "ai-provider", label: "AI provider" },
+  { id: "workspace-members", label: "Workspace members" },
+  { id: "data-resilience", label: "Data resilience" },
 ];
 
 export default function SettingsPage() {
@@ -32,21 +32,16 @@ export default function SettingsPage() {
         <SettingsNav sections={sections} />
 
         <div className="flex min-w-0 flex-col gap-[18px]">
-          <section id="workspace-members" tabIndex={-1} className="scroll-mt-6">
-            <WorkspaceMembersSettings />
-          </section>
-
-          <section id="notifications" tabIndex={-1} className="scroll-mt-6 space-y-[18px]">
-            <PushNotificationSettings />
-            <EmailNotificationSettings />
-          </section>
-
-          <section id="data-resilience" tabIndex={-1} className="scroll-mt-6">
-            <BackupStatusSettings />
-          </section>
-
-          <section id="ai-provider" tabIndex={-1} className="scroll-mt-6">
-            <AIProviderSettings />
+          <section id="budgets" tabIndex={-1} className="scroll-mt-6 space-y-4">
+            <div>
+              <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
+                Budgets
+              </h2>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">
+                Set monthly, quarterly, or yearly targets for expenses and giving.
+              </p>
+            </div>
+            <BudgetManagement />
           </section>
 
           <section id="projected-income" tabIndex={-1} className="scroll-mt-6 space-y-4">
@@ -63,16 +58,17 @@ export default function SettingsPage() {
             <ProjectedIncomeManagement />
           </section>
 
-          <section id="budgets" tabIndex={-1} className="scroll-mt-6 space-y-4">
+          <section id="goals" tabIndex={-1} className="scroll-mt-6 space-y-4">
             <div>
               <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
-                Budgets
+                Goals
               </h2>
               <p className="mt-1 text-[12.5px] text-muted-foreground">
-                Set monthly, quarterly, or yearly targets for expenses and giving.
+                Create savings targets and track progress toward your important
+                milestones.
               </p>
             </div>
-            <BudgetManagement />
+            <GoalsManagement />
           </section>
 
           <section id="categories" tabIndex={-1} className="scroll-mt-6 space-y-4">
@@ -100,17 +96,21 @@ export default function SettingsPage() {
             <TransactionRulesManagement />
           </section>
 
-          <section id="goals" tabIndex={-1} className="scroll-mt-6 space-y-4">
-            <div>
-              <h2 className="font-display text-base font-semibold tracking-[-0.015em]">
-                Goals
-              </h2>
-              <p className="mt-1 text-[12.5px] text-muted-foreground">
-                Create savings targets and track progress toward your important
-                milestones.
-              </p>
-            </div>
-            <GoalsManagement />
+          <section id="notifications" tabIndex={-1} className="scroll-mt-6 space-y-[18px]">
+            <PushNotificationSettings />
+            <EmailNotificationSettings />
+          </section>
+
+          <section id="ai-provider" tabIndex={-1} className="scroll-mt-6">
+            <AIProviderSettings />
+          </section>
+
+          <section id="workspace-members" tabIndex={-1} className="scroll-mt-6">
+            <WorkspaceMembersSettings />
+          </section>
+
+          <section id="data-resilience" tabIndex={-1} className="scroll-mt-6">
+            <BackupStatusSettings />
           </section>
         </div>
       </div>

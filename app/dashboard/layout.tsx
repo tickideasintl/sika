@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { DashboardSidebar } from "@/components/dashboard/dashboard-sidebar";
 import {
@@ -11,6 +11,7 @@ import {
 import { WorkspaceProvider } from "@/contexts/workspace-context";
 import { apiFetch } from "@/hooks/use-api";
 import { authClient } from "@/lib/auth-client";
+import { buildLoginHref, consumeIntentionalSignOut } from "@/lib/auth-redirect";
 import { NotificationsProvider } from "@/hooks/use-notifications";
 
 function WorkspaceSeed() {
@@ -29,14 +30,20 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { data: session, isPending } = authClient.useSession();
 
   useEffect(() => {
     if (!isPending && !session) {
-      router.push("/auth/login");
+      if (consumeIntentionalSignOut()) {
+        router.replace("/");
+        return;
+      }
+      const search = typeof window !== "undefined" ? window.location.search : "";
+      router.replace(buildLoginHref(pathname, search));
       return;
     }
-  }, [session, isPending, router]);
+  }, [session, isPending, router, pathname]);
 
   if (isPending) {
     return (

@@ -25,8 +25,10 @@ import {
 import { GivingSupportingDocuments } from "./giving/giving-supporting-documents";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
-import { localDateString } from "@/lib/civil-date";
+import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
+import { moneyTypeTone } from "@/lib/money-type";
 import { receiptUpdate } from "@/lib/receipt-update";
+import { cn } from "@/lib/utils";
 import type {
   ApiFinancialAccount,
   ApiTransaction,
@@ -36,6 +38,13 @@ import type {
 
 const NO_ACCOUNT = "__unassigned__";
 const NO_REVIEWER = "__unassigned_reviewer__";
+const QUICK_CATEGORY_LIMIT = 6;
+
+const TYPE_OPTIONS: { value: TransactionType; label: string }[] = [
+  { value: "expense", label: "Expense" },
+  { value: "income", label: "Income" },
+  { value: "giving", label: "Giving" },
+];
 
 type Reviewer = { userId: string; name: string };
 type ReviewEvent = {
@@ -83,22 +92,28 @@ export function TransactionForm({
   defaultMode = "manual",
 }: TransactionFormProps) {
   const { toast } = useToast();
-  const { data: catData } = useApiQuery<{ categories: ApiCategory[] }>("/api/categories");
+  // Gate lookups on `open` so mounted-but-closed forms in page headers never
+  // fire extra API requests on every dashboard navigation.
+  const { data: catData } = useApiQuery<{ categories: ApiCategory[] }>(
+    open ? "/api/categories" : null,
+  );
   const { data: accountData } = useApiQuery<{ accounts: ApiFinancialAccount[] }>(
-    "/api/financial-accounts",
+    open ? "/api/financial-accounts" : null,
   );
   const categories = catData?.categories;
   const accounts = accountData?.accounts ?? [];
   const { data: reviewerData } = useApiQuery<{ reviewers: Reviewer[] }>(
-    "/api/workspace-reviewers",
+    open && transaction ? "/api/workspace-reviewers" : null,
   );
   const { data: historyData } = useApiQuery<{ events: ReviewEvent[] }>(
-    transaction?.id ? `/api/transactions/${transaction.id}/review-history` : null,
+    open && transaction?.id ? `/api/transactions/${transaction.id}/review-history` : null,
   );
 
   const [loading, setLoading] = useState(false);
   const [categoryValidationAttempted, setCategoryValidationAttempted] = useState(false);
   const categoryErrorId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const amountInput = useRef<HTMLInputElement>(null);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
@@ -117,6 +132,9 @@ export function TransactionForm({
     notes: "",
     tags: "",
   });
+
+  const todayDate = localDateString();
+  const yesterdayDate = localDateOffsetString(-1);
 
   useEffect(() => {
     if (!open) return;
@@ -164,7 +182,11 @@ export function TransactionForm({
 
   const filteredCategories = useMemo(
     () => (categories ?? []).filter((cat) => cat.type === formData.type),
-    [categories, formData.type]
+    [categories, formData.type],
+  );
+  const quickCategories = useMemo(
+    () => filteredCategories.slice(0, QUICK_CATEGORY_LIMIT),
+    [filteredCategories],
   );
   const hasCategory = Boolean(formData.category) &&
     (Boolean(transaction) || filteredCategories.some((cat) => cat.name === formData.category));
@@ -188,12 +210,11 @@ export function TransactionForm({
     setMode("manual");
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-
+  const saveTransaction = async (keepOpenForAnother: boolean) => {
     const amount = Number.parseFloat(formData.amount);
     if (Number.isNaN(amount) || amount <= 0) {
       toast({ title: "Error", description: "Enter a valid amount", variant: "destructive" });
+      amountInput.current?.focus();
       return;
     }
 
@@ -262,8 +283,22 @@ export function TransactionForm({
         description: transaction ? "Transaction updated" : "Transaction added",
       });
 
-      onOpenChange(false);
       onSuccess?.();
+
+      if (keepOpenForAnother && !transaction) {
+        setCategoryValidationAttempted(false);
+        setReceiptStorageId(null);
+        setFormData((prev) => ({
+          ...prev,
+          amount: "",
+          payee: "",
+          notes: "",
+          tags: "",
+        }));
+        requestAnimationFrame(() => amountInput.current?.focus());
+      } else {
+        onOpenChange(false);
+      }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Failed to save transaction";
       toast({ title: "Error", description: message, variant: "destructive" });
@@ -272,28 +307,80 @@ export function TransactionForm({
     }
   };
 
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await saveTransaction(false);
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{transaction ? "Edit transaction" : "Add transaction"}</DialogTitle>
           <DialogDescription>
-            {transaction ? "Update this ledger entry." : "Enter an amount, type, and category."}
+            {transaction ? "Update this ledger entry." : "Pick a type, amount, and category."}
           </DialogDescription>
         </DialogHeader>
 
         {!transaction && mode === "scan" ? (
           <ReceiptScanner onScanComplete={handleScanComplete} onCancel={() => setMode("manual")} />
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
+          <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label id="transaction-type-label">Type</Label>
+              <div
+                role="radiogroup"
+                aria-labelledby="transaction-type-label"
+                className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-secondary/40 p-1"
+              >
+                {TYPE_OPTIONS.map((option) => {
+                  const active = formData.type === option.value;
+                  const tone = moneyTypeTone(option.value);
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() =>
+                        setFormData((prev) => {
+                          if (prev.type === option.value) return prev;
+                          return {
+                            ...prev,
+                            type: option.value,
+                            category: "",
+                            givingRecipientId: NO_GIVING_RECIPIENT,
+                            givingDesignationId: NO_GIVING_DESIGNATION,
+                          };
+                        })
+                      }
+                      className={cn(
+                        "flex min-h-10 items-center justify-center rounded-[9px] text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? cn(tone.surface, tone.text, "font-semibold")
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
               <Label htmlFor="amount">Amount</Label>
               <Input
+                ref={amountInput}
                 id="amount"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 placeholder="0.00"
+                autoFocus={!transaction}
+                enterKeyHint="next"
+                className="h-12 text-lg font-semibold tabular-nums"
                 value={formData.amount}
                 onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
                 required
@@ -301,32 +388,32 @@ export function TransactionForm({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="type">Type</Label>
-              <Select
-                value={formData.type}
-                onValueChange={(value: TransactionType) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    type: value,
-                    category: "",
-                    givingRecipientId: NO_GIVING_RECIPIENT,
-                    givingDesignationId: NO_GIVING_DESIGNATION,
-                  }))
-                }
-              >
-                <SelectTrigger id="type" aria-label="Transaction type">
-                  <SelectValue placeholder="Select type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="income">Income</SelectItem>
-                  <SelectItem value="expense">Expense</SelectItem>
-                  <SelectItem value="giving">Giving</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
               <Label htmlFor="category">Category</Label>
+              {quickCategories.length > 0 && (
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick categories">
+                  {quickCategories.map((cat) => {
+                    const selected = formData.category === cat.name;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setFormData((prev) => ({ ...prev, category: cat.name }))
+                        }
+                        className={cn(
+                          "min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selected
+                            ? "border-foreground/30 bg-secondary text-foreground"
+                            : "border-border/80 bg-card text-muted-foreground hover:border-foreground/20 hover:text-foreground",
+                        )}
+                      >
+                        {cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               <Select
                 value={formData.category}
                 onValueChange={(value) => setFormData((prev) => ({ ...prev, category: value }))}
@@ -354,6 +441,60 @@ export function TransactionForm({
               </p>
             </div>
 
+            <div className="space-y-1.5">
+              <Label htmlFor="payee">Payee or merchant (optional)</Label>
+              <Input
+                id="payee"
+                value={formData.payee}
+                onChange={(e) => setFormData((prev) => ({ ...prev, payee: e.target.value }))}
+                placeholder="e.g. Corner Cafe, Tesco, Community Church"
+                maxLength={200}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5" role="group" aria-label="Quick date">
+                <button
+                  type="button"
+                  aria-pressed={formData.date === todayDate}
+                  onClick={() => setFormData((prev) => ({ ...prev, date: todayDate }))}
+                  className={cn(
+                    "min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    formData.date === todayDate
+                      ? "border-foreground/30 bg-secondary text-foreground"
+                      : "border-border/80 bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={formData.date === yesterdayDate}
+                  onClick={() => setFormData((prev) => ({ ...prev, date: yesterdayDate }))}
+                  className={cn(
+                    "min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    formData.date === yesterdayDate
+                      ? "border-foreground/30 bg-secondary text-foreground"
+                      : "border-border/80 bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Yesterday
+                </button>
+                {formData.date !== todayDate && formData.date !== yesterdayDate && (
+                  <span className="px-1.5 text-xs text-muted-foreground tabular-nums">
+                    {formatCalendarDate(formData.date)}
+                  </span>
+                )}
+              </div>
+
+              {!transaction && !receiptStorageId && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setMode("scan")}>
+                  <Camera className="size-3.5" />
+                  Scan receipt
+                </Button>
+              )}
+            </div>
+
             {receiptStorageId && (
               <div className="flex items-center justify-between gap-3 rounded-[0.6875rem] border border-border/60 p-3">
                 <p className="text-sm text-muted-foreground">Receipt attached</p>
@@ -368,12 +509,6 @@ export function TransactionForm({
                 </Button>
               </div>
             )}
-            {!transaction && !receiptStorageId && (
-              <Button type="button" variant="outline" size="lg" onClick={() => setMode("scan")}>
-                <Camera className="size-4" />
-                Scan receipt
-              </Button>
-            )}
 
             <details
               className="group rounded-xl border border-border/60"
@@ -381,7 +516,7 @@ export function TransactionForm({
               onInvalid={(event) => { event.currentTarget.open = true; }}
             >
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
-                Optional details
+                More details
                 <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
               </summary>
               <div className="space-y-4 border-t border-border/60 p-3">
@@ -485,17 +620,6 @@ export function TransactionForm({
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="payee">Payee or merchant (optional)</Label>
-                  <Input
-                    id="payee"
-                    value={formData.payee}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, payee: e.target.value }))}
-                    placeholder="Who the money was paid to or received from"
-                    maxLength={200}
-                  />
-                </div>
-
-                <div className="space-y-2">
                   <Label htmlFor="notes">Notes (optional)</Label>
                   <Textarea
                     id="notes"
@@ -566,6 +690,20 @@ export function TransactionForm({
               >
                 Cancel
               </Button>
+              {!transaction && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-11"
+                  onClick={() => {
+                    if (formRef.current && !formRef.current.reportValidity()) return;
+                    void saveTransaction(true);
+                  }}
+                  disabled={loading}
+                >
+                  Save &amp; add another
+                </Button>
+              )}
               <Button type="submit" className="h-11" disabled={loading}>
                 {loading && <Loader2 className="size-4 animate-spin" />}
                 {transaction ? "Save changes" : "Add transaction"}

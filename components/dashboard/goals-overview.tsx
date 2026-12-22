@@ -48,7 +48,7 @@ export function GoalsOverview() {
               Set a savings goal to track progress.
             </p>
             <Button asChild size="sm" className="mt-4">
-              <Link href="/dashboard/settings">
+              <Link href="/dashboard/settings#goals">
                 <Target />
                 Create goal
               </Link>

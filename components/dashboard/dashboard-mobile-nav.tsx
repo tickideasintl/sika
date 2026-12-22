@@ -1,8 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, MoreHorizontal, Search } from "lucide-react";
+import { Bell, MoreHorizontal, Plus, Search } from "lucide-react";
 import { SikaLogo } from "@/components/sika-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
@@ -14,8 +15,10 @@ import {
 import { useDueOutgoingsCount } from "@/hooks/use-due-outgoings";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
 import { AccountMenu, type AccountUser } from "@/components/dashboard/account-menu";
+import { TransactionForm } from "@/components/dashboard/transaction-form";
 import { useNotifications } from "@/hooks/use-notifications";
 import { usePartyLabels } from "@/hooks/use-party-labels";
+import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -97,15 +100,32 @@ export function DashboardTabBar() {
   const dueCount = useDueOutgoingsCount();
   const { data: notifications } = useNotifications();
   const partyLabels = usePartyLabels();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const moreItems = [...mobileMoreGroups.flatMap((group) => group.items), settingsItem];
   const moreActive = moreItems.some((item) => isNavItemActive(pathname, item.href));
 
   return (
-    <nav
-      aria-label="Primary"
-      className="sticky bottom-2.5 z-50 mt-auto grid grid-cols-5 gap-0.5 rounded-[18px] border border-border bg-card/95 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,.2)] backdrop-blur-xl lg:hidden dark:shadow-[0_14px_34px_rgba(0,0,0,.55)]"
-    >
+    <>
+      <button
+        type="button"
+        onClick={() => setQuickAddOpen(true)}
+        aria-label="Add transaction"
+        className="fixed bottom-[82px] right-4 z-40 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_10px_24px_rgba(0,0,0,.35)] transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden"
+      >
+        <Plus className="size-5" />
+      </button>
+
+      <TransactionForm
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        onSuccess={() => window.dispatchEvent(new Event(TRANSACTION_CHANGED_EVENT))}
+      />
+
+      <nav
+        aria-label="Primary"
+        className="sticky bottom-2.5 z-50 mt-auto grid grid-cols-5 gap-0.5 rounded-[18px] border border-border bg-card/95 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,.2)] backdrop-blur-xl lg:hidden dark:shadow-[0_14px_34px_rgba(0,0,0,.55)]"
+      >
       {mobileTabItems.map((item) => {
         const Icon = item.icon;
         const active = isNavItemActive(pathname, item.href);
@@ -204,6 +224,7 @@ export function DashboardTabBar() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </nav>
+      </nav>
+    </>
   );
 }

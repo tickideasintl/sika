@@ -26,6 +26,34 @@ export function PageHeaderActions({
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         router.push("/dashboard/transactions#transaction-search");
+        return;
+      }
+
+      if (
+        !event.defaultPrevented &&
+        event.key.toLowerCase() === "n" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.isContentEditable ||
+            Boolean(
+              target.closest(
+                'input, textarea, select, [contenteditable="true"], [role="combobox"], [role="listbox"], [role="option"], [role="menu"], [role="menuitem"], [role="searchbox"], [role="textbox"]',
+              ),
+            ))
+        ) {
+          return;
+        }
+        if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) {
+          return;
+        }
+        event.preventDefault();
+        setFormOpen(true);
       }
     };
 
