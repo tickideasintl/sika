@@ -107,7 +107,7 @@ export async function listWithRollups(
 
   const ids = rows.map((row) => row.id);
 
-  const [paymentRows, serviceRows, transactionRows] = await Promise.all([
+  const [paymentRows, serviceRows, transactionRows, allSettlementRows] = await Promise.all([
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
@@ -163,6 +163,14 @@ export async function listWithRollups(
       })
       .from(transactions)
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.clientId, ids))),
+    // Every transaction that settles any recurring occurrence in this workspace,
+    // including occurrences detached to "My own cost", so they are governed by
+    // their occurrence's rebill snapshot instead of being counted as standalone
+    // tagged expenses.
+    db
+      .select({ transactionId: recurringMoneySettlements.transactionId })
+      .from(recurringMoneySettlements)
+      .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
   ]);
 
   // Group settlements by occurrence so a split-settled bill counts its fixed
@@ -192,7 +200,7 @@ export async function listWithRollups(
     payments.set(clientId, list);
   }
 
-  const settledTransactionIds = new Set(paymentRows.map((row) => row.transactionId));
+  const settledTransactionIds = new Set(allSettlementRows.map((row) => row.transactionId));
 
   const taggedExpenses = new Map<string, number[]>();
   const taggedIncome = new Map<string, number[]>();

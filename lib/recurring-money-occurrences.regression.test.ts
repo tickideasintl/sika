@@ -583,9 +583,22 @@ describe(
         assert.equal(rollup.expectedRecovery, 679.24);
         assert.equal(rollup.notYetRecovered, 379.24);
 
-        // Detaching the recurring schedule back to "My own cost" must also clear
-        // clientId on its settled transaction so it does not become a phantom
-        // standalone tagged expense on the former client.
+        // Detaching the recurring schedule back to "My own cost" must exclude
+        // its settled transaction from the former client's recovery rollup
+        // without overwriting person tags saved directly on transactions.
+        const settledTx = await transactionsService.create(workspaceId, {
+          amount: 50,
+          date: "2028-05-01",
+          type: "expense",
+          category: "Software",
+          clientId: client.id,
+          notes: "Manually tagged settled payment",
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: recurringMoneyOccurrenceId(schedule.id, "2028-05-01"),
+          transactionId: settledTx.id,
+        });
         await recurringMoneyService.update(workspaceId, schedule.id, {
           clientId: null,
           rebillMode: "none",
@@ -594,6 +607,8 @@ describe(
         assert.equal(afterDetach.fronted, 276.94);
         assert.equal(afterDetach.expectedRecovery, 276.94);
         assert.equal(afterDetach.notYetRecovered, 0);
+        const reloadedSettledTx = await transactionsService.getById(workspaceId, settledTx.id);
+        assert.equal(reloadedSettledTx?.clientId, client.id);
 
         // A split-settled occurrence switched to fixed pricing must count its
         // fixed rebill charge once per occurrence, not once per settlement row.
