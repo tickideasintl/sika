@@ -594,6 +594,41 @@ describe(
         assert.equal(afterDetach.fronted, 276.94);
         assert.equal(afterDetach.expectedRecovery, 276.94);
         assert.equal(afterDetach.notYetRecovered, 0);
+
+        // A split-settled occurrence switched to fixed pricing must count its
+        // fixed rebill charge once per occurrence, not once per settlement row.
+        const splitSchedule = await recurringMoneyService.create(workspaceId, {
+          name: "Split hosting",
+          amount: 100,
+          type: "expense",
+          dayOfMonth: 10,
+          category: "Software",
+          rebillMode: "none",
+        });
+        const splitOccurrenceId = recurringMoneyOccurrenceId(splitSchedule.id, "2028-04-01");
+        const part1 = await transactionsService.create(workspaceId, {
+          amount: 40,
+          date: "2028-04-10",
+          type: "expense",
+          category: "Software",
+        });
+        const part2 = await transactionsService.create(workspaceId, {
+          amount: 60,
+          date: "2028-04-11",
+          type: "expense",
+          category: "Software",
+        });
+        await occurrences.match(workspaceId, { occurrenceId: splitOccurrenceId, transactionId: part1.id });
+        await occurrences.match(workspaceId, { occurrenceId: splitOccurrenceId, transactionId: part2.id });
+        await recurringMoneyService.update(workspaceId, splitSchedule.id, {
+          clientId: client.id,
+          rebillMode: "fixed",
+          rebillAmount: 120,
+        });
+        const afterFixed = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(afterFixed.fronted, 376.94);
+        assert.equal(afterFixed.expectedRecovery, 396.94);
+        assert.equal(afterFixed.notYetRecovered, 96.94);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }

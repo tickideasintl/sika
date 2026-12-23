@@ -111,6 +111,7 @@ export async function listWithRollups(
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
+        occurrenceId: recurringMoneyOccurrences.id,
         clientId: recurringMoneyOccurrences.clientId,
         amountPaid: transactions.amount,
         rebillMode: recurringMoneyOccurrences.rebillMode,
@@ -164,16 +165,31 @@ export async function listWithRollups(
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.clientId, ids))),
   ]);
 
-  const payments = new Map<string, FrontedPayment[]>();
+  // Group settlements by occurrence so a split-settled bill counts its fixed
+  // rebill charge once per occurrence instead of once per settlement row.
+  const paymentsByOccurrence = new Map<string, { clientId: string; payment: FrontedPayment }>();
   for (const row of paymentRows) {
     if (!row.clientId) continue;
-    const list = payments.get(row.clientId) ?? [];
-    list.push({
-      amountPaid: Number(row.amountPaid),
-      rebillMode: row.rebillMode as RebillMode,
-      rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
-    });
-    payments.set(row.clientId, list);
+    const existing = paymentsByOccurrence.get(row.occurrenceId);
+    if (existing) {
+      existing.payment.amountPaid += Number(row.amountPaid);
+    } else {
+      paymentsByOccurrence.set(row.occurrenceId, {
+        clientId: row.clientId,
+        payment: {
+          amountPaid: Number(row.amountPaid),
+          rebillMode: row.rebillMode as RebillMode,
+          rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
+        },
+      });
+    }
+  }
+
+  const payments = new Map<string, FrontedPayment[]>();
+  for (const { clientId, payment } of paymentsByOccurrence.values()) {
+    const list = payments.get(clientId) ?? [];
+    list.push(payment);
+    payments.set(clientId, list);
   }
 
   const settledTransactionIds = new Set(paymentRows.map((row) => row.transactionId));
