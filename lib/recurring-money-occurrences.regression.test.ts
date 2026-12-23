@@ -721,6 +721,49 @@ describe(
         assert.equal(statement.totalReceived, afterRecurringIncome.received);
         assert.equal(statement.outstanding, afterRecurringIncome.notYetRecovered);
         assert.equal(statement.closingBalance, 46.94);
+
+        // Split at_cost installments straddling a statement date boundary must
+        // keep their individual transaction dates so the earlier installment
+        // carries into openingBalance instead of shifting to the later period.
+        const straddleSchedule = await recurringMoneyService.create(workspaceId, {
+          name: "Split at-cost",
+          amount: 100,
+          type: "expense",
+          dayOfMonth: 28,
+          category: "Software",
+          clientId: client.id,
+          rebillMode: "at_cost",
+        });
+        const straddleOccId = recurringMoneyOccurrenceId(straddleSchedule.id, "2028-06-01");
+        const junePart = await transactionsService.create(workspaceId, {
+          amount: 40,
+          date: "2028-06-30",
+          type: "expense",
+          category: "Software",
+        });
+        const julyPart = await transactionsService.create(workspaceId, {
+          amount: 60,
+          date: "2028-07-02",
+          type: "expense",
+          category: "Software",
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: straddleOccId,
+          transactionId: junePart.id,
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: straddleOccId,
+          transactionId: julyPart.id,
+        });
+        const julyStatement = await clientsService.getStatementData(workspaceId, client.id, {
+          from: "2028-07-01",
+          to: "2028-07-31",
+        });
+        assert.equal(julyStatement.openingBalance, 86.94);
+        assert.equal(julyStatement.totalExpected, 60);
+        assert.equal(julyStatement.closingBalance, 146.94);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }

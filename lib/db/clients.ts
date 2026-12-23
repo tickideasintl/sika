@@ -320,6 +320,7 @@ export async function getStatementData(
     db
       .select({
         occurrenceId: recurringMoneyOccurrences.id,
+        transactionId: transactions.id,
         rebillMode: recurringMoneyOccurrences.rebillMode,
         rebillAmount: recurringMoneyOccurrences.rebillAmount,
         scheduleName: recurringOutgoings.name,
@@ -414,45 +415,57 @@ export async function getStatementData(
     };
   });
 
-  // Group recurring settlements by occurrence so split-settled bills appear
-  // once with their combined paid amount and single fixed charge.
-  const groupedOccurrences = new Map<
+  // Fixed-price occurrences carry one charge per occurrence regardless of split
+  // settlements, so group those by occurrenceId. For at_cost / bundled / none,
+  // emit one ledger row per settlement so installments keep their actual
+  // transaction dates across statement date-range boundaries.
+  const entries: ClientStatementRawEntry[] = [];
+  const fixedOccurrences = new Map<
     string,
     {
       date: string;
       name: string;
       category: string | null;
-      rebillMode: RebillMode;
       rebillAmount: number | null;
       amountPaid: number;
     }
   >();
   for (const row of settlementRows) {
-    const existing = groupedOccurrences.get(row.occurrenceId);
-    if (existing) {
-      existing.amountPaid += Number(row.amountPaid);
-      if (row.txDate > existing.date) {
-        existing.date = row.txDate;
+    const mode = row.rebillMode as RebillMode;
+    const paid = Number(row.amountPaid);
+    if (mode === "fixed") {
+      const existing = fixedOccurrences.get(row.occurrenceId);
+      if (existing) {
+        existing.amountPaid += paid;
+        if (row.txDate > existing.date) {
+          existing.date = row.txDate;
+        }
+      } else {
+        fixedOccurrences.set(row.occurrenceId, {
+          date: row.txDate,
+          name: row.scheduleName,
+          category: row.scheduleCategory,
+          rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
+          amountPaid: paid,
+        });
       }
     } else {
-      groupedOccurrences.set(row.occurrenceId, {
+      entries.push({
+        id: `settle:${row.occurrenceId}:${row.transactionId}`,
         date: row.txDate,
-        name: row.scheduleName,
+        description: row.scheduleName,
         category: row.scheduleCategory,
-        rebillMode: row.rebillMode as RebillMode,
-        rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
-        amountPaid: Number(row.amountPaid),
+        kind: "recurring_charge",
+        fronted: paid,
+        charge: statementChargeForOccurrence(mode, paid, null),
+        payment: 0,
+        note: mode === "bundled" ? "Bundled" : null,
       });
     }
   }
 
-  const entries: ClientStatementRawEntry[] = [];
-  for (const [occurrenceId, occ] of groupedOccurrences.entries()) {
-    const charge = statementChargeForOccurrence(
-      occ.rebillMode,
-      occ.amountPaid,
-      occ.rebillAmount,
-    );
+  for (const [occurrenceId, occ] of fixedOccurrences.entries()) {
+    const charge = statementChargeForOccurrence("fixed", occ.amountPaid, occ.rebillAmount);
     entries.push({
       id: `occ:${occurrenceId}`,
       date: occ.date,
@@ -462,7 +475,7 @@ export async function getStatementData(
       fronted: occ.amountPaid,
       charge,
       payment: 0,
-      note: occ.rebillMode === "bundled" ? "Bundled" : occ.rebillMode === "fixed" ? "Fixed" : null,
+      note: "Fixed",
     });
   }
 
