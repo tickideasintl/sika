@@ -6,7 +6,9 @@ import {
   givingRecipients,
   recurringMoneyAmountChanges,
   recurringMoneyOccurrences,
+  recurringMoneySettlements,
   recurringOutgoings,
+  transactions,
 } from "@/db/schema";
 import {
   assertRebillShape,
@@ -630,7 +632,7 @@ export async function update(
     // changes, while leaving historical fixed-price snapshots untouched when
     // only rebillAmount changes on an existing fixed schedule.
     if (rebillModeOrClientChanged) {
-      await tx
+      const updatedOccurrences = await tx
         .update(recurringMoneyOccurrences)
         .set({
           clientId,
@@ -643,7 +645,31 @@ export async function update(
             eq(recurringMoneyOccurrences.workspaceId, workspaceId),
             eq(recurringMoneyOccurrences.recurringMoneyId, id),
           ),
-        );
+        )
+        .returning({ id: recurringMoneyOccurrences.id });
+
+      if (clientId !== existing.clientId && updatedOccurrences.length > 0) {
+        const occurrenceIds = updatedOccurrences.map((occ) => occ.id);
+        const settlements = await tx
+          .select({ transactionId: recurringMoneySettlements.transactionId })
+          .from(recurringMoneySettlements)
+          .where(inArray(recurringMoneySettlements.occurrenceId, occurrenceIds));
+
+        if (settlements.length > 0) {
+          await tx
+            .update(transactions)
+            .set({ clientId, updatedAt: new Date() })
+            .where(
+              and(
+                eq(transactions.workspaceId, workspaceId),
+                inArray(
+                  transactions.id,
+                  settlements.map((s) => s.transactionId),
+                ),
+              ),
+            );
+        }
+      }
     }
 
     return row;

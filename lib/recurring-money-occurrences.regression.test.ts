@@ -582,6 +582,18 @@ describe(
         assert.equal(rollup.received, 300);
         assert.equal(rollup.expectedRecovery, 679.24);
         assert.equal(rollup.notYetRecovered, 379.24);
+
+        // Detaching the recurring schedule back to "My own cost" must also clear
+        // clientId on its settled transaction so it does not become a phantom
+        // standalone tagged expense on the former client.
+        await recurringMoneyService.update(workspaceId, schedule.id, {
+          clientId: null,
+          rebillMode: "none",
+        });
+        const afterDetach = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(afterDetach.fronted, 276.94);
+        assert.equal(afterDetach.expectedRecovery, 276.94);
+        assert.equal(afterDetach.notYetRecovered, 0);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }
