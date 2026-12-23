@@ -10,7 +10,8 @@
       "bundleIdentifier": "com.tickideasintl.sika"
     },
     "android": {
-      "package": "com.tickideasintl.sika"
+      "package": "com.tickideasintl.sika",
+      "allowBackup": false
     },
     "plugins": ["expo-sqlite", "expo-secure-store"]
   }

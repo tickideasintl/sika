@@ -30,6 +30,7 @@ export type AccountWithBalance = LocalAccount & { balanceMinor: number };
 
 export interface LocalFinanceRepository {
   ensureDefaultWorkspace(): Promise<LocalWorkspace>;
+  listWorkspaces(): Promise<LocalWorkspace[]>;
   getWorkspace(workspaceId: string): Promise<LocalWorkspace | null>;
   listAccounts(workspaceId: string): Promise<AccountWithBalance[]>;
   createAccount(workspaceId: string, input: AccountInput): Promise<LocalAccount>;

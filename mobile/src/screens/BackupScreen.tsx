@@ -81,7 +81,7 @@ export function BackupScreen() {
       await restoreEncryptedBackup(envelope, restorePassphrase);
       setFile(undefined);
       setRestorePassphrase("");
-      setRestoreNotice({ text: "Backup restored. The restored workspace is now open." });
+      setRestoreNotice({ text: "Backup restored. Switch between local workspaces from Overview." });
     } catch (error) {
       setRestoreNotice({ text: formError(error), error: true });
     } finally {

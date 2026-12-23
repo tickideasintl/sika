@@ -1,11 +1,15 @@
+import { useState } from "react";
 import { formatMinorUnits } from "@sika/core";
 import { StyleSheet, Text, View } from "react-native";
-import { Button, Card, Header, LedgerScreen, Pill, ui } from "../components/LedgerUI";
+import { Button, Card, Choice, Header, LedgerScreen, Notice, Pill, ui } from "../components/LedgerUI";
 import { useFinance } from "../context/FinanceContext";
+import { formError } from "../finance-form";
 import { colors, movement } from "../theme";
 
 export function OverviewScreen({ onAdd }: { onAdd: () => void }) {
-  const { overview, activePlan } = useFinance();
+  const { overview, activePlan, workspaces, switchWorkspace } = useFinance();
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string>();
   if (!overview) return null;
   const { workspace, netPositionMinor, assetsMinor, liabilitiesMinor, safeToSpendMinor, givingReservesOwedMinor, recentTransactions } = overview;
   const money = (amount: number) => formatMinorUnits(amount, workspace.currency);
@@ -15,10 +19,36 @@ export function OverviewScreen({ onAdd }: { onAdd: () => void }) {
     { label: "Safe-to-Spend", amount: safeToSpendMinor },
   ];
 
+  async function selectWorkspace(id: string) {
+    if (switching || id === workspace.id) return;
+    setSwitching(true);
+    setSwitchError(undefined);
+    try {
+      await switchWorkspace(id);
+    } catch (error) {
+      setSwitchError(formError(error));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   return (
     <LedgerScreen>
       <Header eyebrow="SIKA / YOUR LEDGER" title={workspace.name} />
       <Pill text="Local-only · Offline ready" />
+      {workspaces.length > 1 ? (
+        <View style={ui.stack}>
+          <Text style={ui.label}>{switching ? "Opening workspace…" : "Local workspaces"}</Text>
+          <View style={ui.wrap}>
+            {workspaces.map(({ id, name, currency }) => {
+              const duplicate = workspaces.some((item) => item.id !== id && item.name === name && item.currency === currency);
+              return <Choice key={id} label={`${name} · ${currency}${duplicate ? ` · ${id.slice(0, 8)}` : ""}`}
+                selected={id === workspace.id} onPress={() => void selectWorkspace(id)} />;
+            })}
+          </View>
+          {switchError ? <Notice message={switchError} error /> : null}
+        </View>
+      ) : null}
       <View style={styles.hero}>
         <Text style={styles.heroLabel}>NET POSITION</Text>
         <Text style={styles.heroAmount} adjustsFontSizeToFit numberOfLines={1}>{money(netPositionMinor)}</Text>

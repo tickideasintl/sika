@@ -1,26 +1,30 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AccountInput } from "@sika/core";
 import { decryptBackupPayload, encryptBackupPayload } from "../backup/encrypted-backup";
-import { initializeLocalFinance, rememberActiveWorkspace } from "../storage/local-finance";
+import { rememberActiveWorkspace, selectLocalWorkspace } from "../storage/active-workspace";
+import { initializeLocalFinance } from "../storage/local-finance";
 import type { AllocationPlanInput, LocalFinanceRepository, LocalTransactionInput, ReserveFulfillmentInput } from "../storage/repository";
 import type { LocalWorkspace } from "../storage/types";
+import { enqueueForWorkspace } from "./workspace-actions";
 
 async function readWorkspace(repository: LocalFinanceRepository, workspace: LocalWorkspace) {
   const id = workspace.id;
-  const [overview, accounts, transactions, activePlan, reserves] = await Promise.all([
+  const [workspaces, overview, accounts, transactions, activePlan, reserves] = await Promise.all([
+    repository.listWorkspaces(),
     repository.getOverviewSummary(id),
     repository.listAccounts(id),
     repository.listTransactions(id),
     repository.getActiveAllocationPlan(id),
     repository.getBucketReserveSummaries(id),
   ]);
-  return { workspace, overview, accounts, transactions, activePlan, reserves };
+  return { workspace, workspaces, overview, accounts, transactions, activePlan, reserves };
 }
 
 type WorkspaceData = Awaited<ReturnType<typeof readWorkspace>>;
-type Session = { repository: LocalFinanceRepository; workspace: LocalWorkspace };
+type Session = Awaited<ReturnType<typeof initializeLocalFinance>>;
 type FinanceValue = {
   workspace: LocalWorkspace | null;
+  workspaces: LocalWorkspace[];
   overview: WorkspaceData["overview"] | null;
   accounts: WorkspaceData["accounts"];
   transactions: WorkspaceData["transactions"];
@@ -36,6 +40,7 @@ type FinanceValue = {
   getPlanForDate(date: string): Promise<WorkspaceData["activePlan"]>;
   exportEncryptedBackup(passphrase: string): Promise<string>;
   restoreEncryptedBackup(envelope: string, passphrase: string): Promise<void>;
+  switchWorkspace(workspaceId: string): Promise<void>;
   refresh(): Promise<void>;
 };
 
@@ -71,33 +76,45 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  const activeWorkspaceId = data?.workspace.id;
   const actions = useMemo(() => {
     const update = (mutation: (current: Session) => Promise<unknown>) => perform(async (current) => {
       await mutation(current);
       setData(await readWorkspace(current.repository, current.workspace));
     });
+    const scope = <T,>(action: (current: Session, workspaceId: string) => Promise<T>) =>
+      enqueueForWorkspace(activeWorkspaceId, perform, action);
+    const updateWorkspace = (mutation: (repository: LocalFinanceRepository, workspaceId: string) => Promise<unknown>) =>
+      scope(async (current, workspaceId) => {
+        await mutation(current.repository, workspaceId);
+        setData(await readWorkspace(current.repository, current.workspace));
+      });
     return {
-      addAccount: (input: AccountInput) => update(({ repository, workspace }) => repository.createAccount(workspace.id, input)),
-      addTransaction: (input: LocalTransactionInput) => update(({ repository, workspace }) => repository.createTransaction(workspace.id, input)),
-      applyStewardshipPreset: () => update(({ repository, workspace }) => repository.applyChristianStewardshipPreset(workspace.id)),
-      savePlan: (input: AllocationPlanInput) => update(({ repository, workspace }) => repository.saveAllocationPlan(workspace.id, input)),
-      fulfillReserve: (input: ReserveFulfillmentInput) => update(({ repository, workspace }) => repository.fulfillReserve(workspace.id, input)),
-      getPlanForDate: (date: string) => perform(({ repository, workspace }) => repository.getActiveAllocationPlan(workspace.id, date)),
-      exportEncryptedBackup: (passphrase: string) => perform(async ({ repository, workspace }) => (
-        encryptBackupPayload(await repository.exportWorkspaceSnapshot(workspace.id), passphrase)
+      addAccount: (input: AccountInput) => updateWorkspace((repository, workspaceId) => repository.createAccount(workspaceId, input)),
+      addTransaction: (input: LocalTransactionInput) => updateWorkspace((repository, workspaceId) => repository.createTransaction(workspaceId, input)),
+      applyStewardshipPreset: () => updateWorkspace((repository, workspaceId) => repository.applyChristianStewardshipPreset(workspaceId)),
+      savePlan: (input: AllocationPlanInput) => updateWorkspace((repository, workspaceId) => repository.saveAllocationPlan(workspaceId, input)),
+      fulfillReserve: (input: ReserveFulfillmentInput) => updateWorkspace((repository, workspaceId) => repository.fulfillReserve(workspaceId, input)),
+      getPlanForDate: (date: string) => scope(({ repository }, workspaceId) => repository.getActiveAllocationPlan(workspaceId, date)),
+      exportEncryptedBackup: (passphrase: string) => scope(async ({ repository }, workspaceId) => (
+        encryptBackupPayload(await repository.exportWorkspaceSnapshot(workspaceId), passphrase)
       )),
       restoreEncryptedBackup: (envelope: string, passphrase: string) => update(async (current) => {
         const snapshot = await decryptBackupPayload(envelope, passphrase);
         const restored = await current.repository.restoreWorkspaceSnapshot(snapshot);
         current.workspace = restored;
-        await rememberActiveWorkspace(restored);
+        await rememberActiveWorkspace(current.secureStore, restored);
+      }),
+      switchWorkspace: (workspaceId: string) => update(async (current) => {
+        current.workspace = await selectLocalWorkspace(current.repository, current.secureStore, workspaceId);
       }),
       refresh,
     };
-  }, [perform, refresh]);
+  }, [activeWorkspaceId, perform, refresh]);
 
   const value = useMemo<FinanceValue>(() => ({
     workspace: data?.workspace ?? null,
+    workspaces: data?.workspaces ?? [],
     overview: data?.overview ?? null,
     accounts: data?.accounts ?? [],
     transactions: data?.transactions ?? [],

@@ -286,6 +286,10 @@ export class SqliteFinanceRepository implements LocalFinanceRepository {
     return this.db.getFirst<LocalWorkspace>("SELECT * FROM workspaces WHERE id = ?", workspaceId);
   }
 
+  listWorkspaces() {
+    return this.db.getAll<LocalWorkspace>("SELECT * FROM workspaces ORDER BY name, rowid");
+  }
+
   listAccounts(workspaceId: string) {
     return listAccounts(this.db, workspaceId, localDateKey(this.now()));
   }
