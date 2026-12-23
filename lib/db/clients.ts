@@ -107,10 +107,11 @@ export async function listWithRollups(
 
   const ids = rows.map((row) => row.id);
 
-  const [paymentRows, serviceRows, transactionRows] = await Promise.all([
+  const [paymentRows, serviceRows, transactionRows, allSettlementRows] = await Promise.all([
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
+        occurrenceId: recurringMoneyOccurrences.id,
         clientId: recurringMoneyOccurrences.clientId,
         amountPaid: transactions.amount,
         rebillMode: recurringMoneyOccurrences.rebillMode,
@@ -162,27 +163,53 @@ export async function listWithRollups(
       })
       .from(transactions)
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.clientId, ids))),
+    // Every transaction that settles any recurring occurrence in this workspace,
+    // including occurrences detached to "My own cost", so they are governed by
+    // their occurrence's rebill snapshot instead of being counted as standalone
+    // tagged expenses.
+    db
+      .select({ transactionId: recurringMoneySettlements.transactionId })
+      .from(recurringMoneySettlements)
+      .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
   ]);
 
-  const payments = new Map<string, FrontedPayment[]>();
+  // Group settlements by occurrence so a split-settled bill counts its fixed
+  // rebill charge once per occurrence instead of once per settlement row.
+  const paymentsByOccurrence = new Map<string, { clientId: string; payment: FrontedPayment }>();
   for (const row of paymentRows) {
     if (!row.clientId) continue;
-    const list = payments.get(row.clientId) ?? [];
-    list.push({
-      amountPaid: Number(row.amountPaid),
-      rebillMode: row.rebillMode as RebillMode,
-      rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
-    });
-    payments.set(row.clientId, list);
+    const existing = paymentsByOccurrence.get(row.occurrenceId);
+    if (existing) {
+      existing.payment.amountPaid += Number(row.amountPaid);
+    } else {
+      paymentsByOccurrence.set(row.occurrenceId, {
+        clientId: row.clientId,
+        payment: {
+          amountPaid: Number(row.amountPaid),
+          rebillMode: row.rebillMode as RebillMode,
+          rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
+        },
+      });
+    }
   }
 
-  const settledTransactionIds = new Set(paymentRows.map((row) => row.transactionId));
+  const payments = new Map<string, FrontedPayment[]>();
+  for (const { clientId, payment } of paymentsByOccurrence.values()) {
+    const list = payments.get(clientId) ?? [];
+    list.push(payment);
+    payments.set(clientId, list);
+  }
+
+  const settledTransactionIds = new Set(allSettlementRows.map((row) => row.transactionId));
 
   const taggedExpenses = new Map<string, number[]>();
   const taggedIncome = new Map<string, number[]>();
   for (const row of transactionRows) {
     if (!row.clientId) continue;
-    if (settledTransactionIds.has(row.id)) continue;
+    // Only skip settled expense transactions: recurring income schedules cannot
+    // carry a clientId, so income tagged to a client must always count toward
+    // Received even when it settles a recurring income occurrence.
+    if (row.type === "expense" && settledTransactionIds.has(row.id)) continue;
     // `giving` is not a client relationship; it is deliberately ignored rather
     // than folded into either side.
     const target =

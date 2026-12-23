@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { clients, users, workspaces } from "@/db/schema";
+import * as clientsService from "@/lib/db/clients";
 import * as recurringMoneyService from "@/lib/db/recurring-outgoings";
 import * as transactionsService from "@/lib/db/transactions";
 import {
@@ -562,6 +563,156 @@ describe(
             ?.expectedAmount,
           40,
         );
+      } finally {
+        await db.delete(users).where(eq(users.id, userId));
+      }
+    });
+
+    it("backfills recorded occurrences on rebill mode change and counts tagged expenses at cost", async () => {
+      const { userId, workspaceId } = await fixture("Client recovery backfill user");
+      try {
+        const client = await clientsService.create(workspaceId, {
+          name: "Emmanuel",
+        });
+        const schedule = await recurringMoneyService.create(workspaceId, {
+          name: "Car finance",
+          amount: 402.3,
+          type: "expense",
+          dayOfMonth: 1,
+          category: "Transport",
+          vendor: "NORTHRIDG",
+          rebillMode: "none",
+        });
+
+        await occurrences.settle(workspaceId, {
+          action: "mark-paid",
+          occurrenceId: recurringMoneyOccurrenceId(schedule.id, "2028-04-01"),
+          paidAt: "2028-04-01",
+        });
+
+        await recurringMoneyService.update(workspaceId, schedule.id, {
+          clientId: client.id,
+          rebillMode: "at_cost",
+        });
+
+        await transactionsService.create(workspaceId, {
+          amount: 276.94,
+          date: "2028-04-14",
+          type: "expense",
+          category: "Transport",
+          clientId: client.id,
+          notes: "Standalone van payment",
+        });
+
+        await transactionsService.create(workspaceId, {
+          amount: 300,
+          date: "2028-04-20",
+          type: "income",
+          category: "Reimbursement",
+          clientId: client.id,
+          notes: "Partial transfer",
+        });
+
+        const rollup = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(rollup.fronted, 679.24);
+        assert.equal(rollup.received, 300);
+        assert.equal(rollup.expectedRecovery, 679.24);
+        assert.equal(rollup.notYetRecovered, 379.24);
+
+        // Detaching the recurring schedule back to "My own cost" must exclude
+        // its settled transaction from the former client's recovery rollup
+        // without overwriting person tags saved directly on transactions.
+        const settledTx = await transactionsService.create(workspaceId, {
+          amount: 50,
+          date: "2028-05-01",
+          type: "expense",
+          category: "Software",
+          clientId: client.id,
+          notes: "Manually tagged settled payment",
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: recurringMoneyOccurrenceId(schedule.id, "2028-05-01"),
+          transactionId: settledTx.id,
+        });
+        await recurringMoneyService.update(workspaceId, schedule.id, {
+          clientId: null,
+          rebillMode: "none",
+        });
+        const afterDetach = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(afterDetach.fronted, 276.94);
+        assert.equal(afterDetach.expectedRecovery, 276.94);
+        assert.equal(afterDetach.notYetRecovered, 0);
+        const reloadedSettledTx = await transactionsService.getById(workspaceId, settledTx.id);
+        assert.equal(reloadedSettledTx?.clientId, client.id);
+
+        // A split-settled occurrence switched to fixed pricing must count its
+        // fixed rebill charge once per occurrence, not once per settlement row.
+        const splitSchedule = await recurringMoneyService.create(workspaceId, {
+          name: "Split hosting",
+          amount: 100,
+          type: "expense",
+          dayOfMonth: 10,
+          category: "Software",
+          rebillMode: "none",
+        });
+        const splitOccurrenceId = recurringMoneyOccurrenceId(splitSchedule.id, "2028-04-01");
+        const part1 = await transactionsService.create(workspaceId, {
+          amount: 40,
+          date: "2028-04-10",
+          type: "expense",
+          category: "Software",
+        });
+        const part2 = await transactionsService.create(workspaceId, {
+          amount: 60,
+          date: "2028-04-11",
+          type: "expense",
+          category: "Software",
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: splitOccurrenceId,
+          transactionId: part1.id,
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: splitOccurrenceId,
+          transactionId: part2.id,
+        });
+        await recurringMoneyService.update(workspaceId, splitSchedule.id, {
+          clientId: client.id,
+          rebillMode: "fixed",
+          rebillAmount: 120,
+        });
+        const afterFixed = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(afterFixed.fronted, 376.94);
+        assert.equal(afterFixed.expectedRecovery, 396.94);
+        assert.equal(afterFixed.notYetRecovered, 96.94);
+
+        // Income tagged to a client must still count toward Received even when
+        // it settles a recurring income occurrence (which cannot carry a clientId).
+        const incomeSchedule = await recurringMoneyService.create(workspaceId, {
+          name: "Monthly repayment",
+          amount: 50,
+          type: "income",
+          dayOfMonth: 20,
+          category: "Freelance",
+        });
+        const recurringRepayment = await transactionsService.create(workspaceId, {
+          amount: 50,
+          date: "2028-04-20",
+          type: "income",
+          category: "Freelance",
+          clientId: client.id,
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: recurringMoneyOccurrenceId(incomeSchedule.id, "2028-04-01"),
+          transactionId: recurringRepayment.id,
+        });
+        const afterRecurringIncome = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(afterRecurringIncome.received, 350);
+        assert.equal(afterRecurringIncome.notYetRecovered, 46.94);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }

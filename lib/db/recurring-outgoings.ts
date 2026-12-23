@@ -5,6 +5,7 @@ import {
   givingDesignations,
   givingRecipients,
   recurringMoneyAmountChanges,
+  recurringMoneyOccurrences,
   recurringOutgoings,
 } from "@/db/schema";
 import {
@@ -595,6 +596,9 @@ export async function update(
       input.rebillMode !== undefined ||
       input.clientId !== undefined ||
       input.rebillAmount !== undefined;
+    const rebillModeOrClientChanged =
+      rebillMode !== (existing.rebillMode as RebillMode) ||
+      clientId !== existing.clientId;
 
     const [row] = await tx
       .update(recurringOutgoings)
@@ -621,6 +625,27 @@ export async function update(
       })
       .where(and(...ownership))
       .returning();
+
+    // Backfill recorded occurrences when rebill mode or client attribution
+    // changes, while leaving historical fixed-price snapshots untouched when
+    // only rebillAmount changes on an existing fixed schedule.
+    if (rebillModeOrClientChanged) {
+      await tx
+        .update(recurringMoneyOccurrences)
+        .set({
+          clientId,
+          rebillMode,
+          rebillAmount: rebillAmount === null ? null : String(rebillAmount),
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(recurringMoneyOccurrences.workspaceId, workspaceId),
+            eq(recurringMoneyOccurrences.recurringMoneyId, id),
+          ),
+        );
+    }
+
     return row;
   });
 }
