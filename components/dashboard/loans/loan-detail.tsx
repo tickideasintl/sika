@@ -152,7 +152,7 @@ export function LoanDetail({ loanId }: { loanId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link
-            href="/dashboard/loans"
+            href="/dashboard/loans?status=all"
             className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-3.5" />

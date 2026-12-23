@@ -1,5 +1,6 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as loansService from "@/lib/db/loans-given";
+import { getLoanStatusBucket } from "@/lib/loans-given-view";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { toLoan } from "./serialize";
@@ -15,11 +16,13 @@ export async function GET() {
       total_lent: summary.totalLent,
       total_outstanding: summary.totalOutstanding,
       active_count: summary.count,
-      // Interest owed across every unsettled loan — the receivable the
+      // Interest owed across active loans — the receivable the
       // principal-only `total_outstanding` deliberately excludes.
       total_interest_outstanding:
         Math.round(
-          loans.reduce((sum, loan) => sum + loan.interest.interestOutstanding, 0) * 100,
+          loans
+            .filter(({ row }) => getLoanStatusBucket(row.status) === "active")
+            .reduce((sum, loan) => sum + loan.interest.interestOutstanding, 0) * 100,
         ) / 100,
     });
   } catch (error) {

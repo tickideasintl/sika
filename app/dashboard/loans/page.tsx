@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { LoansGivenManagement } from "@/components/dashboard/loans-given-management";
 import { PageHeader } from "@/components/dashboard/page-header";
 
@@ -9,7 +10,9 @@ export default function LoansPage() {
         title="Loans given"
       />
 
-      <LoansGivenManagement />
+      <Suspense>
+        <LoansGivenManagement />
+      </Suspense>
     </div>
   );
 }
