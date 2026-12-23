@@ -93,6 +93,21 @@ describe(
   () => {
     before(loadDeps);
 
+    it("does not book payment evidence that leaves a statement gap on import", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        const created = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement,
+          paymentEvidence: { amount: 75, credits: 10, interestAdjustment: 0 },
+          recordStatementPayment: true,
+        });
+        assert.equal((await statementsService.listPayments(workspaceId, debtId)).length, 0);
+        assert.equal(await statementsService.recordStatementPayment(workspaceId, debtId, created.id), null);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
     it("records only the missing cash payment and replaces the estimate with later dated payments", async () => {
       const { userId, workspaceId, debtId } = await createTempDebt();
       try {

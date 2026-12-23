@@ -25,7 +25,7 @@ import {
 import { syncCurrentBalance } from "./debts-credits";
 import {
   getLegacyStatementPayment,
-  getMissingStatementPayment,
+  getReconciledPaymentShortfall,
   toCents,
   type StatementPaymentEvidence,
 } from "@/lib/debt-statement-payments";
@@ -99,10 +99,9 @@ function reconcileStatementPayment(row: typeof debtStatements.$inferSelect, paym
     legacy?.amount != null && Math.abs(toCents(residualWith(legacy.amount, legacy))) <= 1 ? legacy : null
   );
   const residual = residualWith(paymentsInPeriod, evidence);
-  const missing = getMissingStatementPayment(evidence?.amount ?? null, paymentsInPeriod);
   return {
     residual,
-    paymentToRecord: missing > 0 && Math.abs(toCents(residual) + toCents(missing)) <= 1 ? missing : 0,
+    paymentToRecord: getReconciledPaymentShortfall(evidence?.amount ?? null, paymentsInPeriod, residual),
   };
 }
 
@@ -316,7 +315,7 @@ export async function createStatement(workspaceId: string, debtId: string, input
 
     if (parsed.recordStatementPayment && parsed.paymentEvidence?.amount != null) {
       const paid = await getPaymentsTotal(tx, debtId, parsed.periodStart, parsed.periodEnd);
-      const missing = getMissingStatementPayment(parsed.paymentEvidence.amount, paid);
+      const { paymentToRecord: missing } = reconcileStatementPayment(inserted, paid);
       if (missing > 0) await insertPayment(tx, debtId, userId, {
         amount: missing, paidAt: parsed.periodEnd, notes: "Recorded from statement",
       }, inserted.id);

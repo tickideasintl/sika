@@ -7,7 +7,7 @@ import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
 import type { DebtStatementImportField, DebtStatementImportPreview } from "@/lib/debt-statement-import";
-import { getMissingStatementPayment, getStatementPaymentEvidence } from "@/lib/debt-statement-payments";
+import { getReconciledPaymentShortfall, getStatementPaymentEvidence } from "@/lib/debt-statement-payments";
 import type { ApiStatementDraft, DebtType } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -269,7 +269,7 @@ export function StatementDialog({
       residualSignificant: isResidualSignificant(residual, closing),
       paid,
       paymentEvidence,
-      missingPayment: getMissingStatementPayment(paymentEvidence?.amount ?? null, paid),
+      missingPayment: getReconciledPaymentShortfall(paymentEvidence?.amount ?? null, paid, residual),
       printed: extracted ? getImportedStatementReconciliation(
         { ...reconciliationInput, interestCharged: chargedInterest },
         extracted,

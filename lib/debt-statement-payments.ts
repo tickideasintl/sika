@@ -35,6 +35,11 @@ export function getMissingStatementPayment(expected: number | null, recorded: nu
   return difference > 1 ? difference / 100 : 0;
 }
 
+export function getReconciledPaymentShortfall(expected: number | null, recorded: number, residual: number) {
+  const missing = getMissingStatementPayment(expected, recorded);
+  return missing > 0 && Math.abs(toCents(residual) + toCents(missing)) <= 1 ? missing : 0;
+}
+
 export function getLegacyStatementPayment(notes: string | null) {
   const entries = notes?.split("; ") ?? [];
   const getAmount = (label: string) => {
