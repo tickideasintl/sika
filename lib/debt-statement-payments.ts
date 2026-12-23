@@ -40,11 +40,11 @@ export function getReconciledPaymentShortfall(expected: number | null, recorded:
 export function getLegacyStatementPayment(notes: string | null) {
   const entries = notes?.split("; ") ?? [];
   const getAmount = (label: string) => {
-    const entry = entries.find((part) => part.startsWith(`${label}: £`));
-    const amount = entry?.slice(label.length + 3);
-    return amount && /^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(amount)
-      ? Number(amount.replaceAll(",", ""))
-      : undefined;
+    const prefix = `${label}: `;
+    const entry = entries.find((part) => part.startsWith(prefix));
+    const formatted = entry?.slice(prefix.length);
+    const amount = formatted?.match(/^(?:[A-Z]{3}\s+|[A-Z]*\p{Sc}\s*)((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,3})?)$/u)?.[1];
+    return amount == null ? undefined : Number(amount.replaceAll(",", ""));
   };
   return getStatementPaymentEvidence({
     payments: getAmount("Payments"),

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { getMissingStatementPayment, getStatementPaymentEvidence } from "./debt-statement-payments";
+import { getLegacyStatementPayment, getMissingStatementPayment, getStatementPaymentEvidence } from "./debt-statement-payments";
+
+it("reads legacy payment notes in different workspace currencies", () => {
+  for (const currency of ["GBP", "USD", "EUR", "CAD", "JPY", "KWD", "CHF", "NGN"]) {
+    const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
+    assert.deepEqual(getLegacyStatementPayment(`Payments: ${formatter.format(1234)}; Credits: ${formatter.format(10)}`), {
+      amount: 1234, credits: 10, interestAdjustment: 0,
+    }, currency);
+  }
+  assert.equal(getLegacyStatementPayment("Payments: about 100.00"), null);
+});
 
 it("separates cash from credits and does not guess when only a combined total is reported", () => {
   assert.equal(getStatementPaymentEvidence({ paymentsAndCredits: 100 }), null);
