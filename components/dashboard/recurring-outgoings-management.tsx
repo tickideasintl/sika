@@ -215,11 +215,7 @@ export function RecurringOutgoingsManagement() {
       if (!item.occurrence) throw new Error("Recurring money occurrence is unavailable");
       await apiFetch(
         `/api/recurring-money/occurrences/${encodeURIComponent(item.occurrence.id)}/settle`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paidAt: getCurrentUtcDate() }),
-        },
+        { method: "POST" },
       );
       toast({
         title: "Payment recorded",

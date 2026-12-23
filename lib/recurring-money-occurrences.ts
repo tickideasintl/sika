@@ -92,7 +92,7 @@ export type SettlementRequest =
   | {
       action: "mark-paid";
       occurrenceId: OccurrenceId;
-      paidAt: string;
+      paidAt?: string;
     }
   | {
       action: "match";
@@ -860,7 +860,7 @@ export function createRecurringMoneyOccurrences(
     const userId = await ownerUserId(workspaceId);
 
     if (request.action === "mark-paid") {
-      boundedDateSchema.parse(request.paidAt);
+      const paidAt = boundedDateSchema.optional().parse(request.paidAt);
       return db.transaction(async (tx) => {
         await lockWorkspaceLedger(tx, workspaceId);
         const recorded = await materializeOccurrence(
@@ -884,7 +884,8 @@ export function createRecurringMoneyOccurrences(
             userId,
             workspaceId,
             amount: String(amount),
-            date: request.paidAt,
+            date: paidAt ??
+              (recorded.type === "expense" ? recorded.dueDate : formatUtcDate(clock.now())),
             type: recorded.type,
             status: "cleared",
             needsReview: false,

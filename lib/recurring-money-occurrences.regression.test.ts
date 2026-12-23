@@ -160,6 +160,41 @@ describe(
       }
     });
 
+    it("dates early and late outgoing payments to the scheduled occurrence and can undo them", async () => {
+      const { userId, workspaceId } = await fixture("Scheduled outgoing payment user");
+      try {
+        for (const { dayOfMonth, dueDate } of [
+          { dayOfMonth: 1, dueDate: "2028-04-01" },
+          { dayOfMonth: 31, dueDate: "2028-04-30" },
+        ]) {
+          const schedule = await recurringMoneyService.create(workspaceId, {
+            name: `Bill due on day ${dayOfMonth}`,
+            amount: 100,
+            type: "expense",
+            dayOfMonth,
+          });
+          const occurrenceId = recurringMoneyOccurrenceId(schedule.id, "2028-04-01");
+          const paid = await occurrences.settle(workspaceId, { action: "mark-paid", occurrenceId });
+          const transaction = await transactionsService.getById(workspaceId, paid.transactionId);
+          assert.equal(transaction?.date, dueDate);
+          assert.equal(paid.occurrence.status, "settled");
+          assert.equal(paid.occurrence.outstandingAmount, 0);
+
+          const undone = await occurrences.settle(workspaceId, {
+            action: "unmatch",
+            occurrenceId,
+            transactionId: paid.transactionId,
+          });
+          assert.equal(await transactionsService.getById(workspaceId, paid.transactionId), null);
+          assert.equal(undone.occurrence.status, "unsettled");
+          assert.equal(undone.occurrence.outstandingAmount, 100);
+          assert.equal(undone.occurrence.dueDate, dueDate);
+        }
+      } finally {
+        await db.delete(users).where(eq(users.id, userId));
+      }
+    });
+
     it("owns settlement invariants and preserves external Transactions", async () => {
       const { userId, workspaceId } = await fixture("Occurrence settlement user");
       const otherWorkspaceId = crypto.randomUUID();
@@ -232,6 +267,7 @@ describe(
           (settlement) => settlement.provenance === "lifecycle-created",
         );
         assert.equal(owned?.amount, 50, "mark paid must create only the outstanding amount");
+        assert.equal(owned?.date, "2028-04-21", "an explicit payment date overrides the due date");
 
         await occurrences.settle(workspaceId, {
           action: "unmatch",
