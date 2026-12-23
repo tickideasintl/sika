@@ -128,9 +128,9 @@ export interface ClientRollupInput {
   /** Payments logged against this client's recurring outgoings. */
   payments: readonly FrontedPayment[];
   /**
-   * Expense transactions tagged to this client. They eat margin but expect no
-   * recovery: nothing about a plain transaction says it should be rebilled.
-   * Model a recoverable one-off as an outgoing so it can carry a mode.
+   * Expense transactions tagged directly to this client. Treated as recoverable
+   * at cost so Fronted and Expected recovery stay aligned for people you pay
+   * expenses for outside a settled recurring occurrence.
    */
   taggedExpenses: readonly number[];
   /** Income transactions tagged to this client. */
@@ -169,6 +169,7 @@ export function rollUpClient(input: ClientRollupInput): ClientRollup {
 
   for (const amount of input.taggedExpenses) {
     fronted += amount;
+    expectedRecovery += amount;
   }
 
   let received = 0;

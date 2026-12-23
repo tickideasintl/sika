@@ -150,22 +150,56 @@ test("overpayment never turns into negative outstanding", () => {
   assert.equal(rollup.margin, 60);
 });
 
-test("a tagged expense eats margin but expects nothing back", () => {
-  // Nothing about a plain transaction says it should be rebilled, so it must
-  // not silently inflate what the client is held to owe.
-  const rollup = rollUpClient({
+test("a tagged expense counts as recoverable at cost", () => {
+  const unpaid = rollUpClient({
+    payments: [],
+    taggedExpenses: [250],
+    taggedIncome: [100],
+  });
+
+  assert.equal(unpaid.fronted, 250);
+  assert.equal(unpaid.expectedRecovery, 250);
+  assert.equal(unpaid.notYetRecovered, 150);
+  assert.equal(unpaid.margin, -150);
+
+  const paid = rollUpClient({
     payments: [],
     taggedExpenses: [250],
     taggedIncome: [1000],
   });
 
-  assert.equal(rollup.fronted, 250);
-  assert.equal(rollup.expectedRecovery, 0);
-  assert.equal(rollup.notYetRecovered, 0);
-  assert.equal(rollup.margin, 750);
+  assert.equal(paid.fronted, 250);
+  assert.equal(paid.expectedRecovery, 250);
+  assert.equal(paid.notYetRecovered, 0);
+  assert.equal(paid.margin, 750);
 });
 
-test("a retainer against bundled and marked-up costs nets out correctly", () => {
+test("settled at-cost services plus standalone tagged expenses align Fronted and Expected", () => {
+  const rollup = rollUpClient({
+    payments: [
+      payment(402.3, "at_cost"),
+      payment(276.94, "at_cost"),
+      payment(402.3, "at_cost"),
+      payment(276.94, "at_cost"),
+      payment(402.3, "at_cost"),
+      payment(276.94, "at_cost"),
+      payment(402.3, "at_cost"),
+      payment(276.94, "at_cost"),
+      payment(402.3, "at_cost"),
+      payment(276.94, "at_cost"),
+    ],
+    taggedExpenses: [402.3, 276.94, 402.3, 276.94],
+    taggedIncome: [3382],
+  });
+
+  assert.equal(rollup.fronted, 4754.68);
+  assert.equal(rollup.received, 3382);
+  assert.equal(rollup.expectedRecovery, 4754.68);
+  assert.equal(rollup.notYetRecovered, 1372.68);
+  assert.equal(rollup.margin, -1372.68);
+});
+
+test("a retainer against bundled, marked-up, and tagged costs nets out correctly", () => {
   // The realistic case: monthly retainer, hosting bundled into it, a domain
   // rebilled with a markup, plus a one-off licence bought for them.
   const rollup = rollUpClient({
@@ -176,7 +210,7 @@ test("a retainer against bundled and marked-up costs nets out correctly", () => 
 
   assert.equal(rollup.fronted, 151);
   assert.equal(rollup.received, 470);
-  assert.equal(rollup.expectedRecovery, 20, "only the marked-up domain is owed separately");
+  assert.equal(rollup.expectedRecovery, 119, "marked-up domain plus at-cost tagged expense");
   assert.equal(rollup.notYetRecovered, 0);
   assert.equal(rollup.margin, 319);
 });

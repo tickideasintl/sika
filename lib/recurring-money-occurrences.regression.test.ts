@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { clients, users, workspaces } from "@/db/schema";
+import * as clientsService from "@/lib/db/clients";
 import * as recurringMoneyService from "@/lib/db/recurring-outgoings";
 import * as transactionsService from "@/lib/db/transactions";
 import {
@@ -526,6 +527,61 @@ describe(
             ?.expectedAmount,
           40,
         );
+      } finally {
+        await db.delete(users).where(eq(users.id, userId));
+      }
+    });
+
+    it("backfills recorded occurrences on rebill mode change and counts tagged expenses at cost", async () => {
+      const { userId, workspaceId } = await fixture("Client recovery backfill user");
+      try {
+        const client = await clientsService.create(workspaceId, {
+          name: "Emmanuel",
+        });
+        const schedule = await recurringMoneyService.create(workspaceId, {
+          name: "Car finance",
+          amount: 402.3,
+          type: "expense",
+          dayOfMonth: 1,
+          category: "Transport",
+          vendor: "NORTHRIDG",
+          rebillMode: "none",
+        });
+
+        await occurrences.settle(workspaceId, {
+          action: "mark-paid",
+          occurrenceId: recurringMoneyOccurrenceId(schedule.id, "2028-04-01"),
+          paidAt: "2028-04-01",
+        });
+
+        await recurringMoneyService.update(workspaceId, schedule.id, {
+          clientId: client.id,
+          rebillMode: "at_cost",
+        });
+
+        await transactionsService.create(workspaceId, {
+          amount: 276.94,
+          date: "2028-04-14",
+          type: "expense",
+          category: "Transport",
+          clientId: client.id,
+          notes: "Standalone van payment",
+        });
+
+        await transactionsService.create(workspaceId, {
+          amount: 300,
+          date: "2028-04-20",
+          type: "income",
+          category: "Reimbursement",
+          clientId: client.id,
+          notes: "Partial transfer",
+        });
+
+        const rollup = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(rollup.fronted, 679.24);
+        assert.equal(rollup.received, 300);
+        assert.equal(rollup.expectedRecovery, 679.24);
+        assert.equal(rollup.notYetRecovered, 379.24);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }
