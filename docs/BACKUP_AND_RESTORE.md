@@ -50,11 +50,13 @@ archives are never reported as successful.
 
 For production Compose, another option is to dump via the private database service
 and then validate with the same validator (run from the repository; requires Node.js
-and `pg_restore` on the backup host). Pick a new output path for each archive:
+and `pg_restore` on the backup host). Keep the dump outside the checkout so
+it cannot be included in a Docker build context:
 
 ```bash
 umask 077
-archive=$(mktemp ./sika-backup.XXXXXXXXXX)
+backup_dir=$(mktemp -d "$HOME/sika-backup.XXXXXXXXXX")
+archive="$backup_dir/sika.dump"
 docker compose -f docker-compose.prod.yml exec -T db \
   pg_dump -U sika -d sika --format=custom --no-owner --no-privileges > "$archive" &&
   npm run backup:validate -- "$archive"
