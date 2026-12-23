@@ -255,9 +255,15 @@ export function StatementDialog({
       residual,
       residualSignificant: isResidualSignificant(residual, closing),
       paid,
-      printed: extracted ? getImportedStatementReconciliation(reconciliationInput, extracted) : null,
+      printed: extracted ? getImportedStatementReconciliation(
+        reconciliationInput,
+        extracted,
+        debtType === "loan" || debtType === "mortgage"
+          ? { principalPaid: toNumber(form.principalPaid), interestPaid: toNumber(form.interestPaid) }
+          : undefined,
+      ) : null,
     };
-  }, [form, payments, split, bucketSums, imported, extracted]);
+  }, [form, payments, split, bucketSums, imported, extracted, debtType]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -721,16 +727,18 @@ export function StatementDialog({
 
               {preview.printed && (
                 <>
-                  <p className="text-[12.5px] tabular-nums text-muted-foreground">
-                    {formatCurrency(preview.printed.printedTotal)} in payments and credits on the statement
-                  </p>
+                  {preview.printed.printedTotal != null && (
+                    <p className="text-[12.5px] tabular-nums text-muted-foreground">
+                      {formatCurrency(preview.printed.printedTotal)} in payments and credits on the statement
+                    </p>
+                  )}
                   {preview.printed.residual === 0 ? (
                     <p className="text-[12.5px] text-muted-foreground">
                       The statement balances using its printed figures. Printed payments aren’t added to Sika.
                     </p>
                   ) : (
                     <p className="text-[12.5px] tabular-nums text-obligation">
-                      {formatCurrency(Math.abs(preview.printed.residual))} unexplained using the statement’s payments and credits.
+                      {formatCurrency(Math.abs(preview.printed.residual))} unexplained using the statement’s figures.
                     </p>
                   )}
                 </>

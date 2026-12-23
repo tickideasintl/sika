@@ -408,6 +408,22 @@ describe("getImportedStatementReconciliation", () => {
     });
     assert.equal(getImportedStatementReconciliation(input, {}), null);
   });
+
+  it("reconciles loan principal without counting the interest portion of a repayment", () => {
+    const loan = {
+      openingBalance: 9800, closingBalance: 9560, interestCharged: 61.38,
+      feesCharged: 0, paymentsInPeriod: 0,
+    };
+    assert.deepEqual(getImportedStatementReconciliation({ ...loan, interestCharged: 0 }, { payments: 301.38 }, {
+      principalPaid: 240, interestPaid: 61.38,
+    }), { printedTotal: 301.38, residual: 0 });
+    assert.deepEqual(getImportedStatementReconciliation(loan, { payments: 301.38 }, {
+      principalPaid: null, interestPaid: 61.38,
+    }), { printedTotal: 301.38, residual: 0 });
+    assert.deepEqual(getImportedStatementReconciliation(loan, {}, {
+      principalPaid: 240, interestPaid: null,
+    }), { printedTotal: null, residual: 0 });
+  });
 });
 
 // ─── isResidualSignificant ───────────────────────────────────────────────────
