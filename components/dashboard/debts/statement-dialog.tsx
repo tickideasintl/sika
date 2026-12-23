@@ -28,6 +28,7 @@ import {
 import {
   deriveRate,
   deriveBucketRate,
+  fillMissingInterestTotals,
   getRateVariance,
   getStatementResidual,
   isResidualSignificant,
@@ -518,6 +519,12 @@ export function StatementDialog({
                 <button
                   type="button"
                   onClick={() => {
+                    if (imported && bucketSums) {
+                      set(fillMissingInterestTotals(form, {
+                        interestCharged: bucketSums.interest,
+                        balanceSubjectToInterest: bucketSums.basis,
+                      }));
+                    }
                     setSplit(false);
                     if (!imported) setBuckets([emptyBucket()]);
                   }}

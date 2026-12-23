@@ -147,6 +147,16 @@ export interface InterestBucket {
   apr?: number | null;
 }
 
+export function fillMissingInterestTotals(
+  fields: { interestCharged: string; balanceSubjectToInterest: string },
+  totals: { interestCharged: number; balanceSubjectToInterest: number },
+) {
+  return {
+    interestCharged: fields.interestCharged || String(totals.interestCharged),
+    balanceSubjectToInterest: fields.balanceSubjectToInterest || String(totals.balanceSubjectToInterest),
+  };
+}
+
 /**
  * Statement-level totals implied by a split, or null when there is no split.
  * When buckets exist they are the source of truth: the statement's

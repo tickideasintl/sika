@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   deriveBucketRate,
   deriveRate,
+  fillMissingInterestTotals,
   forecastMinimumPayment,
   getPaymentWindowStart,
   getPeriodDays,
@@ -16,6 +17,28 @@ import {
   sumInterestBreakdown,
   type InterestBucket,
 } from "./debt-interest";
+
+describe("fillMissingInterestTotals", () => {
+  it("keeps imported split totals when the single-total fields are blank", () => {
+    assert.deepEqual(
+      fillMissingInterestTotals(
+        { interestCharged: "", balanceSubjectToInterest: "" },
+        { interestCharged: 5, balanceSubjectToInterest: 160 },
+      ),
+      { interestCharged: "5", balanceSubjectToInterest: "160" },
+    );
+  });
+
+  it("does not overwrite an explicitly entered total, including zero", () => {
+    assert.deepEqual(
+      fillMissingInterestTotals(
+        { interestCharged: "0", balanceSubjectToInterest: "" },
+        { interestCharged: 5, balanceSubjectToInterest: 0 },
+      ),
+      { interestCharged: "0", balanceSubjectToInterest: "0" },
+    );
+  });
+});
 
 // ─── getPeriodDays ───────────────────────────────────────────────────────────
 
