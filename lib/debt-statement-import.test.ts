@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseDebtStatement } from "@/lib/debt-statement-import";
+import { getImportedStatementReconciliation } from "@/lib/debt-interest";
 import { debtStatementCreateSchema } from "@/lib/db/validation";
 
 describe("debt statement import", () => {
@@ -45,6 +46,34 @@ describe("debt statement import", () => {
       { type: "purchases", balance: 7466.19, monthlyRate: 2.274, annualRate: 30.97, estimatedInterest: 237.55 },
       { type: "cash_advance", balance: 0, monthlyRate: 2.713, annualRate: 37.88, estimatedInterest: 0 },
     ]);
+  });
+
+  it("reconciles a Commercial summary with a debit or credit adjustment", () => {
+    for (const [adjustment, closingBalance, fees, credits] of [
+      ["£10.00 DR", 910, 10, undefined],
+      ["£10.00 CR", 890, undefined, 10],
+    ] as const) {
+      const { fields } = parseDebtStatement(`
+        Barclaycard Commercial
+        Previous balance: £1,000.00
+        Payment received: £100.00 CR
+        Total of charges and adjustments: ${adjustment}
+        New balance: £${closingBalance}.00
+      `);
+      assert.equal(fields.feesCharged, fees);
+      assert.equal(fields.credits, credits);
+      assert.equal(getImportedStatementReconciliation({
+        openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+        feesCharged: fields.feesCharged ?? 0, interestCharged: 0, paymentsInPeriod: 0,
+      }, fields)?.residual, 0);
+    }
+  });
+
+  it("does not count adjustment totals again when fees or credits are itemised", () => {
+    const debit = parseDebtStatement("Fees charged: £10.00\nTotal of charges and adjustments: £10.00 DR");
+    const credit = parseDebtStatement("Payments and credits: £110.00\nTotal of charges and adjustments: £10.00 CR");
+    assert.equal(debit.fields.feesCharged, 10);
+    assert.equal(credit.fields.credits, undefined);
   });
 
   it("reads a Barclaycard-style summary and multi-rate breakdown", () => {

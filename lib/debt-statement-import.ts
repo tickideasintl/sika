@@ -252,7 +252,10 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
   }
   if (fields.feesCharged == null) {
     labelValue(lines, ["total of charges and adjustments"], (value) => {
-      if (readMoney(value) === 0) fields.feesCharged = 0;
+      const amount = readMoney(value);
+      if (amount == null) return;
+      if (amount >= 0) fields.feesCharged ??= amount;
+      else if (fields.paymentsAndCredits == null) fields.credits ??= -amount;
     });
   }
   const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
