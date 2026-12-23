@@ -464,13 +464,17 @@ export async function renderClientStatementPdf(
         : COLOR_INK;
 
   const paymentRows = statement.rows.filter((r) => r.payment > 0);
+  const hasFixedOrBundled =
+    statement.totalFronted !== statement.totalExpected ||
+    statement.rows.some((r) => r.charge !== r.fronted) ||
+    statement.services.some((s) => s.rebillMode === "fixed" || s.rebillMode === "bundled");
   const cards = [
     {
-      label: "TOTAL PAID OUT (EXPECTED)",
+      label: hasFixedOrBundled ? "TOTAL CHARGED (EXPECTED)" : "TOTAL PAID OUT",
       value: fmt(statement.totalExpected),
       note:
         statement.totalFronted !== statement.totalExpected
-          ? `Fronted: ${fmt(statement.totalFronted)}`
+          ? `Paid out: ${fmt(statement.totalFronted)}`
           : statement.openingBalance !== 0
             ? `Opening bal: ${fmt(statement.openingBalance)}`
             : "Recoverable costs",
@@ -807,7 +811,9 @@ export async function renderClientStatementPdf(
     page.drawText(
       isContinuation
         ? "CHRONOLOGICAL LEDGER (CONTINUED)"
-        : "CHRONOLOGICAL LEDGER (PAYMENTS OUT & RECEIVED)",
+        : hasFixedOrBundled
+          ? "CHRONOLOGICAL LEDGER (CHARGES & PAYMENTS RECEIVED)"
+          : "CHRONOLOGICAL LEDGER (PAYMENTS OUT & RECEIVED)",
       {
         x: MARGIN_X,
         y: cursorY,
@@ -830,7 +836,15 @@ export async function renderClientStatementPdf(
     const white = rgb(1, 1, 1);
     page.drawText("Date", { x: colDateX, y: textY, font: fontBold, size: 8, color: white });
     page.drawText("Description", { x: colDescX, y: textY, font: fontBold, size: 8, color: white });
-    drawRightAligned(page, "Paid out", colChargeRight, textY, fontBold, 8, white);
+    drawRightAligned(
+      page,
+      hasFixedOrBundled ? "Charged" : "Paid out",
+      colChargeRight,
+      textY,
+      fontBold,
+      8,
+      white,
+    );
     drawRightAligned(page, "Received", colPaidRight, textY, fontBold, 8, white);
     drawRightAligned(page, "Balance", colBalRight, textY, fontBold, 8, white);
     cursorY -= h;
