@@ -335,6 +335,7 @@ export const transactionRuleUpdateSchema = z
 
 export const transactionCreateSchema = z.object({
   amount: amountSchema,
+  grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
   date: dateStringSchema,
   type: transactionTypeSchema,
   accountId: idSchema.nullish(),
@@ -351,6 +352,7 @@ export const transactionCreateSchema = z.object({
 
 export const transactionUpdateSchema = z.object({
   amount: amountSchema.optional(),
+  grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
   date: dateStringSchema.optional(),
   type: transactionTypeSchema.optional(),
   accountId: idSchema.nullish(),

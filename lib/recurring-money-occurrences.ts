@@ -22,6 +22,7 @@ import {
 import { lockWorkspaceLedger, type LedgerReader } from "@/lib/db/ledger-lock";
 import { assertInWorkspace, assertDateIsOpen } from "@/lib/db/financial-accounts";
 import { ownerUserId } from "@/lib/db/workspaces";
+import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "@/lib/db/stewardship-allocations";
 import { formatUtcDate, getPeriodMonthFromDate } from "@/lib/outgoings-date";
 
 export type MoneyType = "income" | "expense" | "giving";
@@ -899,7 +900,8 @@ export function createRecurringMoneyOccurrences(
             createdAt: clock.now(),
             updatedAt: clock.now(),
           })
-          .returning({ id: transactions.id });
+          .returning();
+        await syncIncomeAllocation(tx, transaction, "allocation");
         await tx.insert(recurringMoneySettlements).values({
           id: crypto.randomUUID(),
           userId,
@@ -998,7 +1000,7 @@ export function createRecurringMoneyOccurrences(
       }
       if (settlement.provenance === "lifecycle-created") {
         const [transaction] = await tx
-          .select({ status: transactions.status, accountId: transactions.accountId, date: transactions.date })
+          .select()
           .from(transactions)
           .where(
             and(
@@ -1013,6 +1015,11 @@ export function createRecurringMoneyOccurrences(
         if (transaction?.accountId) {
           const account = await assertInWorkspace(workspaceId, transaction.accountId, tx);
           assertDateIsOpen(account, transaction.date);
+        }
+        if (transaction?.type === "income") {
+          await syncIncomeAllocation(tx, { ...transaction, status: "pending" }, "adjustment", "Recurring income removed");
+        } else if (transaction?.type === "giving") {
+          await reverseGiftFulfillments(tx, transaction);
         }
         await tx
           .delete(transactions)
@@ -1247,11 +1254,16 @@ export function createRecurringMoneyOccurrences(
         .onConflictDoNothing({
           target: [transactions.workspaceId, transactions.importFingerprint],
         })
-        .returning({ id: transactions.id, fingerprint: transactions.importFingerprint });
+        .returning();
+
+      if (inserted.some((row) => row.type === "income")) {
+        const versions = await listPlanVersions(workspaceId, tx);
+        for (const row of inserted) await syncIncomeAllocation(tx, row, "allocation", undefined, versions);
+      }
 
       const insertedByFingerprint = new Map(
         inserted.flatMap((row) =>
-          row.fingerprint ? [[row.fingerprint, row.id] as const] : [],
+          row.importFingerprint ? [[row.importFingerprint, row.id] as const] : [],
         ),
       );
       const linked = new Set<string>();
@@ -1272,7 +1284,7 @@ export function createRecurringMoneyOccurrences(
       }
 
       const insertedFingerprints = new Set(
-        inserted.flatMap((row) => (row.fingerprint ? [row.fingerprint] : [])),
+        inserted.flatMap((row) => (row.importFingerprint ? [row.importFingerprint] : [])),
       );
       duplicateLineNumbers.push(
         ...rowsToInsert

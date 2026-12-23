@@ -20,6 +20,7 @@ function toTransaction(row: Awaited<ReturnType<typeof txService.list>>[number]) 
   return {
     id: row.id,
     amount: Number(row.amount),
+    gross_income_amount: row.grossIncomeAmount == null ? null : Number(row.grossIncomeAmount),
     date: row.date,
     type: row.type,
     account_id: row.accountId ?? null,
@@ -153,6 +154,7 @@ export async function POST(request: NextRequest) {
 
     const row = await txService.create(workspaceId, {
       amount: body.amount,
+      grossIncomeAmount: body.grossIncomeAmount ?? body.gross_income_amount,
       date: body.date,
       type: body.type,
       accountId: body.accountId ?? body.account_id,
