@@ -24,6 +24,12 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@sika/core": [
+        "./packages/core/src/index.ts"
+      ],
+      "@sika/core/*": [
+        "./packages/core/src/*"
       ]
     },
     "target": "ES2017"
@@ -36,6 +42,7 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "mobile"
   ]
 }

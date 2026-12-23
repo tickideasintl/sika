@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Sika",
+    "slug": "sika",
+    "version": "1.0.0",
+    "platforms": ["ios", "android"],
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.tickideasintl.sika"
+    },
+    "android": {
+      "package": "com.tickideasintl.sika"
+    },
+    "plugins": ["expo-sqlite", "expo-secure-store"]
+  }
+}
