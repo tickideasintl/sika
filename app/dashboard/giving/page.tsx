@@ -2,6 +2,7 @@ import { GivingManagement } from "@/components/dashboard/giving/giving-managemen
 import { GivingCommitments } from "@/components/dashboard/giving/giving-commitments";
 import { GivingDocumentReview } from "@/components/dashboard/giving/giving-document-review";
 import { AnnualGivingSummary } from "@/components/dashboard/giving/annual-giving-summary";
+import { StewardshipAllocations } from "@/components/dashboard/giving/stewardship-allocations";
 import { PageHeader } from "@/components/dashboard/page-header";
 
 export default function GivingPage() {
@@ -12,6 +13,7 @@ export default function GivingPage() {
         Keep recipient and fund names separate from broad giving categories, so every gift can
         retain both its purpose and where it went.
       </p>
+      <StewardshipAllocations />
       <GivingCommitments />
       <GivingDocumentReview />
       <AnnualGivingSummary />

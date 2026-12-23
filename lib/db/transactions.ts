@@ -16,6 +16,7 @@ import * as transactionRulesService from "./transaction-rules";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
+import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
 import {
   idSchema,
   limitSchema,
@@ -84,6 +85,7 @@ export interface PaginatedFilters extends ListFilters {
 
 export interface CreateInput {
   amount: number;
+  grossIncomeAmount?: number | null;
   date: string;
   type: TransactionType;
   accountId?: string | null;
@@ -100,6 +102,7 @@ export interface CreateInput {
 
 export interface UpdateInput {
   amount?: number;
+  grossIncomeAmount?: number | null;
   date?: string;
   type?: TransactionType;
   accountId?: string | null;
@@ -364,6 +367,8 @@ export async function create(workspaceId: string, input: CreateInput) {
         userId,
         workspaceId,
         amount: String(input.amount),
+        grossIncomeAmount: input.type === "income" && input.grossIncomeAmount != null
+          ? String(input.grossIncomeAmount) : null,
         date: input.date,
         type: input.type,
         accountId: input.accountId ?? null,
@@ -380,6 +385,7 @@ export async function create(workspaceId: string, input: CreateInput) {
         updatedAt: now,
       })
       .returning();
+    await syncIncomeAllocation(tx, row, "allocation");
     return row;
   });
 }
@@ -446,6 +452,7 @@ export async function bulkUpdateMetadata(
     : null;
   const reviewChangedAt = new Date();
   return db.transaction(async (tx) => {
+    if (validInput.category !== undefined) await lockWorkspaceLedger(tx, workspaceId);
     const owned = await tx
       .select({
         id: transactions.id,
@@ -482,7 +489,15 @@ export async function bulkUpdateMetadata(
         updatedAt: new Date(),
       })
       .where(inArray(transactions.id, ids))
-      .returning({ id: transactions.id });
+      .returning();
+    if (validInput.category !== undefined && rows.some((row) => row.type === "income")) {
+      const versions = await listPlanVersions(workspaceId, tx);
+      for (const row of rows) {
+        if (row.type === "income") {
+          await syncIncomeAllocation(tx, row, "adjustment", "Income category changed", versions);
+        }
+      }
+    }
     if (actorParticipant) {
       const events = owned.flatMap((row) => {
         const entries: Array<typeof transactionReviewEvents.$inferInsert> = [];
@@ -556,6 +571,10 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       input.type !== undefined ||
       input.accountId !== undefined ||
       input.status !== undefined;
+    const changesAllocation = changesLedger || input.grossIncomeAmount !== undefined ||
+      input.category !== undefined || input.tags !== undefined;
+    const changesGiftAttribution = input.givingRecipientId !== undefined ||
+      input.givingDesignationId !== undefined;
     if (changesLedger && existing.workspaceId) {
       const effectiveDate = input.date ?? existing.date;
       const affectedAccountIds = new Set(
@@ -645,6 +664,9 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       .update(transactions)
       .set({
         ...(input.amount !== undefined && { amount: String(input.amount) }),
+        ...(effectiveType !== "income" ? { grossIncomeAmount: null } : input.grossIncomeAmount !== undefined
+          ? { grossIncomeAmount: input.grossIncomeAmount === null ? null : String(input.grossIncomeAmount) }
+          : {}),
         ...(input.date !== undefined && { date: input.date }),
         ...(input.type !== undefined && { type: input.type }),
         ...(input.accountId !== undefined && { accountId: input.accountId ?? null }),
@@ -673,6 +695,20 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       })
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)))
       .returning();
+    if (changesAllocation && (existing.type === "income" || row.type === "income") && (
+      row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||
+      row.date !== existing.date || row.type !== existing.type || row.status !== existing.status ||
+      row.category !== existing.category || JSON.stringify(row.tags) !== JSON.stringify(existing.tags)
+    )) {
+      await syncIncomeAllocation(tx, row, "adjustment", "Income changed");
+    }
+    if ((changesLedger || changesGiftAttribution) && existing.type === "giving" && (
+      row.type !== "giving" || row.status === "pending" || row.amount !== existing.amount ||
+      row.date !== existing.date || row.givingRecipientId !== existing.givingRecipientId ||
+      row.givingDesignationId !== existing.givingDesignationId
+    )) {
+      await reverseGiftFulfillments(tx, existing);
+    }
     if (actor) {
       const events: Array<typeof transactionReviewEvents.$inferInsert> = [];
       if (
@@ -736,6 +772,11 @@ export async function remove(workspaceId: string, id: string) {
     if (existing.accountId) {
       const account = await financialAccountsService.assertInWorkspace(workspaceId, existing.accountId, tx);
       financialAccountsService.assertDateIsOpen(account, existing.date);
+    }
+    if (existing.type === "income") {
+      await syncIncomeAllocation(tx, { ...existing, status: "pending" }, "adjustment", "Income removed");
+    } else if (existing.type === "giving") {
+      await reverseGiftFulfillments(tx, existing);
     }
     await tx.delete(transactions)
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)));

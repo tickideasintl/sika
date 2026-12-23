@@ -11,6 +11,7 @@ function toTransaction(row: NonNullable<Awaited<ReturnType<typeof txService.getB
   return {
     id: row.id,
     amount: Number(row.amount),
+    gross_income_amount: row.grossIncomeAmount == null ? null : Number(row.grossIncomeAmount),
     date: row.date,
     type: row.type,
     account_id: row.accountId ?? null,
@@ -78,6 +79,8 @@ export async function PATCH(
 
     const row = await txService.update(workspaceId, id, {
       ...(body.amount !== undefined && { amount: body.amount }),
+      ...("grossIncomeAmount" in body && { grossIncomeAmount: body.grossIncomeAmount }),
+      ...("gross_income_amount" in body && { grossIncomeAmount: body.gross_income_amount }),
       ...(body.date !== undefined && { date: body.date }),
       ...(body.type !== undefined && { type: body.type }),
       ...("accountId" in body && { accountId: body.accountId }),

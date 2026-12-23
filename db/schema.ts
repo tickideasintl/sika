@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { InterestBucket } from "@/lib/debt-interest";
 import type { StatementPaymentEvidence } from "@/lib/debt-statement-payments";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -799,6 +800,7 @@ export const transactions = pgTable(
     amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
     date: date("date", { mode: "string" }).notNull(),
     type: transactionTypeEnum("type").notNull(),
+    grossIncomeAmount: decimal("gross_income_amount", { precision: 10, scale: 2 }),
     status: transactionStatusEnum("status").notNull().default("cleared"),
     needsReview: boolean("needs_review").notNull().default(false),
     assignedToUserId: text("assigned_to_user_id").references(() => users.id, {
@@ -975,6 +977,81 @@ export const budgets = pgTable(
   },
   (t) => [
     index("idx_budgets_user_active").on(t.userId, t.isActive),
+  ],
+);
+
+export const allocationPlanVersions = pgTable(
+  "allocation_plan_versions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    presetKey: text("preset_key"),
+    effectiveDate: date("effective_date", { mode: "string" }).notNull(),
+    incomeBasis: text("income_basis").$type<"net" | "gross">().notNull(),
+    eligibleCategories: jsonb("eligible_categories").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    includeReimbursements: boolean("include_reimbursements").notNull().default(false),
+    roundingBucketKey: text("rounding_bucket_key"),
+    isActive: boolean("is_active").notNull().default(true),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_allocation_plan_workspace_date").on(t.workspaceId, t.effectiveDate, t.createdAt),
+    check("chk_allocation_plan_income_basis", sql`${t.incomeBasis} in ('net', 'gross')`),
+  ],
+);
+
+export const allocationBuckets = pgTable(
+  "allocation_buckets",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    planVersionId: text("plan_version_id").notNull().references(() => allocationPlanVersions.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    basisPoints: integer("basis_points").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    isTithe: boolean("is_tithe").notNull().default(false),
+    isGivingReserve: boolean("is_giving_reserve").notNull().default(false),
+    linkedBudgetId: text("linked_budget_id").references(() => budgets.id, { onDelete: "set null" }),
+    linkedGoalId: text("linked_goal_id").references(() => goals.id, { onDelete: "set null" }),
+    linkedGivingRecipientId: text("linked_giving_recipient_id").references(() => givingRecipients.id, { onDelete: "set null" }),
+    linkedGivingDesignationId: text("linked_giving_designation_id").references(() => givingDesignations.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("idx_allocation_buckets_version_key").on(t.planVersionId, t.key),
+    index("idx_allocation_buckets_workspace").on(t.workspaceId),
+    check("chk_allocation_bucket_basis_points", sql`${t.basisPoints} > 0 and ${t.basisPoints} <= 10000`),
+  ],
+);
+
+export const incomeAllocations = pgTable(
+  "income_allocations",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    sourceTransactionId: text("source_transaction_id").notNull(),
+    planVersionId: text("plan_version_id").notNull().references(() => allocationPlanVersions.id, { onDelete: "cascade" }),
+    bucketId: text("bucket_id").notNull().references(() => allocationBuckets.id, { onDelete: "cascade" }),
+    entryType: text("entry_type").$type<"allocation" | "adjustment" | "fulfillment">().notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    currency: text("currency").notNull(),
+    basisPointsApplied: integer("basis_points_applied").notNull(),
+    linkedGivingTransactionId: text("linked_giving_transaction_id"),
+    note: text("note"),
+    effectiveDate: date("effective_date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_income_allocations_workspace_source").on(t.workspaceId, t.sourceTransactionId),
+    index("idx_income_allocations_workspace_gift").on(t.workspaceId, t.linkedGivingTransactionId),
+    index("idx_income_allocations_workspace_created").on(t.workspaceId, t.createdAt),
+    check("chk_income_allocations_entry_type", sql`${t.entryType} in ('allocation', 'adjustment', 'fulfillment')`),
   ],
 );
 

@@ -119,6 +119,7 @@ export function TransactionForm({
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     amount: "",
+    grossIncomeAmount: "",
     date: localDateString(),
     type: defaultType,
     accountId: NO_ACCOUNT,
@@ -143,6 +144,7 @@ export function TransactionForm({
     if (transaction) {
       setFormData({
         amount: transaction.amount.toString(),
+        grossIncomeAmount: transaction.gross_income_amount?.toString() ?? "",
         date: transaction.date,
         type: transaction.type,
         accountId: transaction.account_id ?? NO_ACCOUNT,
@@ -163,6 +165,7 @@ export function TransactionForm({
 
     setFormData({
       amount: "",
+      grossIncomeAmount: "",
       date: localDateString(),
       type: defaultType,
       accountId: NO_ACCOUNT,
@@ -229,6 +232,9 @@ export function TransactionForm({
     try {
       const payload = {
         amount,
+        ...(formData.type === "income" && {
+          grossIncomeAmount: formData.grossIncomeAmount ? Number(formData.grossIncomeAmount) : null,
+        }),
         date: formData.date,
         type: formData.type,
         accountId: formData.accountId === NO_ACCOUNT ? null : formData.accountId,
@@ -291,6 +297,7 @@ export function TransactionForm({
         setFormData((prev) => ({
           ...prev,
           amount: "",
+          grossIncomeAmount: "",
           payee: "",
           notes: "",
           tags: "",
@@ -386,6 +393,25 @@ export function TransactionForm({
                 required
               />
             </div>
+
+            {formData.type === "income" && (
+              <details open={formData.grossIncomeAmount ? true : undefined} className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground">Gross income for stewardship (optional)</summary>
+                <div className="mt-2 space-y-1.5">
+                  <Label htmlFor="gross-income-amount">Gross income</Label>
+                  <Input
+                    id="gross-income-amount"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    value={formData.grossIncomeAmount}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, grossIncomeAmount: e.target.value }))}
+                  />
+                  <p className="text-xs text-muted-foreground">Used by gross-basis plans only. This does not change the deposit.</p>
+                </div>
+              </details>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="category">Category</Label>

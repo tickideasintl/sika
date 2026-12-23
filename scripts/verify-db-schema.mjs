@@ -8,6 +8,9 @@ const REQUIRED_TABLES = [
   "accounts",
   "verifications",
   "transactions",
+  "allocation_plan_versions",
+  "allocation_buckets",
+  "income_allocations",
   "stored_objects",
   "transaction_review_events",
   "categories",
@@ -34,6 +37,7 @@ const REQUIRED_TABLES = [
 // Columns that guarantee latest migrations have been applied.
 const REQUIRED_COLUMNS = [
   { table: "transactions", column: "receipt_storage_id" },
+  { table: "transactions", column: "gross_income_amount" },
   { table: "stored_objects", column: "storage_key" },
   { table: "stored_objects", column: "workspace_id" },
   { table: "transactions", column: "date" },

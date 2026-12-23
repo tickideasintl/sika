@@ -40,6 +40,7 @@ interface SafeToSpendBreakdown {
   available: number;
   committedExpenses: number;
   activeGoalsAllocation: number;
+  stewardshipReserves: number;
   remaining: number;
 }
 
@@ -702,6 +703,11 @@ export function AnalyticsCharts() {
             <SummaryRow
               label="Active goals"
               value={`−${formatCurrency(analytics.safeToSpendBreakdown.activeGoalsAllocation)}`}
+              tone="text-obligation"
+            />
+            <SummaryRow
+              label="Stewardship reserves"
+              value={`−${formatCurrency(analytics.safeToSpendBreakdown.stewardshipReserves)}`}
               tone="text-obligation"
             />
             <SummaryRow

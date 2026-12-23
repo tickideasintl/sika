@@ -107,6 +107,7 @@ export interface ReceiptData {
 export interface ApiTransaction {
   id: string
   amount: number
+  gross_income_amount?: number | null
   date: string
   type: TransactionType
   account_id: string | null

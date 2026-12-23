@@ -3,6 +3,7 @@ import { db } from "@/db/client";
 import { transactions, debtPayments, debtStatements, debtsCredits, goals } from "@/db/schema";
 import { getCostOfBorrowing } from "./debt-statements";
 import { getMonthlyTotal as getRecurringMonthlyTotal } from "./recurring-outgoings";
+import { getSafeToSpendReserves } from "./stewardship-allocations";
 import {
   analyticsQuerySchema,
   workspaceIdSchema,
@@ -47,6 +48,7 @@ export interface SafeToSpendBreakdown {
   available: number;
   committedExpenses: number;
   activeGoalsAllocation: number;
+  stewardshipReserves: number;
   remaining: number;
 }
 
@@ -386,6 +388,7 @@ export async function getAnalytics(
     .select({
       type: transactions.type,
       total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+      recordedTotal: sql<string>`coalesce(sum(${transactions.amount}) filter (where ${transactions.status} <> 'pending'), 0)`,
       cnt: sql<number>`count(*)::int`,
     })
     .from(transactions)
@@ -396,9 +399,11 @@ export async function getAnalytics(
   let totalGivings = 0;
   let totalIncome = 0;
   let transactionCount = 0;
+  let recordedBalance = 0;
 
   for (const row of typeTotals) {
     const v = Number(row.total);
+    recordedBalance += Number(row.recordedTotal) * (row.type === "income" ? 1 : -1);
     transactionCount += row.cnt;
     if (row.type === "expense") totalExpenses = v;
     else if (row.type === "giving") totalGivings = v;
@@ -550,14 +555,18 @@ export async function getAnalytics(
   const costOfBorrowing = await getCostOfBorrowing(workspaceId, range);
 
   // Calculate safe-to-spend breakdown
-  const committedExpenses = await getCommittedMonthlyExpenses(workspaceId);
-  const activeGoalsAllocation = await getActiveGoalsAllocation(workspaceId);
-  const safeToSpend = totalIncome - totalExpenses - totalGivings;
+  const [committedExpenses, activeGoalsAllocation, stewardshipReserves] = await Promise.all([
+    getCommittedMonthlyExpenses(workspaceId),
+    getActiveGoalsAllocation(workspaceId),
+    getSafeToSpendReserves(workspaceId, range.endDate),
+  ]);
+  const safeToSpend = recordedBalance - debtPaymentsTotal;
   const safeToSpendBreakdown: SafeToSpendBreakdown = {
     available: safeToSpend,
     committedExpenses,
     activeGoalsAllocation,
-    remaining: Math.max(0, safeToSpend - committedExpenses - activeGoalsAllocation),
+    stewardshipReserves,
+    remaining: Math.max(0, safeToSpend - committedExpenses - activeGoalsAllocation - stewardshipReserves),
   };
 
   return {

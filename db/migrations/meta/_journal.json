@@ -337,6 +337,13 @@
       "when": 1797995849383,
       "tag": "0047_statement_payment_reconciliation",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798036184641,
+      "tag": "0048_stewardship_allocations",
+      "breakpoints": true
     }
   ]
 }
