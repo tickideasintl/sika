@@ -22,7 +22,7 @@ services:
       DATABASE_URL: postgresql://sika:${POSTGRES_PASSWORD:?Run ./scripts/bootstrap.sh to set POSTGRES_PASSWORD}@db:5432/sika
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run ./scripts/bootstrap.sh to set BETTER_AUTH_SECRET}
       SIKA_SETUP_TOKEN: ${SIKA_SETUP_TOKEN:?Run ./scripts/bootstrap.sh to set SIKA_SETUP_TOKEN}
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      PUBLIC_URL: ${PUBLIC_URL:-${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}}
       WEB_PUSH_VAPID_PUBLIC_KEY: ${WEB_PUSH_VAPID_PUBLIC_KEY:-}
       WEB_PUSH_VAPID_PRIVATE_KEY: ${WEB_PUSH_VAPID_PRIVATE_KEY:-}
       WEB_PUSH_VAPID_SUBJECT: ${WEB_PUSH_VAPID_SUBJECT:-}
