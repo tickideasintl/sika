@@ -37,6 +37,11 @@ export async function POST(
     const { id } = await params;
     const body = await request.json();
 
+    if (body.statementId != null) {
+      const payment = await statementsService.recordStatementPayment(workspaceId, id, body.statementId);
+      return NextResponse.json({ id: payment?.id ?? null });
+    }
+
     const payment = await statementsService.createPayment(workspaceId, id, {
       amount: body.amount,
       paidAt: body.paidAt ?? body.paid_at,

@@ -93,6 +93,95 @@ describe(
   () => {
     before(loadDeps);
 
+    it("records only the missing cash payment and replaces the estimate with later dated payments", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        await statementsService.createPayment(workspaceId, debtId, { amount: 30, paidAt: "2026-05-13" });
+        await statementsService.createPayment(workspaceId, debtId, { amount: 10, paidAt: "2026-04-30" });
+        const created = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement,
+          paymentEvidence: { amount: 90, credits: 10, interestAdjustment: 0 },
+          recordStatementPayment: true,
+        });
+        let payments = await statementsService.listPayments(workspaceId, debtId);
+        assert.deepEqual(payments.map(({ amount, paidAt, statementId }) => ({ amount, paidAt, statementId })), [
+          { amount: 60, paidAt: "2026-05-31", statementId: created.id },
+          { amount: 30, paidAt: "2026-05-13", statementId: null },
+          { amount: 10, paidAt: "2026-04-30", statementId: null },
+        ]);
+        await statementsService.createPayment(workspaceId, debtId, { amount: 25, paidAt: "2026-05-20" });
+        payments = await statementsService.listPayments(workspaceId, debtId);
+        assert.equal(payments.find((payment) => payment.statementId === created.id)?.amount, 35);
+        await statementsService.createPayment(workspaceId, debtId, { amount: 35, paidAt: "2026-05-21" });
+        payments = await statementsService.listPayments(workspaceId, debtId);
+        assert.ok(payments.every((payment) => payment.statementId == null));
+        const [statement] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(statement.paymentsInPeriod, 90);
+        assert.equal(statement.residual, 0);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
+    it("does not record a second payment when the printed amount already matches within a penny", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        await statementsService.createPayment(workspaceId, debtId, { amount: 99.99, paidAt: "2026-05-13" });
+        await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement,
+          paymentEvidence: { amount: 100, credits: 0, interestAdjustment: 0 },
+          recordStatementPayment: true,
+        });
+        const [statement] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(statement.paymentToRecord, 0);
+        assert.equal((await statementsService.listPayments(workspaceId, debtId)).length, 1);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
+    it("backfills a corroborated legacy statement once, but never assumes a generic residual is cash", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        const created = await statementsService.createStatement(workspaceId, debtId, baseStatement);
+        assert.equal(await statementsService.recordStatementPayment(workspaceId, debtId, created.id), null);
+        await statementsService.updateStatement(workspaceId, debtId, created.id, {
+          notes: "Payments: £90.00; Credits: £10.00; Monthly spend limit: £5,000.00",
+        });
+        const [before] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(before.paymentToRecord, 90);
+        const attempts = await Promise.all([
+          statementsService.recordStatementPayment(workspaceId, debtId, created.id),
+          statementsService.recordStatementPayment(workspaceId, debtId, created.id),
+        ]);
+        assert.equal(attempts.filter(Boolean).length, 1);
+        const [after] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(after.paymentToRecord, 0);
+        assert.equal(after.residual, 0);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
+    it("keeps a declined import payment available to record later without booking credits as cash", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        const created = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement,
+          paymentEvidence: { amount: 85, credits: 15, interestAdjustment: 0 },
+          recordStatementPayment: false,
+        });
+        assert.equal((await statementsService.listPayments(workspaceId, debtId)).length, 0);
+        const [statement] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(statement.paymentToRecord, 85);
+        const payment = await statementsService.recordStatementPayment(workspaceId, debtId, created.id);
+        assert.equal(Number(payment?.amount), 85);
+        assert.equal(payment?.paidAt, baseStatement.periodEnd);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
     it("create with a breakdown stores jsonb and sum-derived columns", async () => {
       const { userId, workspaceId, debtId } = await createTempDebt();
       try {

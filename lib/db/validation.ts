@@ -734,7 +734,15 @@ const debtStatementFields = {
 };
 
 export const debtStatementCreateSchema = z
-  .object(debtStatementFields)
+  .object({
+    ...debtStatementFields,
+    paymentEvidence: z.object({
+      amount: z.number().min(0).max(99_999_999.99).nullable(),
+      credits: z.number().min(0),
+      interestAdjustment: z.number().min(0),
+    }).optional(),
+    recordStatementPayment: z.boolean().optional(),
+  })
   .refine((d) => d.periodEnd >= d.periodStart, {
     message: "period end must not be before period start",
     path: ["periodEnd"],

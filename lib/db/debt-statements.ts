@@ -23,6 +23,12 @@ import {
   type InterestBucket,
 } from "@/lib/debt-interest";
 import { syncCurrentBalance } from "./debts-credits";
+import {
+  getLegacyStatementPayment,
+  getMissingStatementPayment,
+  toCents,
+  type StatementPaymentEvidence,
+} from "@/lib/debt-statement-payments";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -43,6 +49,12 @@ export interface StatementInput {
   interestPaid?: number | null;
   notes?: string | null;
 }
+
+type StatementCreateInput = StatementInput & {
+  paymentEvidence?: StatementPaymentEvidence;
+  recordStatementPayment?: boolean;
+};
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export type StatementUpdateInput = Partial<StatementInput>;
 
@@ -66,6 +78,48 @@ function genId() {
 
 function num(value: string | null): number | null {
   return value == null ? null : Number(value);
+}
+
+function reconcileStatementPayment(row: typeof debtStatements.$inferSelect, paymentsInPeriod: number) {
+  const figures = {
+    openingBalance: Number(row.openingBalance),
+    closingBalance: Number(row.closingBalance),
+    interestCharged: Number(row.interestCharged),
+    feesCharged: Number(row.feesCharged),
+    newSpending: num(row.newSpending),
+  };
+  const residualWith = (payment: number, evidence?: StatementPaymentEvidence | null) =>
+    getStatementResidual({
+      ...figures,
+      interestCharged: figures.interestCharged || (evidence?.interestAdjustment ?? 0),
+      paymentsInPeriod: payment + (evidence?.credits ?? 0),
+    });
+  const legacy = row.paymentEvidence == null ? getLegacyStatementPayment(row.notes) : null;
+  const evidence = row.paymentEvidence ?? (
+    legacy?.amount != null && Math.abs(toCents(residualWith(legacy.amount, legacy))) <= 1 ? legacy : null
+  );
+  const residual = residualWith(paymentsInPeriod, evidence);
+  const missing = getMissingStatementPayment(evidence?.amount ?? null, paymentsInPeriod);
+  return {
+    residual,
+    paymentToRecord: missing > 0 && Math.abs(toCents(residual) + toCents(missing)) <= 1 ? missing : 0,
+  };
+}
+
+async function lockDebt(tx: Tx, workspaceId: string, debtId: string) {
+  const [row] = await tx.select({ id: debtsCredits.id }).from(debtsCredits)
+    .where(and(eq(debtsCredits.id, debtId), eq(debtsCredits.workspaceId, workspaceId)))
+    .for("update");
+  if (!row) throw new Error("Debt/credit not found or unauthorized");
+}
+
+async function getPaymentsTotal(tx: Tx, debtId: string, start: string, end: string) {
+  const [row] = await tx.select({
+    total: sql<string>`coalesce(sum(${debtPayments.amount}), 0)`,
+  }).from(debtPayments).where(and(
+    eq(debtPayments.debtId, debtId), gte(debtPayments.paidAt, start), lte(debtPayments.paidAt, end),
+  ));
+  return Number(row.total);
 }
 
 /** Verify the debt belongs to this workspace, returning the fields callers need. */
@@ -126,14 +180,7 @@ export async function listStatements(workspaceId: string, debtId: string) {
       periodEnd: row.periodEnd,
     });
 
-    const residual = getStatementResidual({
-      openingBalance,
-      closingBalance,
-      interestCharged,
-      feesCharged,
-      newSpending: num(row.newSpending),
-      paymentsInPeriod,
-    });
+    const { residual, paymentToRecord } = reconcileStatementPayment(row, paymentsInPeriod);
 
     const interestBreakdown: EnrichedInterestBucket[] | null =
       row.interestBreakdown?.map((bucket) => {
@@ -163,6 +210,7 @@ export async function listStatements(workspaceId: string, debtId: string) {
       rate,
       advertisedApr: num(debt.interestRate),
       residual,
+      paymentToRecord,
       residualSignificant: isResidualSignificant(residual, closingBalance),
     };
   });
@@ -219,7 +267,7 @@ export async function getStatementDraft(workspaceId: string, debtId: string) {
   };
 }
 
-export async function createStatement(workspaceId: string, debtId: string, input: StatementInput) {
+export async function createStatement(workspaceId: string, debtId: string, input: StatementCreateInput) {
   workspaceIdSchema.parse(workspaceId);
   idSchema.parse(debtId);
   const parsed = debtStatementCreateSchema.parse(input);
@@ -233,6 +281,7 @@ export async function createStatement(workspaceId: string, debtId: string, input
 
   const now = new Date();
   return db.transaction(async (tx) => {
+    await lockDebt(tx, workspaceId, debtId);
     const [inserted] = await tx
       .insert(debtStatements)
       .values({
@@ -259,10 +308,19 @@ export async function createStatement(workspaceId: string, debtId: string, input
         principalPaid: parsed.principalPaid != null ? String(parsed.principalPaid) : null,
         interestPaid: parsed.interestPaid != null ? String(parsed.interestPaid) : null,
         notes: parsed.notes ?? null,
+        paymentEvidence: parsed.paymentEvidence ?? null,
         createdAt: now,
         updatedAt: now,
       })
       .returning();
+
+    if (parsed.recordStatementPayment && parsed.paymentEvidence?.amount != null) {
+      const paid = await getPaymentsTotal(tx, debtId, parsed.periodStart, parsed.periodEnd);
+      const missing = getMissingStatementPayment(parsed.paymentEvidence.amount, paid);
+      if (missing > 0) await insertPayment(tx, debtId, userId, {
+        amount: missing, paidAt: parsed.periodEnd, notes: "Recorded from statement",
+      }, inserted.id);
+    }
 
     await syncCurrentBalance(tx, workspaceId, debtId);
     return inserted;
@@ -318,6 +376,7 @@ export async function updateStatement(
   const str = (v: number | null | undefined) => (v != null ? String(v) : null);
 
   return db.transaction(async (tx) => {
+    await lockDebt(tx, workspaceId, debtId);
     const [row] = await tx
       .update(debtStatements)
       .set({
@@ -368,6 +427,7 @@ export async function removeStatement(workspaceId: string, debtId: string, state
   await assertInWorkspace(workspaceId, debtId);
 
   await db.transaction(async (tx) => {
+    await lockDebt(tx, workspaceId, debtId);
     const deleted = await tx
       .delete(debtStatements)
       .where(and(eq(debtStatements.id, statementId), eq(debtStatements.debtId, debtId)))
@@ -402,20 +462,69 @@ export async function createPayment(workspaceId: string, debtId: string, input: 
   await assertInWorkspace(workspaceId, debtId);
   const userId = await ownerUserId(workspaceId);
 
-  const [row] = await db
+  return db.transaction(async (tx) => {
+    await lockDebt(tx, workspaceId, debtId);
+    const statementPayments = await tx.select({ id: debtPayments.id, amount: debtPayments.amount })
+      .from(debtPayments).innerJoin(debtStatements, eq(debtPayments.statementId, debtStatements.id))
+      .where(and(
+        eq(debtPayments.debtId, debtId),
+        lte(debtStatements.periodStart, parsed.paidAt),
+        gte(debtStatements.periodEnd, parsed.paidAt),
+      )).orderBy(asc(debtStatements.periodEnd), asc(debtPayments.id));
+    let remaining = toCents(parsed.amount);
+    for (const payment of statementPayments) {
+      if (remaining <= 0) break;
+      const amount = toCents(Number(payment.amount));
+      if (remaining >= amount) {
+        await tx.delete(debtPayments).where(eq(debtPayments.id, payment.id));
+        remaining -= amount;
+      } else {
+        await tx.update(debtPayments).set({ amount: String((amount - remaining) / 100) })
+          .where(eq(debtPayments.id, payment.id));
+        remaining = 0;
+      }
+    }
+    return insertPayment(tx, debtId, userId, parsed);
+  });
+}
+
+async function insertPayment(tx: Tx, debtId: string, userId: string, input: PaymentInput, statementId?: string) {
+  const [row] = await tx
     .insert(debtPayments)
     .values({
       id: genId(),
       debtId,
       userId,
-      amount: String(parsed.amount),
-      paidAt: parsed.paidAt,
-      notes: parsed.notes ?? null,
+      amount: String(input.amount),
+      paidAt: input.paidAt,
+      notes: input.notes ?? null,
+      statementId,
       createdAt: new Date(),
     })
     .returning();
 
   return row;
+}
+
+export async function recordStatementPayment(workspaceId: string, debtId: string, statementId: string) {
+  workspaceIdSchema.parse(workspaceId);
+  idSchema.parse(debtId);
+  idSchema.parse(statementId);
+  await assertInWorkspace(workspaceId, debtId);
+  const userId = await ownerUserId(workspaceId);
+  return db.transaction(async (tx) => {
+    await lockDebt(tx, workspaceId, debtId);
+    const [statement] = await tx.select().from(debtStatements).where(and(
+      eq(debtStatements.id, statementId), eq(debtStatements.debtId, debtId),
+    ));
+    if (!statement) throw new Error("Statement not found or unauthorized");
+    const paid = await getPaymentsTotal(tx, debtId, statement.periodStart, statement.periodEnd);
+    const { paymentToRecord } = reconcileStatementPayment(statement, paid);
+    if (paymentToRecord === 0) return null;
+    return insertPayment(tx, debtId, userId, {
+      amount: paymentToRecord, paidAt: statement.periodEnd, notes: "Recorded from statement",
+    }, statementId);
+  });
 }
 
 export async function removePayment(workspaceId: string, debtId: string, paymentId: string) {
@@ -424,12 +533,14 @@ export async function removePayment(workspaceId: string, debtId: string, payment
   idSchema.parse(paymentId);
   await assertInWorkspace(workspaceId, debtId);
 
-  const deleted = await db
-    .delete(debtPayments)
-    .where(and(eq(debtPayments.id, paymentId), eq(debtPayments.debtId, debtId)))
-    .returning({ id: debtPayments.id });
-
-  if (deleted.length === 0) throw new Error("Payment not found or unauthorized");
+  await db.transaction(async (tx) => {
+    await lockDebt(tx, workspaceId, debtId);
+    const deleted = await tx
+      .delete(debtPayments)
+      .where(and(eq(debtPayments.id, paymentId), eq(debtPayments.debtId, debtId)))
+      .returning({ id: debtPayments.id });
+    if (deleted.length === 0) throw new Error("Payment not found or unauthorized");
+  });
 }
 
 // ─── Cross-debt reporting ────────────────────────────────────────────────────
