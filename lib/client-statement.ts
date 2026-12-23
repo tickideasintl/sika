@@ -235,6 +235,23 @@ export function formatStatementDate(isoDate: string): string {
   return `${String(day).padStart(2, "0")} ${month} ${year}`;
 }
 
+export function formatBillingDay(dayOfMonth: number): string {
+  const day = Math.trunc(dayOfMonth);
+  if (!Number.isFinite(day) || day < 1 || day > 31) return "-";
+  const mod100 = day % 100;
+  const suffix =
+    mod100 >= 11 && mod100 <= 13
+      ? "th"
+      : day % 10 === 1
+        ? "st"
+        : day % 10 === 2
+          ? "nd"
+          : day % 10 === 3
+            ? "rd"
+            : "th";
+  return `${day}${suffix} of month`;
+}
+
 export function buildStatementFilename(clientName: string, generatedAt: string): string {
   const slug = clientName
     .toLowerCase()
@@ -260,6 +277,7 @@ const COLOR_MUTED = rgb(0.43, 0.45, 0.5);
 const COLOR_BORDER = rgb(0.87, 0.88, 0.9);
 const COLOR_SURFACE = rgb(0.97, 0.97, 0.98);
 const COLOR_STRIPE = rgb(0.985, 0.985, 0.99);
+const COLOR_PAYMENT_TINT = rgb(0.95, 0.975, 1);
 const COLOR_ACCENT = rgb(0.11, 0.16, 0.24);
 const COLOR_EXPENSE = rgb(0.75, 0.16, 0.26);
 const COLOR_INCOME = rgb(0.11, 0.36, 0.78);
@@ -445,9 +463,10 @@ export async function renderClientStatementPdf(
         ? COLOR_CREDIT
         : COLOR_INK;
 
+  const paymentRows = statement.rows.filter((r) => r.payment > 0);
   const cards = [
     {
-      label: "TOTAL CHARGES (EXPECTED)",
+      label: "TOTAL PAID OUT (EXPECTED)",
       value: fmt(statement.totalExpected),
       note:
         statement.totalFronted !== statement.totalExpected
@@ -458,11 +477,9 @@ export async function renderClientStatementPdf(
       color: COLOR_EXPENSE,
     },
     {
-      label: "TOTAL PAID (RECEIVED)",
+      label: "TOTAL RECEIVED",
       value: fmt(statement.totalReceived),
-      note: `${statement.rows.filter((r) => r.payment > 0).length} recorded payment${
-        statement.rows.filter((r) => r.payment > 0).length === 1 ? "" : "s"
-      }`,
+      note: `${paymentRows.length} payment${paymentRows.length === 1 ? "" : "s"} received`,
       color: COLOR_INCOME,
     },
     {
@@ -545,14 +562,14 @@ export async function renderClientStatementPdf(
       color: COLOR_MUTED,
     });
     page.drawText("Terms", {
-      x: MARGIN_X + 270,
+      x: MARGIN_X + 245,
       y: cursorY - 13,
       font: fontBold,
       size: 8,
       color: COLOR_MUTED,
     });
-    page.drawText("Day", {
-      x: MARGIN_X + 355,
+    page.drawText("Billing day", {
+      x: MARGIN_X + 325,
       y: cursorY - 13,
       font: fontBold,
       size: 8,
@@ -580,7 +597,7 @@ export async function renderClientStatementPdf(
         thickness: 0.5,
         color: COLOR_BORDER,
       });
-      page.drawText(truncateToWidth(service.name, fontRegular, 8.5, 250), {
+      page.drawText(truncateToWidth(service.name, fontRegular, 8.5, 228), {
         x: MARGIN_X + 8,
         y: rowBottom + 6,
         font: fontRegular,
@@ -588,14 +605,14 @@ export async function renderClientStatementPdf(
         color: COLOR_INK,
       });
       page.drawText(rebillModeLabel(service.rebillMode), {
-        x: MARGIN_X + 270,
+        x: MARGIN_X + 245,
         y: rowBottom + 6,
         font: fontRegular,
         size: 8.5,
         color: COLOR_MUTED,
       });
-      page.drawText(`Day ${service.dayOfMonth}`, {
-        x: MARGIN_X + 355,
+      page.drawText(formatBillingDay(service.dayOfMonth), {
+        x: MARGIN_X + 325,
         y: rowBottom + 6,
         font: fontRegular,
         size: 8.5,
@@ -618,6 +635,166 @@ export async function renderClientStatementPdf(
     cursorY -= 20;
   }
 
+  // ─── Payments received breakdown ────────────────────────────────────────────
+  const drawPaymentsHeader = (isContinuation: boolean) => {
+    page.drawText(
+      isContinuation ? "PAYMENTS RECEIVED (CONTINUED)" : "PAYMENTS RECEIVED",
+      {
+        x: MARGIN_X,
+        y: cursorY,
+        font: fontBold,
+        size: 8.5,
+        color: COLOR_MUTED,
+      },
+    );
+    cursorY -= 14;
+
+    const headerH = 20;
+    page.drawRectangle({
+      x: MARGIN_X,
+      y: cursorY - headerH,
+      width: CONTENT_WIDTH,
+      height: headerH,
+      color: COLOR_SURFACE,
+      borderColor: COLOR_BORDER,
+      borderWidth: 0.5,
+    });
+    page.drawText("Date received", {
+      x: MARGIN_X + 8,
+      y: cursorY - 13,
+      font: fontBold,
+      size: 8,
+      color: COLOR_MUTED,
+    });
+    page.drawText("Description / Reference", {
+      x: MARGIN_X + 94,
+      y: cursorY - 13,
+      font: fontBold,
+      size: 8,
+      color: COLOR_MUTED,
+    });
+    drawRightAligned(
+      page,
+      "Amount received",
+      PAGE_WIDTH - MARGIN_X - 8,
+      cursorY - 13,
+      fontBold,
+      8,
+      COLOR_MUTED,
+    );
+    cursorY -= headerH;
+  };
+
+  if (cursorY < MARGIN_BOTTOM + 75) {
+    addPage();
+  }
+  drawPaymentsHeader(false);
+
+  const paymentRowHeight = 19;
+  if (paymentRows.length === 0) {
+    const rowBottom = cursorY - 22;
+    page.drawLine({
+      start: { x: MARGIN_X, y: rowBottom },
+      end: { x: PAGE_WIDTH - MARGIN_X, y: rowBottom },
+      thickness: 0.5,
+      color: COLOR_BORDER,
+    });
+    page.drawText("No payments received in this period.", {
+      x: MARGIN_X + 8,
+      y: rowBottom + 7,
+      font: fontRegular,
+      size: 8.5,
+      color: COLOR_MUTED,
+    });
+    cursorY = rowBottom - 20;
+  } else {
+    for (const row of paymentRows) {
+      if (cursorY - paymentRowHeight < MARGIN_BOTTOM + 40) {
+        addPage();
+        drawPaymentsHeader(true);
+      }
+      const rowBottom = cursorY - paymentRowHeight;
+      page.drawRectangle({
+        x: MARGIN_X,
+        y: rowBottom,
+        width: CONTENT_WIDTH,
+        height: paymentRowHeight,
+        color: COLOR_PAYMENT_TINT,
+      });
+      page.drawLine({
+        start: { x: MARGIN_X, y: rowBottom },
+        end: { x: PAGE_WIDTH - MARGIN_X, y: rowBottom },
+        thickness: 0.4,
+        color: COLOR_BORDER,
+      });
+      page.drawText(formatStatementDate(row.date), {
+        x: MARGIN_X + 8,
+        y: rowBottom + 6,
+        font: fontRegular,
+        size: 8.2,
+        color: COLOR_INK,
+      });
+      const paymentDescParts = [row.description];
+      if (row.note && row.note !== row.description) {
+        paymentDescParts.push(`(${row.note})`);
+      }
+      page.drawText(
+        truncateToWidth(paymentDescParts.join(" "), fontRegular, 8.2, CONTENT_WIDTH - 195),
+        {
+          x: MARGIN_X + 94,
+          y: rowBottom + 6,
+          font: fontRegular,
+          size: 8.2,
+          color: COLOR_INK,
+        },
+      );
+      drawRightAligned(
+        page,
+        fmt(row.payment),
+        PAGE_WIDTH - MARGIN_X - 8,
+        rowBottom + 6,
+        fontBold,
+        8.2,
+        COLOR_INCOME,
+      );
+      cursorY = rowBottom;
+    }
+
+    if (cursorY - 21 < MARGIN_BOTTOM + 30) {
+      addPage();
+    }
+    const subtotalBottom = cursorY - 21;
+    page.drawRectangle({
+      x: MARGIN_X,
+      y: subtotalBottom,
+      width: CONTENT_WIDTH,
+      height: 21,
+      color: COLOR_SURFACE,
+      borderColor: COLOR_BORDER,
+      borderWidth: 0.5,
+    });
+    page.drawText(
+      `Total received (${paymentRows.length} payment${paymentRows.length === 1 ? "" : "s"})`,
+      {
+        x: MARGIN_X + 94,
+        y: subtotalBottom + 6.5,
+        font: fontBold,
+        size: 8.2,
+        color: COLOR_INK,
+      },
+    );
+    drawRightAligned(
+      page,
+      fmt(statement.totalReceived),
+      PAGE_WIDTH - MARGIN_X - 8,
+      subtotalBottom + 6.5,
+      fontBold,
+      8.5,
+      COLOR_INCOME,
+    );
+    cursorY = subtotalBottom - 20;
+  }
+
   // ─── Statement ledger table ─────────────────────────────────────────────────
   const colDateX = MARGIN_X + 8;
   const colDescX = MARGIN_X + 82;
@@ -628,7 +805,9 @@ export async function renderClientStatementPdf(
 
   const drawLedgerHeader = (isContinuation: boolean) => {
     page.drawText(
-      isContinuation ? "TRANSACTION LEDGER (CONTINUED)" : "TRANSACTION LEDGER",
+      isContinuation
+        ? "CHRONOLOGICAL LEDGER (CONTINUED)"
+        : "CHRONOLOGICAL LEDGER (PAYMENTS OUT & RECEIVED)",
       {
         x: MARGIN_X,
         y: cursorY,
@@ -651,8 +830,8 @@ export async function renderClientStatementPdf(
     const white = rgb(1, 1, 1);
     page.drawText("Date", { x: colDateX, y: textY, font: fontBold, size: 8, color: white });
     page.drawText("Description", { x: colDescX, y: textY, font: fontBold, size: 8, color: white });
-    drawRightAligned(page, "Charge", colChargeRight, textY, fontBold, 8, white);
-    drawRightAligned(page, "Paid", colPaidRight, textY, fontBold, 8, white);
+    drawRightAligned(page, "Paid out", colChargeRight, textY, fontBold, 8, white);
+    drawRightAligned(page, "Received", colPaidRight, textY, fontBold, 8, white);
     drawRightAligned(page, "Balance", colBalRight, textY, fontBold, 8, white);
     cursorY -= h;
   };
@@ -718,7 +897,15 @@ export async function renderClientStatementPdf(
       }
 
       const rowBottom = cursorY - rowHeight;
-      if (index % 2 === 1) {
+      if (row.payment > 0) {
+        page.drawRectangle({
+          x: MARGIN_X,
+          y: rowBottom,
+          width: CONTENT_WIDTH,
+          height: rowHeight,
+          color: COLOR_PAYMENT_TINT,
+        });
+      } else if (index % 2 === 1) {
         page.drawRectangle({
           x: MARGIN_X,
           y: rowBottom,
@@ -739,7 +926,7 @@ export async function renderClientStatementPdf(
         y: rowBottom + 6.5,
         font: fontRegular,
         size: 8,
-        color: COLOR_MUTED,
+        color: COLOR_INK,
       });
 
       const descParts = [row.description];

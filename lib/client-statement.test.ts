@@ -4,6 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import {
   buildClientStatement,
   buildStatementFilename,
+  formatBillingDay,
   formatStatementCurrency,
   renderClientStatementPdf,
   sanitizePdfText,
@@ -184,6 +185,20 @@ test("WinAnsi sanitization and filename slugging handle non-ASCII text safely", 
     "emmanuel-emeka-ogbata-statement-2026-12-23.pdf",
   );
   assert.equal(buildStatementFilename("!!!", "2026-12-23"), "person-statement-2026-12-23.pdf");
+});
+
+test("formatBillingDay renders clear ordinal billing days", () => {
+  assert.equal(formatBillingDay(1), "1st of month");
+  assert.equal(formatBillingDay(2), "2nd of month");
+  assert.equal(formatBillingDay(3), "3rd of month");
+  assert.equal(formatBillingDay(11), "11th of month");
+  assert.equal(formatBillingDay(12), "12th of month");
+  assert.equal(formatBillingDay(13), "13th of month");
+  assert.equal(formatBillingDay(14), "14th of month");
+  assert.equal(formatBillingDay(21), "21st of month");
+  assert.equal(formatBillingDay(22), "22nd of month");
+  assert.equal(formatBillingDay(23), "23rd of month");
+  assert.equal(formatBillingDay(0), "-");
 });
 
 test("renderClientStatementPdf outputs a valid multi-page PDF for long ledgers", async () => {

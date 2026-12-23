@@ -497,16 +497,21 @@ export async function getStatementData(
       });
     } else if (tx.type === "income") {
       const amount = Number(tx.amount);
+      const trimmedNotes = tx.notes?.trim();
       entries.push({
         id: `tx:${tx.id}`,
         date: tx.date,
-        description: tx.notes?.trim() || tx.category || "Payment received",
+        description: trimmedNotes
+          ? trimmedNotes
+          : tx.category
+            ? `Payment received (${tx.category})`
+            : "Payment received",
         category: tx.category,
         kind: "payment",
         fronted: 0,
         charge: 0,
         payment: amount,
-        note: tx.notes?.trim() ? tx.category : null,
+        note: trimmedNotes && tx.category ? tx.category : null,
       });
     }
   }
