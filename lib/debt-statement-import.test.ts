@@ -69,6 +69,28 @@ describe("debt statement import", () => {
     }
   });
 
+  it("counts only the part of a debit adjustment not already reported as interest", () => {
+    const { fields } = parseDebtStatement(`
+      Barclaycard Commercial
+      Previous balance: £1,000.00
+      Payment received: £100.00 CR
+      Total of charges and adjustments: £12.37 DR
+      Interest charged: £10.25
+      New balance: £912.37
+    `);
+    assert.equal(fields.feesCharged, 2.12);
+    assert.equal(getImportedStatementReconciliation({
+      openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+      feesCharged: fields.feesCharged!, interestCharged: fields.interestCharged!, paymentsInPeriod: 0,
+    }, fields)?.residual, 0);
+
+    const split = parseDebtStatement(`
+      Total of charges and adjustments: £12.37 DR
+      Purchases | 25% | £500.00 | £10.25
+    `);
+    assert.equal(split.fields.feesCharged, 2.12);
+  });
+
   it("does not count adjustment totals again when fees or credits are itemised", () => {
     const debit = parseDebtStatement("Fees charged: £10.00\nTotal of charges and adjustments: £10.00 DR");
     const credit = parseDebtStatement("Payments and credits: £110.00\nTotal of charges and adjustments: £10.00 CR");

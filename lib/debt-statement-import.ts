@@ -1,4 +1,4 @@
-import { MAX_INTEREST_BUCKETS, type InterestBucket } from "@/lib/debt-interest";
+import { MAX_INTEREST_BUCKETS, sumInterestBreakdown, type InterestBucket } from "@/lib/debt-interest";
 import { parseCsvLine } from "@/lib/transaction-import";
 
 const dateLabels = {
@@ -250,15 +250,16 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
       else if (amount >= 0) fields[key] ??= amount;
     });
   }
+  const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
   if (fields.feesCharged == null) {
+    const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
     labelValue(lines, ["total of charges and adjustments"], (value) => {
       const amount = readMoney(value);
       if (amount == null) return;
-      if (amount >= 0) fields.feesCharged ??= amount;
+      if (amount >= 0) fields.feesCharged ??= Math.max(0, Math.round((amount - interest) * 100) / 100);
       else if (fields.paymentsAndCredits == null) fields.credits ??= -amount;
     });
   }
-  const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
   const missing: DebtStatementImportField[] = [
     ...([...Object.keys(dateLabels), ...Object.keys(amountLabels)] as (DateField | AmountField)[])
       .filter((field) => field !== "monthlySpendLimit" && fields[field] == null),
