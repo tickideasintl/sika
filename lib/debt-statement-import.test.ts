@@ -94,6 +94,11 @@ describe("debt statement import", () => {
     assert.deepEqual(result.interestBreakdown, []);
   });
 
+  it("reads a spending total with a percentage annotation without accepting APR rows", () => {
+    assert.equal(parseDebtStatement("Total spending: £610.00 (100%)").fields.newSpending, 610);
+    assert.equal(parseDebtStatement("Purchases £850.00 £20.00 (24.90%)").fields.newSpending, undefined);
+  });
+
   it("reads a CSV summary record without treating a credit balance as debt", () => {
     const header = "period_start,period_end,statement_date,opening_balance,new_balance,payments_received,other_credits,interest_charged";
     const row = '01/08/2026,31/08/2026,2026-09-01,"£1,234.56",£21.00 CR,-1200.00,55.56,0.00';

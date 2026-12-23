@@ -46,6 +46,7 @@ const rangeLabel = /^(?:(?:statement|billing|reporting|account) (?:period|cycle)
 const moneyToken = /[+-]?\s*(?:£|GBP\s*)?\s*[+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![\d.,]|\s*%)/i;
 const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})\\s*(\\)|CR\\b|DR\\b|-(?!\\s*(?:£|GBP|\\d)))?`;
 const percentage = /\b\d+(?:\.\d+)?\s*%/g;
+const annotatedAmount = new RegExp(`^${signedMoneyToken}\\s*\\(\\s*${percentage.source}\\s*\\)\\s*$`, "i");
 
 function parseDate(value: string, fallbackYear?: number) {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -193,7 +194,7 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
   }
   for (const key of Object.keys(amountLabels) as AmountField[]) {
     labelValue(lines, amountLabels[key], (value) => {
-      if (key === "newSpending" && value.search(percentage) >= 0) return;
+      if (key === "newSpending" && value.search(percentage) >= 0 && !annotatedAmount.test(value)) return;
       const amount = readMoney(value);
       if (amount == null) return;
       if (key === "openingBalance" || key === "closingBalance") fields[key] ??= amount;
