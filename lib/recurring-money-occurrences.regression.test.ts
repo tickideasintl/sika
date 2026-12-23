@@ -618,8 +618,16 @@ describe(
           type: "expense",
           category: "Software",
         });
-        await occurrences.match(workspaceId, { occurrenceId: splitOccurrenceId, transactionId: part1.id });
-        await occurrences.match(workspaceId, { occurrenceId: splitOccurrenceId, transactionId: part2.id });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: splitOccurrenceId,
+          transactionId: part1.id,
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: splitOccurrenceId,
+          transactionId: part2.id,
+        });
         await recurringMoneyService.update(workspaceId, splitSchedule.id, {
           clientId: client.id,
           rebillMode: "fixed",
