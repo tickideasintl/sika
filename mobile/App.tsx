@@ -21,7 +21,7 @@ const tabs = [
 
 function LedgerApp() {
   const [tab, setTab] = useState<(typeof tabs)[number]["key"]>("Overview");
-  const { loading, error, refresh } = useFinance();
+  const { workspace, loading, error, refresh } = useFinance();
 
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={styles.frame}>
@@ -34,7 +34,7 @@ function LedgerApp() {
           </View>
         ) : (
           <>
-            <View style={styles.frame} key={tab}>
+            <View style={styles.frame} key={`${tab}:${workspace?.id ?? "none"}`}>
               {tab === "Overview" && <OverviewScreen onAdd={() => setTab("Add")} />}
               {tab === "Add" && <QuickEntryScreen onAccounts={() => setTab("Accounts")} />}
               {tab === "Accounts" && <AccountsScreen />}
