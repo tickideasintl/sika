@@ -59,6 +59,10 @@ const percentage = /\b\d+(?:\.\d+)?\s*%/g;
 const annotatedAmount = new RegExp(`^${signedMoneyToken}\\s*\\(\\s*${percentage.source}\\s*\\)\\s*$`, "i");
 const forecastHeading = /^balance value monthly rate estimated interest\b/i;
 const forecastRow = new RegExp(`^(purchases?|cash)\\s+(${moneyToken.source})\\s+(\\d+(?:\\.\\d+)?)\\s*%\\s+(${moneyToken.source})`, "i");
+const interestTransaction = new RegExp(
+  `^${dateToken}\\s+(?:(?:purchases?|cash(?: advance)?)\\s+)?(?:\\*finance charge\\*|finance charge|interest charged)\\s+(?<amount>${signedMoneyToken})\\s*$`,
+  "i",
+);
 
 function parseDate(value: string, fallbackYear?: number) {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -101,6 +105,16 @@ function readMoney(value: string) {
   return match[1] || ["CR", "-"].includes(match[3]?.trim().toUpperCase())
     ? -Math.abs(number)
     : number;
+}
+
+function readPostedInterest(lines: string[]) {
+  let cents = 0;
+  for (const line of lines) {
+    const amount = interestTransaction.exec(line)?.groups?.amount;
+    const charge = amount == null ? undefined : readMoney(amount);
+    if (charge != null && charge > 0) cents += Math.round(charge * 100);
+  }
+  return cents > 0 ? cents / 100 : undefined;
 }
 
 function labelValue(lines: string[], labels: string[], parse: (value: string) => void) {
@@ -251,15 +265,19 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
     });
   }
   const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
-  if (fields.feesCharged == null) {
-    const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
-    labelValue(lines, ["total of charges and adjustments"], (value) => {
-      const amount = readMoney(value);
-      if (amount == null) return;
-      if (amount >= 0) fields.feesCharged ??= Math.max(0, Math.round((amount - interest) * 100) / 100);
-      else if (fields.paymentsAndCredits == null) fields.credits ??= -amount;
-    });
+  if (fields.interestCharged == null && !interestBreakdown.length) {
+    const postedInterest = readPostedInterest(lines);
+    if (postedInterest != null) fields.interestCharged = postedInterest;
   }
+  const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
+  const reportedFees = fields.feesCharged ?? 0;
+  labelValue(lines, ["total of charges and adjustments"], (value) => {
+    const amount = readMoney(value);
+    if (amount == null) return;
+    const remainder = Math.round((amount - interest - reportedFees) * 100) / 100;
+    if (remainder >= 0) fields.feesCharged ??= remainder;
+    else if (fields.paymentsAndCredits == null) fields.credits ??= -remainder;
+  });
   const missing: DebtStatementImportField[] = [
     ...([...Object.keys(dateLabels), ...Object.keys(amountLabels)] as (DateField | AmountField)[])
       .filter((field) => field !== "monthlySpendLimit" && fields[field] == null),
