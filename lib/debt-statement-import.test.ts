@@ -69,6 +69,12 @@ describe("debt statement import", () => {
     assert.ok(result.missing.includes("interestCharged"));
   });
 
+  it("does not use an APR row's balance as the spending total", () => {
+    const aprRow = "Purchases £850.00 24.90% £20.00";
+    assert.equal(parseDebtStatement(aprRow).fields.newSpending, undefined);
+    assert.equal(parseDebtStatement(`${aprRow}\nTotal spending £610.00`).fields.newSpending, 610);
+  });
+
   it("reads a CSV summary record without treating a credit balance as debt", () => {
     const header = "period_start,period_end,statement_date,opening_balance,new_balance,payments_received,other_credits,interest_charged";
     const row = '01/08/2026,31/08/2026,2026-09-01,"£1,234.56",£21.00 CR,-1200.00,55.56,0.00';

@@ -184,6 +184,7 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
   }
   for (const key of Object.keys(amountLabels) as AmountField[]) {
     labelValue(lines, amountLabels[key], (value) => {
+      if (key === "newSpending" && value.search(percentage) >= 0) return;
       const amount = readMoney(value);
       if (amount == null) return;
       if (key === "openingBalance" || key === "closingBalance") fields[key] ??= amount;
