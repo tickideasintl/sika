@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toLoan } from "@/app/api/loans-given/serialize";
 import { summariseLoanInterest } from "./loan-interest";
-import { bucketLoans, parseLoanStatusFilter, summariseWrittenOffLoan } from "./loans-given-view";
+import {
+  bucketLoans,
+  parseLoanStatusFilter,
+  summariseActiveLoans,
+  summariseWrittenOffLoan,
+} from "./loans-given-view";
 
 test("partially repaid and overdue loans still count as active", () => {
   const active = { status: "active", expected_payback_date: null } as const;
@@ -63,6 +68,26 @@ test("legacy loans marked fully repaid with interest still due count as active",
   assert.equal(buckets.active[0].interest.interest_outstanding, 30);
   assert.deepEqual(buckets.repaid, []);
   assert.deepEqual(buckets["written-off"], [writtenOff]);
+  assert.deepEqual(summariseActiveLoans([loan, writtenOff]), {
+    active_count: 1,
+    total_lent: 1000,
+    total_outstanding: 0,
+    total_interest_outstanding: 30,
+  });
+});
+
+test("summary totals include only Active loans and keep principal and interest separate", () => {
+  assert.deepEqual(summariseActiveLoans([
+    { status: "active", amount: 100.10, outstanding_balance: 100.10, interest: { interest_outstanding: 5.25 } },
+    { status: "partially_repaid", amount: 250.25, outstanding_balance: 150.25, interest: { interest_outstanding: 2.15 } },
+    { status: "fully_repaid", amount: 620, outstanding_balance: 0, interest: { interest_outstanding: 0 } },
+    { status: "defaulted", amount: 300, outstanding_balance: 50, interest: { interest_outstanding: 50 } },
+  ]), {
+    active_count: 2,
+    total_lent: 350.35,
+    total_outstanding: 250.35,
+    total_interest_outstanding: 7.40,
+  });
 });
 
 test("a write-off distinguishes cash collected, agreed interest, and the frozen balance", () => {

@@ -1,6 +1,6 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as loansService from "@/lib/db/loans-given";
-import { bucketLoans } from "@/lib/loans-given-view";
+import { summariseActiveLoans } from "@/lib/loans-given-view";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { toLoan } from "./serialize";
@@ -9,20 +9,10 @@ export async function GET() {
   try {
     const { workspaceId } = await requireAuthWithWorkspace("viewer");
     const loans = (await loansService.list(workspaceId)).map(toLoan);
-    const { active } = bucketLoans(loans);
-    const summary = await loansService.getSummary(workspaceId);
 
     return NextResponse.json({
       loans,
-      total_lent: summary.totalLent,
-      total_outstanding: summary.totalOutstanding,
-      active_count: active.length,
-      // Interest owed across active loans — the receivable the
-      // principal-only `total_outstanding` deliberately excludes.
-      total_interest_outstanding:
-        Math.round(
-          active.reduce((sum, loan) => sum + loan.interest.interest_outstanding, 0) * 100,
-        ) / 100,
+      ...summariseActiveLoans(loans),
     });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {
