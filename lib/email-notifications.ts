@@ -15,6 +15,7 @@ import {
   releaseDeliveries,
 } from "@/lib/notification-deliveries";
 import { formatCurrency } from "@/lib/utils";
+import { getPublicUrl } from "@/lib/public-url";
 
 export class EmailConfigurationError extends Error {
   constructor() {
@@ -31,7 +32,7 @@ interface EmailConfiguration {
 function deliveryConfiguration(): EmailConfiguration {
   const smtpUrl = process.env.SMTP_URL?.trim();
   const from = process.env.SMTP_FROM?.trim();
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  const siteUrl = getPublicUrl();
   if (!smtpUrl || !from || !siteUrl) throw new EmailConfigurationError();
 
   try {

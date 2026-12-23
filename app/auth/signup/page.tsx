@@ -51,7 +51,7 @@ export default async function SignupPage({
           Setup complete
         </h1>
         <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-          This Sika instance already has an account. Registration is closed.
+          New accounts require an invitation from a workspace owner.
         </p>
         <p className="mt-7 text-[13.5px] text-muted-foreground">
           <Link href="/auth/login" className="font-medium text-brand hover:underline">
@@ -87,7 +87,7 @@ export default async function SignupPage({
         Set up Sika
       </h1>
       <p className="mt-2.5 text-sm text-muted-foreground">
-        Create the only account for this Sika instance.
+        Claim the first account for this Sika instance.
       </p>
       <SignupForm />
 

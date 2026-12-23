@@ -15,12 +15,12 @@ function defaultBackupPath() {
 }
 
 async function reportSuccess() {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
   const token = process.env.BACKUP_REPORT_TOKEN;
-  if (!siteUrl && !token) return;
-  if (!siteUrl || !token) {
+  if (!token) return;
+  const siteUrl = process.env.PUBLIC_URL?.trim() || process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (!siteUrl) {
     throw new Error(
-      "Both NEXT_PUBLIC_SITE_URL and BACKUP_REPORT_TOKEN are required to report backup success",
+      "PUBLIC_URL is required when BACKUP_REPORT_TOKEN is configured",
     );
   }
   const response = await fetch(`${siteUrl.replace(/\/$/, "")}/api/backup-status/report`, {

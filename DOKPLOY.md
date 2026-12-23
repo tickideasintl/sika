@@ -14,8 +14,7 @@
 
 1. **PostgreSQL** — Dokploy → Create Service → Database → PostgreSQL.
 2. **Application** — Dokploy → Create Service → Application → Docker.
-   - Connect your Git repository, select branch.
-   - Dockerfile path: `Dockerfile`, context: `.`
+   - Use a published `ghcr.io/tickideasintl/sika` tag, or build `Dockerfile` from Git.
 
 ### Step 2: Set Environment Variables
 
@@ -25,26 +24,14 @@
 DATABASE_URL=postgresql://postgres:pw@sika-db:5432/sika
 BETTER_AUTH_SECRET=<openssl rand -base64 32>
 SIKA_SETUP_TOKEN=<openssl rand -hex 32>
-NEXT_PUBLIC_SITE_URL=https://your-app-domain.com
-OPENAI_API_KEY=your_openai_api_key
-
-# S3 storage (optional)
-S3_ENDPOINT=http://minio:9000
-S3_BUCKET=sika-receipts
-S3_REGION=us-east-1
-S3_ACCESS_KEY_ID=minioadmin
-S3_SECRET_ACCESS_KEY=minioadmin
+PUBLIC_URL=https://your-app-domain.com
 ```
 
 Keep `SIKA_SETUP_TOKEN` server-only. Configure proxies and observability tools to
 redact the `x-sika-setup-token` request header; never put the token in a URL or a
 `NEXT_PUBLIC_*` variable.
 
-**Build args** (Application → Build):
-
-```
-NEXT_PUBLIC_SITE_URL=https://your-app-domain.com
-```
+Set `PUBLIC_URL` to the HTTPS origin at runtime; no build argument is needed.
 
 ### Step 3: Automatic Migration on Startup (Enabled)
 
@@ -64,9 +51,8 @@ This means you do **not** need to run migrations locally first for normal deploy
 If your DB is inaccessible at startup, the container will fail fast and restart
 until connectivity is restored.
 
-The one-account registration migration deliberately stops if `users` already has
-multiple rows. Back up the database and reconcile those accounts before redeploying;
-the migration never deletes or chooses an account automatically.
+There is no automatic schema push. If startup is blocked, follow the
+[production migration repair runbook](docs/MIGRATION_GUIDE.md#production-migration-repair).
 
 ### Step 4: Configure Domain & SSL
 
@@ -77,7 +63,9 @@ the migration never deletes or chooses an account automatically.
 
 ### Step 5: Deploy
 
-Click **Deploy** and monitor build logs.
+Click **Deploy** and monitor startup logs. On a fresh database, use the setup
+token to claim the first account. Workspace owners can invite additional users
+from **Settings → Workspace members** without setting up SMTP.
 
 ### Step 6: Verify and Install the PWA
 
@@ -107,7 +95,12 @@ Use the exact command/order runbook here:
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `BETTER_AUTH_SECRET` | Yes | Auth secret (`openssl rand -base64 32`) |
 | `SIKA_SETUP_TOKEN` | Yes | First-account setup secret (`openssl rand -hex 32`) |
-| `NEXT_PUBLIC_SITE_URL` | Yes | Public app URL (for auth callbacks & metadata) |
+| `PUBLIC_URL` | Yes | Public HTTPS origin (for auth callbacks and metadata) |
+
+### Optional integrations and startup tuning
+
+| Variable | Required | Description |
+|----------|----------|-------------|
 | `WEB_PUSH_VAPID_PUBLIC_KEY` | No | VAPID public key for browser reminders |
 | `WEB_PUSH_VAPID_PRIVATE_KEY` | No | VAPID private key (keep secret) |
 | `WEB_PUSH_VAPID_SUBJECT` | No | Operator contact URI, e.g. `mailto:admin@example.com` |
@@ -132,13 +125,13 @@ Use the exact command/order runbook here:
 
 To deliver optional browser or email reminders, configure Web Push and/or SMTP,
 then create an hourly system cron job that sends `POST` to
-`$NEXT_PUBLIC_SITE_URL/api/notifications/dispatch` with
+`$PUBLIC_URL/api/notifications/dispatch` with
 `Authorization: Bearer $NOTIFICATION_DISPATCH_TOKEN`. Keep the token in the
 header rather than a query string so proxies do not record it in URLs.
 
 To enable backup status monitoring, generate `BACKUP_REPORT_TOKEN` independently.
 After your external backup job has successfully created and validated its archive,
-send `POST` to `$NEXT_PUBLIC_SITE_URL/api/backup-status/report` with
+send `POST` to `$PUBLIC_URL/api/backup-status/report` with
 `Authorization: Bearer $BACKUP_REPORT_TOKEN`. Do not report before validation:
 Sika records the report as evidence of success but does not create the backup.
 When monitoring is configured, Sika alerts through the default workspace after
@@ -146,15 +139,12 @@ When monitoring is configured, Sika alerts through the default workspace after
 
 ## Troubleshooting
 
-### Build fails
-- Ensure `NEXT_PUBLIC_SITE_URL` is set in build args.
-
 ### Database connection errors
 - Verify `DATABASE_URL` uses the correct internal hostname for the Postgres service.
 - Ensure the database has been created.
 
 ### Authentication issues
-- Verify `NEXT_PUBLIC_SITE_URL` matches your actual domain.
+- Verify `PUBLIC_URL` matches your actual HTTPS origin.
 - Ensure `BETTER_AUTH_SECRET` is set.
 - If setup is unavailable on an empty database, ensure `SIKA_SETUP_TOKEN` is set.
 

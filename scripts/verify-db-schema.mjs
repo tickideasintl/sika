@@ -230,6 +230,6 @@ async function main() {
 
 main().catch((error) => {
   console.error("[db-check] Startup blocked:", error instanceof Error ? error.message : error);
-  console.error("[db-check] Run migrations first, then restart the app.");
+  console.error("[db-check] See docs/MIGRATION_GUIDE.md for production migration repair.");
   process.exit(1);
 });

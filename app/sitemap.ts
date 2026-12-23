@@ -1,7 +1,10 @@
 import { MetadataRoute } from 'next'
+import { DEFAULT_PUBLIC_URL, getPublicUrl } from '@/lib/public-url'
+
+export const dynamic = 'force-dynamic'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'
+  const baseUrl = (getPublicUrl() ?? DEFAULT_PUBLIC_URL).replace(/\/$/, '')
   
   return [
     {

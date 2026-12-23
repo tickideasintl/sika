@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as workspaceMembers from "@/lib/db/workspace-members";
+import { getPublicUrl } from "@/lib/public-url";
 
 function apiError(error: unknown, fallback: string) {
   if (error instanceof Error && error.message === "Unauthorized") {
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
       workspaceId,
       { email: body.email, role: body.role },
     );
-    const baseUrl = process.env.PUBLIC_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? request.nextUrl.origin;
+    const baseUrl = getPublicUrl() ?? request.nextUrl.origin;
     const inviteUrl = new URL("/auth/signup", baseUrl);
     inviteUrl.searchParams.set("invite", token);
     return NextResponse.json(

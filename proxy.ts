@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { getPublicUrl } from "@/lib/public-url";
 
 const csp = [
   "default-src 'self'",
@@ -18,9 +19,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 function isTrustedOrigin(origin: string, request: NextRequest) {
   const trustedOrigins = new Set([request.nextUrl.origin]);
 
-  for (const configuredOrigin of [process.env.PUBLIC_URL, process.env.NEXT_PUBLIC_SITE_URL]) {
-    if (!configuredOrigin) continue;
-
+  const configuredOrigin = getPublicUrl();
+  if (configuredOrigin) {
     try {
       trustedOrigins.add(new URL(configuredOrigin).origin);
     } catch {

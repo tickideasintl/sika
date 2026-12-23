@@ -31,12 +31,6 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Set environment variables for build
-# These should be provided at build time via Dokploy
-ARG NEXT_PUBLIC_SITE_URL
-
-ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
-
 # Disable telemetry during build
 ENV NEXT_TELEMETRY_DISABLED=1
 

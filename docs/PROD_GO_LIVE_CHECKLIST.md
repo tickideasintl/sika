@@ -8,21 +8,21 @@ This is the exact command/order checklist for single-service Dockerfile deploys.
 
 ## 0) Preconditions
 
-- Branch is up to date (`feat/postgres-cutover` or merged equivalent).
+- Target release image or source commit is identified.
 - Dokploy Postgres service is healthy and reachable.
 - Dokploy app service env vars are configured.
+- For upgrades, take and validate an off-host [backup](./BACKUP_AND_RESTORE.md).
 
 ---
 
 ## 1) Local preflight (required)
 
 ```bash
-git checkout feat/postgres-cutover
-git pull origin feat/postgres-cutover
-npm install
+npm ci
 npm run lint
 npx tsc --noEmit
 npm test
+npm run build
 ```
 
 ---
@@ -35,7 +35,7 @@ Required:
 DATABASE_URL=postgresql://USER:PASSWORD@<db-host>:5432/sika
 BETTER_AUTH_SECRET=<openssl rand -base64 32>
 SIKA_SETUP_TOKEN=<openssl rand -hex 32>
-NEXT_PUBLIC_SITE_URL=https://your-domain.com
+PUBLIC_URL=https://your-domain.com
 ```
 
 Recommended safety defaults:
@@ -49,28 +49,19 @@ DB_SCHEMA_CHECK_RETRIES=20
 DB_SCHEMA_CHECK_RETRY_DELAY_MS=2000
 ```
 
-Optional:
-
-```env
-OPENAI_API_KEY=...
-S3_ENDPOINT=...
-S3_BUCKET=...
-S3_REGION=us-east-1
-S3_ACCESS_KEY_ID=...
-S3_SECRET_ACCESS_KEY=...
-S3_PUBLIC_URL=...
-```
+Configure [optional S3, AI/OCR, SMTP, and Web Push integrations](./SETUP.md#optional-integrations)
+only if needed.
 
 ---
 
 ## 3) Deploy in Dokploy
 
 1. Open Dokploy → app service.
-2. Confirm env vars + build arg `NEXT_PUBLIC_SITE_URL`.
+2. Confirm runtime env vars, especially that `PUBLIC_URL` matches the HTTPS origin.
 3. Click **Deploy / Redeploy**.
 
 At startup, container runs automatically:
-1. `auto-migrate` (applies migrations)
+1. `auto-migrate` (applies migrations under a PostgreSQL advisory lock)
 2. `db-check` (verifies schema)
 3. starts Next.js server
 
@@ -85,11 +76,8 @@ In Dokploy logs, confirm these lines appear in order:
 - `[db-check] ... Schema verification passed.`
 - `✓ Ready`
 
-If migration/check fails, fix DB/env and redeploy.
-
-If the one-account migration reports multiple existing users, do not delete rows
-blindly. Back up the database, reconcile the accounts and their financial data, then
-retry the deployment.
+If migration or verification fails, follow the
+[production migration repair runbook](./MIGRATION_GUIDE.md#production-migration-repair).
 
 ---
 
@@ -104,8 +92,8 @@ curl -I "$APP_URL/api/analytics?period=month"
 ```
 
 Manual checks:
-- On a new instance, create the only account with `SIKA_SETUP_TOKEN`
-- Confirm a second signup is rejected and sign in still works
+- On a new instance, claim the first account with `SIKA_SETUP_TOKEN`.
+- Confirm uninvited signup is rejected, an invited user can register, and sign in still works.
 - Quick add transaction
 - Create budget/category
 - Reports page loads
@@ -115,19 +103,18 @@ Manual checks:
 
 ## 6) Rollback protocol
 
-1. In Dokploy, redeploy previous known-good image/commit.
-2. If needed, restore DB from snapshot.
+1. Check that the previous image is compatible with the current schema.
+2. If it is not, restore a known-good backup into a new database before
+   redeploying that image; keep the existing database for investigation.
 3. Re-run smoke tests.
 
 ---
 
-## 7) Promote branch
+## 7) Promote the release
 
-```bash
-git checkout main
-git pull origin main
-git merge --ff-only feat/postgres-cutover
-git push origin main
-```
-
-(Use PR merge flow if required by your repo settings.)
+Use the repository's pull request and tagged release workflow.
+For a public release, verify that the GHCR package is public and that an
+operator without GitHub credentials can run
+`docker pull ghcr.io/tickideasintl/sika:latest`. If anonymous pulls are denied,
+check the [GHCR package settings](https://github.com/orgs/tickideasintl/packages/container/sika/settings)
+before advertising the production quick start.

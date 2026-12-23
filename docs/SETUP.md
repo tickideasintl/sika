@@ -1,5 +1,68 @@
 # Sika Setup Guide
 
+## Quick Start (Prebuilt Docker Image)
+
+Install Docker, Docker Compose v2, and OpenSSL; Node.js is not required.
+
+```bash
+git clone https://github.com/tickideasintl/sika.git
+cd sika
+./scripts/bootstrap.sh --public-url https://sika.example.com
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Omit `--public-url` for local use at `http://localhost:3000`. For public use,
+set up a TLS reverse proxy to Sika on `127.0.0.1:3000` and set `PUBLIC_URL`
+to the exact HTTPS origin. If the proxy is on another host, set
+`SIKA_BIND_ADDRESS` to the interface the proxy can reach and restrict access
+to port 3000 to the proxy. Postgres has no host port and persists in the
+`pgdata` named volume.
+
+Bootstrap writes only `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`,
+`SIKA_SETUP_TOKEN`, and `PUBLIC_URL`. Compose sets the internal database URL.
+Keep `.env` private and never regenerate it during an upgrade. Sign up with the
+setup token to claim the first account. Subsequent accounts require an invitation
+from a workspace owner (**Settings → Workspace members**).
+
+### Updating an existing install
+
+Back up the database and any stored objects before updating. Keep the same
+Compose project name (normally derived from the directory name) so
+`docker-compose.prod.yml` reuses the existing `pgdata` volume. If switching from
+the source-build Compose file, preserve the existing database password and auth
+secret, set `SIKA_SETUP_TOKEN` if missing, rename the site URL variable to
+`PUBLIC_URL`, and stop the old stack without removing volumes. The bundled
+production stack expects an existing `sika` database and user; for external
+databases, keep using a custom deployment with that `DATABASE_URL`.
+
+```bash
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Optionally pin a published GHCR tag with `SIKA_IMAGE_TAG` in `.env`. Check the
+startup logs for migrations and schema verification. See
+[migration repair](./MIGRATION_GUIDE.md#production-migration-repair) if startup
+is blocked.
+
+If GHCR denies the pull, check that the requested tag has been published and
+is public. Until it is available, use the source-build `docker-compose.yml`
+for local evaluation or [deploy the Dockerfile in Dokploy](#dokploy-deployment).
+
+### Optional integrations
+
+- **S3/MinIO:** Set the endpoint, bucket, region and access credentials only if
+  you want receipt images or supporting files stored.
+- **AI/OCR:** Set `OPENAI_API_KEY` for OpenAI, or configure an OpenAI-compatible
+  provider and its key in Settings. Receipt scanning is optional.
+- **SMTP:** Set `SMTP_URL` and `SMTP_FROM` for reminder emails. SMTP is not
+  required for registration or workspace invitations.
+- **Web Push:** Generate a VAPID pair with `npx web-push generate-vapid-keys --json`,
+  then set the keys and contact subject. For either reminder channel, configure
+  `NOTIFICATION_DISPATCH_TOKEN` and [schedule the dispatcher](../README.md#optional-integrations).
+
+See [`.env.example`](../.env.example) for the optional variable names.
+
 ## Quick Start (Local Development)
 
 ### 1. Install Dependencies
@@ -33,15 +96,7 @@ Edit `.env.local`:
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/sika
 BETTER_AUTH_SECRET=<run: openssl rand -base64 32>
 SIKA_SETUP_TOKEN=<run: openssl rand -hex 32>
-NEXT_PUBLIC_SITE_URL=http://localhost:3000
-OPENAI_API_KEY=your_openai_api_key
-
-# S3-compatible storage (optional — required for receipt image uploads)
-S3_ENDPOINT=https://s3.amazonaws.com
-S3_BUCKET=sika-receipts
-S3_REGION=us-east-1
-S3_ACCESS_KEY_ID=your_access_key
-S3_SECRET_ACCESS_KEY=your_secret_key
+PUBLIC_URL=http://localhost:3000
 ```
 
 Keep `SIKA_SETUP_TOKEN` server-only. Do not put it in a URL, browser storage, or a
@@ -88,8 +143,7 @@ All components run on a single Dokploy server. No external SaaS dependencies req
 2. **(Optional) MinIO service** — for receipt image storage.
    - Create a bucket named `sika-receipts`.
 
-3. **Application service** — Docker build from your Git repo.
-   - Set Dockerfile path: `Dockerfile`
+3. **Application service** — use a published GHCR image or build `Dockerfile` from Git.
    - Container port: `3000`
 
 ### Step 2: Set Environment Variables
@@ -101,7 +155,12 @@ In the application service → Environment:
 | `DATABASE_URL` | Yes | Postgres connection string |
 | `BETTER_AUTH_SECRET` | Yes | `openssl rand -base64 32` |
 | `SIKA_SETUP_TOKEN` | Yes | First-account setup secret, `openssl rand -hex 32` |
-| `NEXT_PUBLIC_SITE_URL` | Yes | Your public app URL |
+| `PUBLIC_URL` | Yes | Your public HTTPS origin; runtime only |
+
+Optional integrations and startup tuning:
+
+| Variable | Required | Description |
+|----------|----------|-------------|
 | `WEB_PUSH_VAPID_PUBLIC_KEY` | No | VAPID public key for browser reminders |
 | `WEB_PUSH_VAPID_PRIVATE_KEY` | No | VAPID private key (keep secret) |
 | `WEB_PUSH_VAPID_SUBJECT` | No | Operator contact URI, e.g. `mailto:admin@example.com` |
@@ -125,7 +184,7 @@ In the application service → Environment:
 
 Backup monitoring is opt-in and does not replace a backup job. After an external
 job creates and validates an archive, it should send `POST` to
-`$NEXT_PUBLIC_SITE_URL/api/backup-status/report` with
+`$PUBLIC_URL/api/backup-status/report` with
 `Authorization: Bearer $BACKUP_REPORT_TOKEN`. The Settings page then shows the
 last reported success. Never call the endpoint before archive validation succeeds.
 When monitoring is configured, Sika alerts through the default workspace after
@@ -134,12 +193,6 @@ When monitoring is configured, Sika alerts through the default workspace after
 Use Sika's validated PostgreSQL commands to create, inspect, and restore database
 archives. The full procedure and separate object-storage requirement are documented
 in [Backup and restore](./BACKUP_AND_RESTORE.md).
-
-**Build args** (set in Build section):
-
-| Arg | Description |
-|-----|-------------|
-| `NEXT_PUBLIC_SITE_URL` | Same as runtime — needed at build time for metadata |
 
 ### Step 3: Automatic Migration + Schema Gate (Enabled)
 
@@ -162,9 +215,8 @@ SKIP_DB_SCHEMA_CHECK=false
 If DB connectivity is unavailable, startup fails fast and container restarts
 until the database is reachable.
 
-When upgrading, the one-account registration migration deliberately stops if the
-database already contains multiple users. Back up the database and reconcile those
-accounts before retrying; the migration does not delete data automatically.
+If migrations or schema verification fail, follow the
+[production migration repair runbook](./MIGRATION_GUIDE.md#production-migration-repair).
 
 ### Step 4: Deploy
 
@@ -186,9 +238,10 @@ For exact production command order, use:
 
 ## Testing the Setup
 
-1. Set up the only account using `SIKA_SETUP_TOKEN`, then log in.
+1. Claim the first account with `SIKA_SETUP_TOKEN`, then verify that a second
+   account can register with a workspace invitation but not without one.
 2. Add a transaction and confirm it appears in the dashboard.
-3. Upload a receipt and verify AI scanning works.
+3. If configured, upload a receipt and verify AI scanning works.
 4. Check the analytics dashboard and export a CSV report.
 
 ## Troubleshooting
@@ -198,8 +251,8 @@ For exact production command order, use:
 - Ensure the database exists (`CREATE DATABASE sika;`).
 
 ### Auth errors
-- Ensure `NEXT_PUBLIC_SITE_URL` matches your actual domain (including protocol).
-- Regenerate `BETTER_AUTH_SECRET` if sessions fail to validate.
+- Ensure `PUBLIC_URL` matches your actual domain (including protocol).
+- Verify `BETTER_AUTH_SECRET` is unchanged from the existing deployment.
 - On an empty database, ensure `SIKA_SETUP_TOKEN` is configured and matches the token entered on the setup page.
 
 ### Receipt upload fails
@@ -208,7 +261,6 @@ For exact production command order, use:
 
 ### Build fails
 - Ensure `next.config.js` has `output: "standalone"`.
-- Check that all build-time `NEXT_PUBLIC_*` vars are set.
 
 ## Useful Commands
 

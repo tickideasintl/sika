@@ -30,13 +30,14 @@ Sika is self-hosted, so the security of your deployment is largely in your hands
 
 - **Set a strong `BETTER_AUTH_SECRET`.** Generate it with `openssl rand -base64 32`.
   Never reuse the placeholder from `.env.example`.
-- **Do not expose Postgres publicly.** The bundled `docker-compose.yml` maps port
-  5432 to the host for local development convenience. Remove that mapping in
-  production.
-- **Change the default database password.** `POSTGRES_PASSWORD` defaults to
-  `localdev` for local development only.
-- **Serve over HTTPS** and set `NEXT_PUBLIC_SITE_URL` to your real origin, so
-  cookies are issued with the correct domain and secure flags.
+- **Do not expose Postgres publicly.** Use `docker-compose.prod.yml`, which
+  does not publish any database port and requires a database password.
+- **Protect setup and invitation tokens.** Bootstrap generates a
+  `SIKA_SETUP_TOKEN` to claim the first account. Additional users need a
+  workspace owner's invitation. Share links privately; never put the setup
+  token in a URL or log the `x-sika-setup-token` header.
+- **Serve over HTTPS** and set runtime `PUBLIC_URL` to the public HTTPS origin,
+  so auth uses the correct origin and secure cookies.
 - **Keep the container updated.** Dependency advisories are checked in CI, but
   that only helps if you pull new images.
 - **Back up your database.** Sika does not create backups. If backup monitoring
@@ -45,10 +46,12 @@ Sika is self-hosted, so the security of your deployment is largely in your hands
 
 ## Third-party services
 
-Receipt scanning and file storage are optional. If you enable them, your data is
+Receipt scanning, file storage, SMTP and Web Push are optional. If enabled, data is
 sent to those providers under their terms:
 
 - The configured AI provider receives receipt images you choose to scan.
 - The configured S3-compatible bucket stores uploaded receipt files.
+- The configured SMTP server receives reminder email content; browser push uses
+  the push service associated with the user's browser.
 
-Leave `OPENAI_API_KEY` and the `S3_*` variables unset to keep everything local.
+Leave these integrations unconfigured to keep data local.

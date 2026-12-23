@@ -26,7 +26,7 @@ import {
 const originalEnvironment = {
   smtpUrl: process.env.SMTP_URL,
   smtpFrom: process.env.SMTP_FROM,
-  siteUrl: process.env.NEXT_PUBLIC_SITE_URL,
+  siteUrl: process.env.PUBLIC_URL,
   backupToken: process.env.BACKUP_REPORT_TOKEN,
 };
 
@@ -34,7 +34,7 @@ afterEach(() => {
   for (const [name, value] of Object.entries({
     SMTP_URL: originalEnvironment.smtpUrl,
     SMTP_FROM: originalEnvironment.smtpFrom,
-    NEXT_PUBLIC_SITE_URL: originalEnvironment.siteUrl,
+    PUBLIC_URL: originalEnvironment.siteUrl,
     BACKUP_REPORT_TOKEN: originalEnvironment.backupToken,
   })) {
     if (value === undefined) delete process.env[name];
@@ -46,7 +46,7 @@ describe("SMTP notification configuration", () => {
   it("rejects missing or invalid SMTP configuration without exposing credentials", async () => {
     process.env.SMTP_URL = "https://user:secret@example.com";
     process.env.SMTP_FROM = "Sika <sika@example.com>";
-    process.env.NEXT_PUBLIC_SITE_URL = "https://sika.example";
+    process.env.PUBLIC_URL = "https://sika.example";
     await assert.rejects(
       () => dispatchEmailNotifications(),
       (error: unknown) => {
@@ -65,7 +65,7 @@ describe(
     it("sends one workspace digest and deduplicates each unread occurrence", async () => {
       process.env.SMTP_URL = "smtp://mailer:secret@mail.example.com:587";
       process.env.SMTP_FROM = "Sika <sika@example.com>";
-      process.env.NEXT_PUBLIC_SITE_URL = "https://sika.example";
+      process.env.PUBLIC_URL = "https://sika.example";
 
       const userId = crypto.randomUUID();
       const workspaceId = crypto.randomUUID();
