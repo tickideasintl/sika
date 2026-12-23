@@ -3,6 +3,7 @@
 import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Plus,
   Edit2,
@@ -19,6 +20,13 @@ import { useApiQuery, apiFetch } from "@/hooks/use-api";
 import type { ApiLoanGiven, LoanStatus } from "@/types";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
+import {
+  bucketLoans,
+  loanStatusFilters,
+  parseLoanStatusFilter,
+  summariseWrittenOffLoan,
+  type LoanStatusFilter,
+} from "@/lib/loans-given-view";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,9 +56,9 @@ const STATUS_CONFIG: Record<LoanStatus, { label: string; color: string; bg: stri
     bg: "bg-muted",
   },
   defaulted: {
-    label: "Defaulted",
-    color: "text-expense",
-    bg: "bg-expense-surface",
+    label: "Written off",
+    color: "text-muted-foreground",
+    bg: "bg-muted",
   },
 };
 
@@ -67,6 +75,8 @@ interface LoansGivenResponse {
 
 export function LoansGivenManagement() {
   const { toast } = useToast();
+  const searchParams = useSearchParams();
+  const statusFilter = parseLoanStatusFilter(searchParams.get("status"));
   const {
     data,
     loading,
@@ -198,10 +208,10 @@ export function LoansGivenManagement() {
     setIsEditOpen(true);
   };
 
-  const isOverdue = (item: ApiLoanGiven) => {
-    if (!item.expected_payback_date) return false;
-    if (item.status === "fully_repaid") return false;
-    return item.expected_payback_date < localDateString();
+  const selectStatus = (status: LoanStatusFilter) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("status", status);
+    window.history.replaceState(null, "", url);
   };
 
   if (loading) {
@@ -225,6 +235,11 @@ export function LoansGivenManagement() {
     );
   }
 
+  const buckets = bucketLoans(loans);
+  const visibleLoans = buckets[statusFilter];
+  const emptyTitle = loans.length === 0
+    ? "No loans given"
+    : loanStatusFilters.find((filter) => filter.value === statusFilter)?.emptyTitle;
   const formFields = (
     <LoanFormFields
       formData={formData}
@@ -310,18 +325,38 @@ export function LoansGivenManagement() {
         </DialogContent>
       </Dialog>
 
-      {/* Loans list */}
+      <div role="group" aria-label="Loan status" className="flex flex-wrap gap-1.5">
+        {loanStatusFilters.map((filter) => (
+          <Button
+            key={filter.value}
+            type="button"
+            size="sm"
+            variant={statusFilter === filter.value ? "default" : "outline"}
+            aria-pressed={statusFilter === filter.value}
+            onClick={() => selectStatus(filter.value)}
+          >
+            {filter.label}
+            <span className="tabular-nums opacity-75">{buckets[filter.value].length}</span>
+          </Button>
+        ))}
+      </div>
+
       <div className="grid gap-4 md:grid-cols-2">
-        {loans.length === 0 ? (
-          <Card>
+        {visibleLoans.length === 0 ? (
+          <Card className="md:col-span-2">
             <CardContent className="pt-6 text-center text-muted-foreground">
-              <p className="font-medium text-foreground">No loans given</p>
-              <p className="text-sm mt-1">Track money you&apos;ve lent to others.</p>
+              <p className="font-medium text-foreground">{emptyTitle}</p>
+              {loans.length === 0 && (
+                <p className="mt-1 text-sm">Track money you&apos;ve lent to others.</p>
+              )}
             </CardContent>
           </Card>
         ) : (
-          loans.map((item) => {
+          visibleLoans.map((item) => {
             const statusConfig = STATUS_CONFIG[item.status];
+            const writtenOff = item.status === "defaulted"
+              ? summariseWrittenOffLoan(item.interest)
+              : null;
             const repaidPercent =
               item.amount > 0
                 ? Math.min(
@@ -329,7 +364,11 @@ export function LoansGivenManagement() {
                     100,
                   )
                 : 0;
-            const overdue = isOverdue(item);
+            const overdue =
+              !writtenOff &&
+              item.status !== "fully_repaid" &&
+              item.expected_payback_date != null &&
+              item.expected_payback_date < localDateString();
 
             return (
               <Card
@@ -382,12 +421,14 @@ export function LoansGivenManagement() {
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">Outstanding</span>
-                    <span className="font-semibold tabular-nums text-obligation">
-                      {formatCurrency(item.outstanding_balance)}
-                    </span>
-                  </div>
+                  {!writtenOff && (
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">Outstanding</span>
+                      <span className="font-semibold tabular-nums text-obligation">
+                        {formatCurrency(item.outstanding_balance)}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Repayment progress bar */}
                   <div className="h-1.5 overflow-hidden rounded-full bg-track">
@@ -402,7 +443,7 @@ export function LoansGivenManagement() {
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {repaidPercent.toFixed(0)}% repaid
+                    {repaidPercent.toFixed(0)}% of principal repaid
                   </p>
 
                   <div className="flex items-center justify-between text-sm">
@@ -435,7 +476,29 @@ export function LoansGivenManagement() {
                     </div>
                   )}
 
-                  {item.interest.accrued_interest > 0 && (
+                  {writtenOff && (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
+                        <span className="text-muted-foreground">Interest collected</span>
+                        <span className="font-semibold tabular-nums">
+                          {formatCurrency(writtenOff.interestCollected)}
+                          {writtenOff.agreedInterest != null && (
+                            <span className="font-normal text-muted-foreground">
+                              {" "}of {formatCurrency(writtenOff.agreedInterest)} agreed
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-muted-foreground">Written off</span>
+                        <span className="font-semibold tabular-nums">
+                          {formatCurrency(writtenOff.amountWrittenOff)}
+                        </span>
+                      </div>
+                    </>
+                  )}
+
+                  {!writtenOff && item.interest.accrued_interest > 0 && (
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">
                         Interest {item.interest.settled_on ? "charged" : "accrued"}
@@ -449,7 +512,7 @@ export function LoansGivenManagement() {
                     </div>
                   )}
 
-                  {item.interest.payoff_today > 0 && item.interest.accrued_interest > 0 && (
+                  {!writtenOff && item.interest.payoff_today > 0 && item.interest.accrued_interest > 0 && (
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">To settle today</span>
                       <span className="font-semibold tabular-nums">
@@ -459,7 +522,7 @@ export function LoansGivenManagement() {
                   )}
 
                   {/* An overrun is the figure worth surfacing without a click. */}
-                  {item.interest.expected_interest != null &&
+                  {!writtenOff && item.interest.expected_interest != null &&
                     item.interest.accrued_interest > item.interest.expected_interest && (
                       <p className="flex items-center gap-1.5 text-xs text-obligation">
                         <AlertTriangle className="size-3 flex-none" />
@@ -474,7 +537,7 @@ export function LoansGivenManagement() {
                       </p>
                     )}
 
-                  {item.interest_rate != null && item.interest.accrued_interest === 0 && (
+                  {!writtenOff && item.interest_rate != null && item.interest.accrued_interest === 0 && (
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">Interest rate</span>
                       <span className="font-medium tabular-nums">

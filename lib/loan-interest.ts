@@ -342,8 +342,12 @@ export function summariseLoanInterest(input: LoanInterestViewInput): LoanInteres
   const expectedInterest =
     input.expectedPaybackDate == null
       ? null
-      : accrueLoanInterest({ ...base, repayments: [], asOf: input.expectedPaybackDate })
-          .accruedInterest;
+      : accrueLoanInterest({
+          ...base,
+          repayments: [],
+          accrualStoppedOn: null,
+          asOf: input.expectedPaybackDate,
+        }).accruedInterest;
 
   return {
     monthsElapsed: current.monthsElapsed,
