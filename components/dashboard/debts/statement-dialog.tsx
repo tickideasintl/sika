@@ -29,6 +29,7 @@ import {
   deriveRate,
   deriveBucketRate,
   getImportedSingleInterestTotals,
+  getImportedStatementReconciliation,
   getRateVariance,
   getStatementResidual,
   isResidualSignificant,
@@ -66,6 +67,7 @@ const importFieldLabels: Record<DebtStatementImportField, string> = {
   newSpending: "new spending",
   minimumPayment: "minimum payment",
   creditLimit: "credit limit",
+  monthlySpendLimit: "monthly spend limit",
   paymentsAndCredits: "payments and credits",
   payments: "payments",
   credits: "credits",
@@ -77,12 +79,13 @@ const importFieldLabels: Record<DebtStatementImportField, string> = {
 
 function importNotes(imported: DebtStatementImportPreview | null) {
   if (!imported) return "";
-  const { paymentsAndCredits, payments, credits, creditLimit } = imported.fields;
+  const { paymentsAndCredits, payments, credits, creditLimit, monthlySpendLimit } = imported.fields;
   const amounts = [
     ["Payments and credits", paymentsAndCredits],
     ["Payments", payments],
     ["Credits", credits],
     ["Credit limit", creditLimit],
+    ["Monthly spend limit", monthlySpendLimit],
   ] as const;
   const notes = amounts.flatMap(([label, amount]) => amount == null ? [] : [`${label}: ${formatCurrency(amount)}`]);
   if (imported.interestCredits.length) {
@@ -173,7 +176,9 @@ export function StatementDialog({
   const editedSingleTotals = useRef<Partial<Record<"interestCharged" | "balanceSubjectToInterest", boolean>>>({});
   const duplicate = Boolean(imported && existingPeriodEnds.includes(form.periodEnd));
   const missing = imported?.missing.filter((field) => {
-    if (field === "newSpending" || field === "creditLimit" || field === "minimumPayment") return isRevolving;
+    if (field === "creditLimit") return isRevolving && extracted?.monthlySpendLimit == null;
+    if (field === "apr") return !imported.interestForecast.length;
+    if (field === "newSpending" || field === "minimumPayment") return isRevolving;
     if (field === "principalPaid" || field === "interestPaid") return !isRevolving;
     if (field === "interestCharged" || field === "balanceSubjectToInterest") return !importedTotals || hasInterestCredits;
     if (field === "paymentsAndCredits") return extracted?.payments == null && extracted?.credits == null;
@@ -226,17 +231,18 @@ export function StatementDialog({
       .filter((p) => p.paid_at >= form.periodStart && p.paid_at <= form.periodEnd)
       .reduce((sum, p) => sum + p.amount, 0);
 
-    const residual = getStatementResidual({
+    const reconciliationInput = {
       openingBalance: opening,
       closingBalance: closing,
       interestCharged: interest,
       feesCharged: fees,
       newSpending: toNumber(form.newSpending),
       paymentsInPeriod: paid,
-    });
+    };
+    const residual = getStatementResidual(reconciliationInput);
 
     return {
-      rate: deriveRate({
+      rate: imported && !split && toNumber(form.interestCharged) == null ? null : deriveRate({
         openingBalance: opening,
         closingBalance: closing,
         interestCharged: interest,
@@ -249,8 +255,9 @@ export function StatementDialog({
       residual,
       residualSignificant: isResidualSignificant(residual, closing),
       paid,
+      printed: extracted ? getImportedStatementReconciliation(reconciliationInput, extracted) : null,
     };
-  }, [form, payments, split, bucketSums]);
+  }, [form, payments, split, bucketSums, imported, extracted]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -672,6 +679,19 @@ export function StatementDialog({
             </div>
           )}
 
+          {Boolean(imported?.interestForecast.length) && (
+            <div className="space-y-1.5 rounded-2xl border border-border/70 bg-sunken p-4 text-[12.5px]">
+              <p className="font-medium">Next month’s estimated interest</p>
+              {imported?.interestForecast.map(({ type, balance, monthlyRate, annualRate, estimatedInterest }, index) => (
+                <p key={index} className="tabular-nums text-muted-foreground">
+                  {INTEREST_BUCKET_LABELS[type]}: {formatCurrency(balance)} balance · {monthlyRate}% monthly ·{" "}
+                  {annualRate.toFixed(2)}% annual equivalent · {formatCurrency(estimatedInterest)} estimated interest
+                </p>
+              ))}
+              <p className="text-muted-foreground">These estimates are not interest charged this period.</p>
+            </div>
+          )}
+
           {preview && (
             <div className="space-y-1.5 rounded-2xl border border-border/70 bg-sunken p-4">
               {preview.rate ? (
@@ -689,7 +709,9 @@ export function StatementDialog({
                 </p>
               ) : (
                 <p className="text-[12.5px] text-muted-foreground">
-                  Rate needs a positive balance to calculate.
+                  {imported && !split && toNumber(form.interestCharged) == null
+                    ? "Enter the interest charged to calculate this period’s rate."
+                    : "Rate needs a positive balance to calculate."}
                 </p>
               )}
 
@@ -697,7 +719,28 @@ export function StatementDialog({
                 {formatCurrency(preview.paid)} in payments recorded in this period
               </p>
 
-              {preview.residualSignificant && (
+              {preview.printed && (
+                <>
+                  <p className="text-[12.5px] tabular-nums text-muted-foreground">
+                    {formatCurrency(preview.printed.printedTotal)} in payments and credits on the statement
+                  </p>
+                  {preview.printed.residual === 0 ? (
+                    <p className="text-[12.5px] text-muted-foreground">
+                      The statement balances using its printed figures. Printed payments aren’t added to Sika.
+                    </p>
+                  ) : (
+                    <p className="text-[12.5px] tabular-nums text-obligation">
+                      {formatCurrency(Math.abs(preview.printed.residual))} unexplained using the statement’s payments and credits.
+                    </p>
+                  )}
+                </>
+              )}
+              {preview.residualSignificant && preview.printed?.residual === 0 && (
+                <p className="text-[12.5px] tabular-nums text-muted-foreground">
+                  {formatCurrency(Math.abs(preview.residual))} difference against payments recorded in Sika.
+                </p>
+              )}
+              {preview.residualSignificant && preview.printed?.residual !== 0 && (
                 <p className="text-[12.5px] tabular-nums text-obligation">
                   {formatCurrency(Math.abs(preview.residual))} unexplained — a refund,
                   cashback, or a fee not entered. Saved either way.

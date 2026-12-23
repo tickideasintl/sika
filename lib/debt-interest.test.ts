@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   deriveBucketRate,
   deriveRate,
+  getImportedStatementReconciliation,
   getImportedSingleInterestTotals,
   forecastMinimumPayment,
   getPaymentWindowStart,
@@ -378,6 +379,34 @@ describe("getStatementResidual", () => {
       paymentsInPeriod: 0,
     });
     assert.strictEqual(residual, 0.1);
+  });
+});
+
+describe("getImportedStatementReconciliation", () => {
+  const input = {
+    openingBalance: 10190.10, closingBalance: 7466.19, newSpending: 7877.99,
+    feesCharged: 0, interestCharged: 0, paymentsInPeriod: 0,
+  };
+
+  it("balances the statement with its printed payment without changing the recorded-payment residual", () => {
+    assert.deepEqual(getImportedStatementReconciliation(input, { payments: 10601.90 }), {
+      printedTotal: 10601.90, residual: 0,
+    });
+    assert.equal(getStatementResidual(input), -10601.90);
+  });
+
+  it("does not add a printed aggregate to its components or recorded payments", () => {
+    assert.deepEqual(getImportedStatementReconciliation(
+      { ...input, paymentsInPeriod: 10000 },
+      { paymentsAndCredits: 10601.90, payments: 10000, credits: 601.90 },
+    ), { printedTotal: 10601.90, residual: 0 });
+  });
+
+  it("uses separate payments and credits when there is no total and skips missing figures", () => {
+    assert.deepEqual(getImportedStatementReconciliation(input, { payments: 10000, credits: 601 }), {
+      printedTotal: 10601, residual: -0.90,
+    });
+    assert.equal(getImportedStatementReconciliation(input, {}), null);
   });
 });
 

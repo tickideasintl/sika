@@ -4,6 +4,49 @@ import { parseDebtStatement } from "@/lib/debt-statement-import";
 import { debtStatementCreateSchema } from "@/lib/db/validation";
 
 describe("debt statement import", () => {
+  it("reads a Barclaycard Commercial summary without treating estimated interest as charged", () => {
+    const result = parseDebtStatement(`
+      Barclaycard Commercial
+      SUMMARY FOR [COMPANY]
+      Statement date: 28 October 2026
+      Company account number: [MASKED]
+      Monthly spend limit: £11,100.00
+      Date of previous statement: 28 September 2026
+      Previous balance: £10,190.10
+      Payment received: £10,601.90 CR
+      Total of charges and adjustments: £0.00
+      Total of new spending: £7,877.99
+      New balance: £7,466.19
+      Minimum payment: £74.66
+      Payment due by: 23 November 2026
+      Available to spend: £3,633.81
+      Interest information
+      Total of next months estimated interest : £237.55
+      Balance Value Monthly Rate Estimated Interest* Expiry Date
+      PURCHASE 7,466.19 2.274% 237.55
+      CASH 0.00 2.713% 0.00
+      Statement date: 28 October 2026
+      Balance Value Monthly Rate Estimated Interest* Expiry Date
+      PURCHASE 7,466.19 2.274% 237.55
+      CASH 0.00 2.713% 0.00
+      Payments, charges and adjustments
+      Total of payment, charges and adjustments £411.80 CR
+    `);
+    assert.equal(result.confidence, "high");
+    assert.deepEqual(result.fields, {
+      statementDate: "2026-10-28", periodStart: "2026-09-29", periodEnd: "2026-10-28",
+      dueDate: "2026-11-23", monthlySpendLimit: 11100, openingBalance: 10190.1,
+      closingBalance: 7466.19, payments: 10601.9, newSpending: 7877.99,
+      feesCharged: 0, minimumPayment: 74.66,
+    });
+    assert.deepEqual(result.interestBreakdown, []);
+    assert.deepEqual(result.aprs, []);
+    assert.deepEqual(result.interestForecast, [
+      { type: "purchases", balance: 7466.19, monthlyRate: 2.274, annualRate: 30.97, estimatedInterest: 237.55 },
+      { type: "cash_advance", balance: 0, monthlyRate: 2.713, annualRate: 37.88, estimatedInterest: 0 },
+    ]);
+  });
+
   it("reads a Barclaycard-style summary and multi-rate breakdown", () => {
     const result = parseDebtStatement(`
       Barclaycard — Your credit card statement

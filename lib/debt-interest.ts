@@ -311,6 +311,22 @@ export function getStatementResidual(input: ResidualInput): number {
   return round2(input.closingBalance - expected);
 }
 
+export function getImportedStatementReconciliation(
+  input: ResidualInput,
+  printed: { paymentsAndCredits?: number; payments?: number; credits?: number },
+) {
+  const printedTotal = printed.paymentsAndCredits ?? (
+    printed.payments != null || printed.credits != null
+      ? round2((printed.payments ?? 0) + (printed.credits ?? 0))
+      : null
+  );
+  if (printedTotal == null) return null;
+  return {
+    printedTotal,
+    residual: getStatementResidual({ ...input, paymentsInPeriod: printedTotal }) + 0,
+  };
+}
+
 /** Residual large enough to be worth mentioning: over £1, or over 0.5% of the balance. */
 export function isResidualSignificant(residual: number, closingBalance: number): boolean {
   const magnitude = Math.abs(residual);
