@@ -1,19 +1,6 @@
 import { getBoundWorkspace } from "./workspace-runtime";
 
-export const DEFAULT_CURRENCY = "GBP";
-
-export const SUPPORTED_CURRENCIES = [
-  { code: "GBP", label: "British Pound" },
-  { code: "USD", label: "US Dollar" },
-  { code: "EUR", label: "Euro" },
-  { code: "NGN", label: "Nigerian Naira" },
-  { code: "KES", label: "Kenyan Shilling" },
-  { code: "ZAR", label: "South African Rand" },
-  { code: "CAD", label: "Canadian Dollar" },
-  { code: "AUD", label: "Australian Dollar" },
-  { code: "GHS", label: "Ghanaian Cedi" },
-  { code: "INR", label: "Indian Rupee" },
-] as const;
+export { DEFAULT_CURRENCY, SUPPORTED_CURRENCIES } from "@sika/core/money";
 
 export function getStoredWorkspaceCurrency() {
   // Kept for existing formatters: currency follows this tab, not shared storage.

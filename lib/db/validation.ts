@@ -6,6 +6,15 @@
  */
 import { z } from "zod";
 import { INTEREST_BUCKET_TYPES, MAX_INTEREST_BUCKETS } from "@/lib/debt-interest";
+import { DEFAULT_CURRENCY } from "@sika/core/money";
+import {
+  accountClassSchema as financialAccountClassSchema,
+  currencySchema,
+  transactionStatusSchema,
+  transactionTypeSchema,
+} from "@sika/core/schemas";
+
+export { currencySchema, financialAccountClassSchema, transactionStatusSchema, transactionTypeSchema };
 
 // ─── Shared primitives ───────────────────────────────────────────────────────
 
@@ -63,9 +72,6 @@ export const boundedDateSchema = dateStringSchema.refine(
 /** Positive monetary amount. */
 export const amountSchema = z.number().positive("amount must be positive");
 
-export const transactionTypeSchema = z.enum(["expense", "giving", "income"]);
-export const transactionStatusSchema = z.enum(["pending", "cleared", "reconciled"]);
-export const financialAccountClassSchema = z.enum(["asset", "liability"]);
 export const financialAccountTypeSchema = z.enum([
   "checking",
   "savings",
@@ -100,11 +106,6 @@ export const pageSizeSchema = z
 // ─── Workspaces ─────────────────────────────────────────────────────────────
 
 export const workspaceTypeSchema = z.enum(["personal", "business"]);
-
-export const currencySchema = z
-  .string()
-  .trim()
-  .regex(/^[A-Z]{3}$/, "currency must be a 3-letter ISO code");
 
 export const workspaceIdSchema = z.string().min(1, "workspaceId is required");
 export const workspaceMemberRoleSchema = z.enum(["editor", "viewer"]);
@@ -171,7 +172,7 @@ export const givingCommitmentUpdateSchema = z
 export const workspaceCreateSchema = z.object({
   name: z.string().min(1, "name is required").max(100),
   type: workspaceTypeSchema,
-  currency: currencySchema.optional().default("GBP"),
+  currency: currencySchema.optional().default(DEFAULT_CURRENCY),
 });
 
 export const workspaceUpdateSchema = z

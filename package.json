@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "node --import tsx --test --test-concurrency=1 \"lib/**/*.test.ts\"",
+    "test": "node --import tsx --test --test-concurrency=1 \"lib/**/*.test.ts\" \"packages/core/**/*.test.ts\"",
     "backup:create": "node scripts/create-backup.mjs",
     "backup:validate": "node scripts/validate-backup.mjs",
     "backup:restore": "node scripts/restore-backup.mjs",
