@@ -20,7 +20,9 @@ export function toLoan({ row, interest }: loansService.LoanWithInterest): ApiLoa
     outstanding_balance: Number(row.outstandingBalance),
     loan_date: row.loanDate,
     expected_payback_date: row.expectedPaybackDate,
-    status: row.status,
+    status: row.status === "fully_repaid" && interest.interestOutstanding > 0
+      ? "partially_repaid"
+      : row.status,
     interest_rate: row.interestRate != null ? Number(row.interestRate) : null,
     accrual_stopped_on: row.accrualStoppedOn,
     notes: row.notes,

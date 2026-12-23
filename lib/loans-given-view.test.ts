@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { toLoan } from "@/app/api/loans-given/serialize";
 import { summariseLoanInterest } from "./loan-interest";
 import { bucketLoans, parseLoanStatusFilter, summariseWrittenOffLoan } from "./loans-given-view";
 
@@ -24,6 +25,44 @@ test("missing and invalid status filters fall back to Active", () => {
   assert.equal(parseLoanStatusFilter("repaid"), "repaid");
   assert.equal(parseLoanStatusFilter("written-off"), "written-off");
   assert.equal(parseLoanStatusFilter("all"), "all");
+});
+
+test("legacy loans marked fully repaid with interest still due count as active", () => {
+  const row = {
+    id: "legacy-loan",
+    userId: "user",
+    workspaceId: "workspace",
+    borrowerName: "Legacy loan",
+    amount: "1000",
+    outstandingBalance: "0",
+    status: "fully_repaid",
+    loanDate: "2025-01-15",
+    expectedPaybackDate: null,
+    accrualStoppedOn: null,
+    interestRate: "1",
+    notes: null,
+    createdAt: new Date("2025-01-15"),
+    updatedAt: new Date("2025-04-15"),
+  } as const;
+  const interest = summariseLoanInterest({
+    principal: 1000,
+    monthlyRatePercent: 1,
+    loanDate: row.loanDate,
+    expectedPaybackDate: null,
+    accrualStoppedOn: null,
+    repayments: [{ amount: 1000, repaymentDate: "2025-04-15" }],
+    today: "2025-06-15",
+  });
+
+  const loan = toLoan({ row, interest });
+  const writtenOff = toLoan({ row: { ...row, status: "defaulted" }, interest });
+  const buckets = bucketLoans([loan, writtenOff]);
+
+  assert.equal(loan.status, "partially_repaid");
+  assert.deepEqual(buckets.active, [loan]);
+  assert.equal(buckets.active[0].interest.interest_outstanding, 30);
+  assert.deepEqual(buckets.repaid, []);
+  assert.deepEqual(buckets["written-off"], [writtenOff]);
 });
 
 test("a write-off distinguishes cash collected, agreed interest, and the frozen balance", () => {

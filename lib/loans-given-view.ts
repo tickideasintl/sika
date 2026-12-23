@@ -20,10 +20,6 @@ export function parseLoanStatusFilter(value: string | null): LoanStatusFilter {
   return loanStatusFilters.find((filter) => filter.value === value)?.value ?? "active";
 }
 
-export function getLoanStatusBucket(status: LoanStatus) {
-  return statusBuckets[status];
-}
-
 export function bucketLoans<T extends { status: LoanStatus }>(loans: T[]) {
   const buckets: Record<LoanStatusFilter, T[]> = {
     active: [],
@@ -32,7 +28,7 @@ export function bucketLoans<T extends { status: LoanStatus }>(loans: T[]) {
     all: loans,
   };
   for (const loan of loans) {
-    buckets[getLoanStatusBucket(loan.status)].push(loan);
+    buckets[statusBuckets[loan.status]].push(loan);
   }
   return buckets;
 }
