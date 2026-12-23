@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import { errorResponse } from "@/lib/api-errors";
-import { getCurrentUtcDate } from "@/lib/outgoings-date";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import { toOccurrence } from "../../serialize";
 
@@ -15,7 +14,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const result = await recurringMoneyOccurrences.settle(workspaceId, {
       action: "mark-paid",
       occurrenceId: id,
-      paidAt: body.paidAt ?? body.paid_at ?? getCurrentUtcDate(),
+      paidAt: body.paidAt ?? body.paid_at,
     });
     return NextResponse.json(
       {
