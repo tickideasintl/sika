@@ -220,7 +220,8 @@ export function StatementDialog({
   const preview = useMemo(() => {
     const opening = toNumber(form.openingBalance);
     const closing = toNumber(form.closingBalance);
-    const interest = split ? (bucketSums?.interest ?? 0) : (toNumber(form.interestCharged) ?? 0);
+    const chargedInterest = split ? (bucketSums?.interest ?? 0) : toNumber(form.interestCharged);
+    const interest = chargedInterest ?? 0;
     const fees = toNumber(form.feesCharged) ?? 0;
 
     if (opening == null || closing == null || !form.periodStart || !form.periodEnd) {
@@ -256,7 +257,7 @@ export function StatementDialog({
       residualSignificant: isResidualSignificant(residual, closing),
       paid,
       printed: extracted ? getImportedStatementReconciliation(
-        reconciliationInput,
+        { ...reconciliationInput, interestCharged: chargedInterest },
         extracted,
         debtType === "loan" || debtType === "mortgage"
           ? { principalPaid: toNumber(form.principalPaid), interestPaid: toNumber(form.interestPaid) }
@@ -727,11 +728,9 @@ export function StatementDialog({
 
               {preview.printed && (
                 <>
-                  {preview.printed.printedTotal != null && (
-                    <p className="text-[12.5px] tabular-nums text-muted-foreground">
-                      {formatCurrency(preview.printed.printedTotal)} in payments and credits on the statement
-                    </p>
-                  )}
+                  <p className="text-[12.5px] tabular-nums text-muted-foreground">
+                    {formatCurrency(preview.printed.printedTotal)} in payments and credits from the statement
+                  </p>
                   {preview.printed.residual === 0 ? (
                     <p className="text-[12.5px] text-muted-foreground">
                       The statement balances using its printed figures. Printed payments aren’t added to Sika.

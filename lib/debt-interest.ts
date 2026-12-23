@@ -312,33 +312,26 @@ export function getStatementResidual(input: ResidualInput): number {
 }
 
 export function getImportedStatementReconciliation(
-  input: ResidualInput,
+  input: Omit<ResidualInput, "interestCharged"> & { interestCharged: number | null },
   printed: { paymentsAndCredits?: number; payments?: number; credits?: number },
   loan?: { principalPaid: number | null; interestPaid: number | null },
 ) {
+  const repayment = printed.payments ?? (loan?.principalPaid != null
+    ? round2(loan.principalPaid + (loan.interestPaid ?? 0))
+    : null);
   const printedTotal = printed.paymentsAndCredits ?? (
-    printed.payments != null || printed.credits != null
-      ? round2((printed.payments ?? 0) + (printed.credits ?? 0))
+    repayment != null || printed.credits != null
+      ? round2((repayment ?? 0) + (printed.credits ?? 0))
       : null
   );
-  const repayment = printed.payments ?? (
-    printed.credits == null ? printed.paymentsAndCredits : undefined
-  );
-  const principal = loan?.principalPaid ?? (
-    loan?.interestPaid != null && repayment != null && repayment >= loan.interestPaid
-      ? round2(repayment - loan.interestPaid)
-      : null
-  );
-  if (principal != null) {
-    return {
-      printedTotal,
-      residual: getStatementResidual({ ...input, interestCharged: 0, paymentsInPeriod: principal }) + 0,
-    };
-  }
   if (printedTotal == null) return null;
   return {
     printedTotal,
-    residual: getStatementResidual({ ...input, paymentsInPeriod: printedTotal }) + 0,
+    residual: getStatementResidual({
+      ...input,
+      interestCharged: input.interestCharged ?? loan?.interestPaid ?? 0,
+      paymentsInPeriod: printedTotal,
+    }) + 0,
   };
 }
 

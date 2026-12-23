@@ -414,15 +414,46 @@ describe("getImportedStatementReconciliation", () => {
       openingBalance: 9800, closingBalance: 9560, interestCharged: 61.38,
       feesCharged: 0, paymentsInPeriod: 0,
     };
-    assert.deepEqual(getImportedStatementReconciliation({ ...loan, interestCharged: 0 }, { payments: 301.38 }, {
+    assert.deepEqual(getImportedStatementReconciliation({ ...loan, interestCharged: null }, { payments: 301.38 }, {
       principalPaid: 240, interestPaid: 61.38,
     }), { printedTotal: 301.38, residual: 0 });
     assert.deepEqual(getImportedStatementReconciliation(loan, { payments: 301.38 }, {
       principalPaid: null, interestPaid: 61.38,
     }), { printedTotal: 301.38, residual: 0 });
-    assert.deepEqual(getImportedStatementReconciliation(loan, {}, {
+    assert.deepEqual(getImportedStatementReconciliation({ ...loan, interestCharged: null }, {}, {
       principalPaid: 240, interestPaid: null,
-    }), { printedTotal: null, residual: 0 });
+    }), { printedTotal: 240, residual: 0 });
+  });
+
+  it("includes unpaid charged interest, fees, and new borrowing in the loan balance", () => {
+    const loan = {
+      openingBalance: 1000, closingBalance: 975, interestCharged: 60,
+      feesCharged: 5, newSpending: 40, paymentsInPeriod: 0,
+    };
+    const split = { principalPaid: 100, interestPaid: 30 };
+    assert.deepEqual(getImportedStatementReconciliation(loan, { payments: 130 }, split), {
+      printedTotal: 130, residual: 0,
+    });
+    assert.deepEqual(getImportedStatementReconciliation(loan, {}, split), {
+      printedTotal: 130, residual: 0,
+    });
+  });
+
+  it("subtracts separate loan credits without duplicating an aggregate", () => {
+    const loan = {
+      openingBalance: 1000, closingBalance: 880, interestCharged: 30,
+      feesCharged: 0, paymentsInPeriod: 0,
+    };
+    const split = { principalPaid: 100, interestPaid: 30 };
+    for (const printed of [
+      { payments: 130, credits: 20 },
+      { credits: 20 },
+      { paymentsAndCredits: 150, payments: 130, credits: 20 },
+    ]) {
+      assert.deepEqual(getImportedStatementReconciliation(loan, printed, split), {
+        printedTotal: 150, residual: 0,
+      });
+    }
   });
 });
 
