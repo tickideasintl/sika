@@ -134,6 +134,11 @@ describe(
           assert.equal(statement.residual, 0);
           assert.equal(await statementsService.recordStatementPayment(workspaceId, debtId, statement.id), null);
         }
+        await statementsService.createPayment(workspaceId, debtId, { amount: 30, paidAt: "2026-05-29" });
+        for (const statement of await statementsService.listStatements(workspaceId, debtId)) {
+          assert.equal(statement.paymentsInPeriod, 100);
+          assert.equal(statement.residual, 0);
+        }
       } finally {
         await cleanupUser(userId);
       }

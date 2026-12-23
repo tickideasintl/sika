@@ -481,24 +481,27 @@ export async function createPayment(workspaceId: string, debtId: string, input: 
 
   return db.transaction(async (tx) => {
     await lockDebt(tx, workspaceId, debtId);
-    const statementPayments = await tx.select({ id: debtPayments.id, amount: debtPayments.amount })
+    const statementPayments = await tx.select({
+      id: debtPayments.id, amount: debtPayments.amount, statementId: debtStatements.id,
+    })
       .from(debtPayments).innerJoin(debtStatements, eq(debtPayments.statementId, debtStatements.id))
       .where(and(
         eq(debtPayments.debtId, debtId),
         lte(debtStatements.periodStart, parsed.paidAt),
         gte(debtStatements.periodEnd, parsed.paidAt),
       )).orderBy(asc(debtStatements.periodEnd), asc(debtPayments.id));
-    let remaining = toCents(parsed.amount);
+    const remainingByStatement = new Map<string, number>();
     for (const payment of statementPayments) {
-      if (remaining <= 0) break;
+      const remaining = remainingByStatement.get(payment.statementId) ?? toCents(parsed.amount);
+      if (remaining <= 0) continue;
       const amount = toCents(Number(payment.amount));
       if (remaining >= amount) {
         await tx.delete(debtPayments).where(eq(debtPayments.id, payment.id));
-        remaining -= amount;
+        remainingByStatement.set(payment.statementId, remaining - amount);
       } else {
         await tx.update(debtPayments).set({ amount: String((amount - remaining) / 100) })
           .where(eq(debtPayments.id, payment.id));
-        remaining = 0;
+        remainingByStatement.set(payment.statementId, 0);
       }
     }
     return insertPayment(tx, debtId, userId, parsed);
