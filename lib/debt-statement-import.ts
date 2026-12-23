@@ -44,7 +44,7 @@ const fullDate = new RegExp(`^(${dateToken})(?![\\p{L}\\d])`, "iu");
 const dateRange = new RegExp(`^(${dateToken})\\s*(?:[–—-]|to|through)\\s*(${dateToken})(?![\\p{L}\\d])`, "iu");
 const rangeLabel = /^(?:(?:statement|billing|reporting|account) (?:period|cycle)|period(?: covered)?)(?:\s*[:–—-]\s*|\s+|$)(?:from\s+)?/i;
 const moneyToken = /[+-]?\s*(?:£|GBP\s*)?\s*[+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![\d.,]|\s*%)/i;
-const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})\\s*(\\)|CR\\b|DR\\b|-(?!\\s*(?:£|GBP|\\d)))?`;
+const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})(-|\\s*(?:\\)|CR\\b|DR\\b|-(?!\\s*(?:£|GBP|\\d))))?`;
 const percentage = /\b\d+(?:\.\d+)?\s*%/g;
 const annotatedAmount = new RegExp(`^${signedMoneyToken}\\s*\\(\\s*${percentage.source}\\s*\\)\\s*$`, "i");
 
@@ -86,7 +86,7 @@ function readMoney(value: string) {
   if (!match) return;
   const number = Number(match[2].replace(/GBP|[£,\s]/gi, ""));
   if (!Number.isFinite(number) || Math.abs(number) >= 10_000_000_000) return;
-  return match[1] || ["CR", "-"].includes(match[3]?.toUpperCase())
+  return match[1] || ["CR", "-"].includes(match[3]?.trim().toUpperCase())
     ? -Math.abs(number)
     : number;
 }

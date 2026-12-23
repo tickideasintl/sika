@@ -94,6 +94,15 @@ describe("debt statement import", () => {
     assert.deepEqual(result.interestBreakdown, []);
   });
 
+  it("keeps an attached trailing minus on the interest amount before the balance", () => {
+    const result = parseDebtStatement(`
+      APR | Interest charged | Balance subject to interest
+      Purchases 24.90% £5.00- £160.00
+    `);
+    assert.deepEqual(result.interestCredits, [-5]);
+    assert.deepEqual(result.interestBreakdown, []);
+  });
+
   it("reads a spending total with a percentage annotation without accepting APR rows", () => {
     assert.equal(parseDebtStatement("Total spending: £610.00 (100%)").fields.newSpending, 610);
     assert.equal(parseDebtStatement("Purchases £850.00 £20.00 (24.90%)").fields.newSpending, undefined);
