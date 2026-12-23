@@ -9,17 +9,14 @@ export function getStatementPaymentEvidence(
   loan?: { principalPaid: number | null; interestPaid: number | null; interestCharged: number | null },
 ): StatementPaymentEvidence | null {
   const { payments, paymentsAndCredits, credits } = fields;
-  const knownAmount = payments ?? (loan?.principalPaid != null
+  const amount = payments ?? (loan?.principalPaid != null
     ? loan.principalPaid + (loan.interestPaid ?? 0)
-    : null);
-  const amount = knownAmount ?? (paymentsAndCredits != null && credits != null && paymentsAndCredits >= credits
-    ? paymentsAndCredits - credits
     : null);
   if (amount == null && credits == null) return null;
   return {
     amount: amount == null ? null : toCents(amount) / 100,
-    credits: toCents(credits ?? (paymentsAndCredits != null && amount != null
-      ? Math.max(0, paymentsAndCredits - amount)
+    credits: toCents(Math.max(credits ?? 0, paymentsAndCredits != null && amount != null
+      ? paymentsAndCredits - amount
       : 0)) / 100,
     interestAdjustment: loan?.interestCharged == null ? (loan?.interestPaid ?? 0) : 0,
   };

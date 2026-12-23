@@ -6,7 +6,16 @@ it("separates cash from credits and does not guess when only a combined total is
   assert.equal(getStatementPaymentEvidence({ paymentsAndCredits: 100 }), null);
   const expected = { amount: 90, credits: 10, interestAdjustment: 0 };
   assert.deepEqual(getStatementPaymentEvidence({ paymentsAndCredits: 100, payments: 90 }), expected);
-  assert.deepEqual(getStatementPaymentEvidence({ paymentsAndCredits: 100, credits: 10 }), expected);
+});
+
+it("does not turn cashback into a cash payment when only the refund is itemised", () => {
+  const combined = { paymentsAndCredits: 100, credits: 10 };
+  assert.deepEqual(getStatementPaymentEvidence(combined), {
+    amount: null, credits: 10, interestAdjustment: 0,
+  });
+  assert.deepEqual(getStatementPaymentEvidence({ ...combined, payments: 70 }), {
+    amount: 70, credits: 30, interestAdjustment: 0,
+  });
 });
 
 it("uses a loan's printed components without dropping interest from the actual payment", () => {
