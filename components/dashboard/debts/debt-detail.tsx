@@ -12,11 +12,13 @@ import {
   Plus,
   Receipt,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { apiFetch, useApiQuery } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
 import { getUtilisation, INTEREST_BUCKET_LABELS } from "@/lib/debt-interest";
+import type { DebtStatementImportPreview } from "@/lib/debt-statement-import";
 import type {
   ApiDebtCredit,
   ApiDebtPayment,
@@ -38,6 +40,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, SectionHeading, StatTile } from "@/components/dashboard/panel";
 import { BalanceLogSection } from "@/components/dashboard/debts/balance-log-section";
 import { StatementDialog } from "@/components/dashboard/debts/statement-dialog";
+import { StatementImportDialog } from "@/components/dashboard/debts/statement-import-dialog";
 
 const DEBT_TYPE_LABELS: Record<DebtType, string> = {
   credit_card: "Credit Card",
@@ -98,6 +101,8 @@ export function DebtDetail({ debtId }: { debtId: string }) {
   );
 
   const [statementOpen, setStatementOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [statementImport, setStatementImport] = useState<DebtStatementImportPreview | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   // Statements with a per-APR split can expand to show each line.
   const [expandedStatements, setExpandedStatements] = useState<Record<string, boolean>>({});
@@ -235,12 +240,21 @@ export function DebtDetail({ debtId }: { debtId: string }) {
           }
         />
         <Card className="overflow-hidden">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3.5">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3.5">
             <CardTitle>Billing cycles</CardTitle>
-            <Button size="sm" onClick={() => setStatementOpen(true)}>
-              <Plus className="mr-1.5 size-3.5" />
-              Close statement
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload className="mr-1.5 size-3.5" />
+                Import statement
+              </Button>
+              <Button size="sm" onClick={() => {
+                setStatementImport(null);
+                setStatementOpen(true);
+              }}>
+                <Plus className="mr-1.5 size-3.5" />
+                Close statement
+              </Button>
+            </div>
           </CardHeader>
 
           <CardContent className="p-0">
@@ -536,11 +550,25 @@ export function DebtDetail({ debtId }: { debtId: string }) {
         </div>
       </div>
 
+      {importOpen && (
+        <StatementImportDialog
+          debtId={debtId}
+          onClose={() => setImportOpen(false)}
+          onPreview={(preview) => {
+            setStatementImport(preview);
+            setImportOpen(false);
+            setStatementOpen(true);
+          }}
+        />
+      )}
+
       {statementOpen && (
         <StatementDialog
           debtId={debtId}
           debtType={debt.debt_type}
           draft={statementsQuery.data?.draft ?? null}
+          imported={statementImport}
+          existingPeriodEnds={statements.map((statement) => statement.period_end)}
           payments={payments}
           open={statementOpen}
           onOpenChange={setStatementOpen}

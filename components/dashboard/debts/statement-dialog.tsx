@@ -6,6 +6,7 @@ import { Loader2, Plus, X } from "lucide-react";
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
+import type { DebtStatementImportField, DebtStatementImportPreview } from "@/lib/debt-statement-import";
 import type { ApiStatementDraft, DebtType } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -29,6 +31,7 @@ import {
   getRateVariance,
   getStatementResidual,
   isResidualSignificant,
+  sumInterestBreakdown,
   INTEREST_BUCKET_LABELS,
   INTEREST_BUCKET_TYPES,
   MAX_INTEREST_BUCKETS,
@@ -39,6 +42,8 @@ interface StatementDialogProps {
   debtId: string;
   debtType: DebtType;
   draft: ApiStatementDraft | null;
+  imported: DebtStatementImportPreview | null;
+  existingPeriodEnds: string[];
   /** Payments already recorded, used to preview the residual before saving. */
   payments: { amount: number; paid_at: string }[];
   open: boolean;
@@ -47,6 +52,44 @@ interface StatementDialogProps {
 }
 
 const today = () => localDateString();
+
+const importFieldLabels: Record<DebtStatementImportField, string> = {
+  periodStart: "period start",
+  periodEnd: "period end",
+  statementDate: "statement date",
+  dueDate: "due date",
+  openingBalance: "opening balance",
+  closingBalance: "closing balance",
+  interestCharged: "interest charged",
+  feesCharged: "fees",
+  newSpending: "new spending",
+  minimumPayment: "minimum payment",
+  creditLimit: "credit limit",
+  paymentsAndCredits: "payments and credits",
+  payments: "payments",
+  credits: "credits",
+  balanceSubjectToInterest: "balance subject to interest",
+  principalPaid: "principal paid",
+  interestPaid: "interest paid",
+  apr: "APR",
+};
+
+function importNotes(imported: DebtStatementImportPreview | null) {
+  if (!imported) return "";
+  const { paymentsAndCredits, payments, credits, creditLimit } = imported.fields;
+  const amounts = [
+    ["Payments and credits", paymentsAndCredits],
+    ["Payments", payments],
+    ["Credits", credits],
+    ["Credit limit", creditLimit],
+  ] as const;
+  const notes = amounts.flatMap(([label, amount]) => amount == null ? [] : [`${label}: ${formatCurrency(amount)}`]);
+  const standaloneAprs = imported.aprs.filter((apr) =>
+    !imported.interestBreakdown.some((bucket) => bucket.apr === apr),
+  );
+  if (standaloneAprs.length) notes.push(`APR: ${standaloneAprs.map((apr) => `${apr}%`).join(", ")}`);
+  return notes.join("; ");
+}
 
 function toNumber(value: string): number | null {
   if (value.trim() === "") return null;
@@ -76,6 +119,8 @@ export function StatementDialog({
   debtId,
   debtType,
   draft,
+  imported,
+  existingPeriodEnds,
   payments,
   open,
   onOpenChange,
@@ -83,33 +128,56 @@ export function StatementDialog({
 }: StatementDialogProps) {
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
-  const [showMore, setShowMore] = useState(false);
+  const [showMore, setShowMore] = useState(Boolean(imported && !imported.fields.statementDate));
 
   const isRevolving = debtType === "credit_card" || debtType === "overdraft";
+  const extracted = imported?.fields;
+  const canSplit = isRevolving || Boolean(imported?.interestBreakdown.length);
+  const importedTotals = imported?.interestBreakdown.length ? sumInterestBreakdown(imported.interestBreakdown) : null;
+  const importedSplitConflicts = importedTotals != null && (
+    (extracted?.interestCharged != null && extracted.interestCharged !== importedTotals.interestCharged) ||
+    (extracted?.balanceSubjectToInterest != null && extracted.balanceSubjectToInterest !== importedTotals.balanceSubjectToInterest)
+  );
 
   const [form, setForm] = useState(() => ({
-    periodStart: draft?.period_start ?? "",
-    periodEnd: today(),
-    statementDate: today(),
-    dueDate: "",
-    openingBalance: draft ? String(draft.opening_balance) : "",
-    closingBalance: "",
-    interestCharged: "",
-    feesCharged: "",
-    newSpending: "",
-    minimumPayment: draft?.suggested_minimum != null ? String(draft.suggested_minimum) : "",
-    balanceSubjectToInterest: "",
-    principalPaid: "",
-    interestPaid: "",
-    notes: "",
+    periodStart: extracted?.periodStart ?? (imported ? "" : draft?.period_start ?? ""),
+    periodEnd: extracted?.periodEnd ?? (imported ? "" : today()),
+    statementDate: extracted?.statementDate ?? (imported ? "" : today()),
+    dueDate: extracted?.dueDate ?? "",
+    openingBalance: String(extracted?.openingBalance ?? (imported ? "" : draft?.opening_balance ?? "")),
+    closingBalance: String(extracted?.closingBalance ?? ""),
+    interestCharged: String(extracted?.interestCharged ?? ""),
+    feesCharged: String(extracted?.feesCharged ?? ""),
+    newSpending: String(extracted?.newSpending ?? ""),
+    minimumPayment: String(extracted?.minimumPayment ?? (imported ? "" : draft?.suggested_minimum ?? "")),
+    balanceSubjectToInterest: String(extracted?.balanceSubjectToInterest ?? ""),
+    principalPaid: String(extracted?.principalPaid ?? ""),
+    interestPaid: String(extracted?.interestPaid ?? ""),
+    notes: importNotes(imported),
   }));
 
   const set = (patch: Partial<typeof form>) => setForm((prev) => ({ ...prev, ...patch }));
+  const duplicate = Boolean(imported && existingPeriodEnds.includes(form.periodEnd));
+  const missing = imported?.missing.filter((field) => {
+    if (field === "newSpending" || field === "creditLimit" || field === "minimumPayment") return isRevolving;
+    if (field === "principalPaid" || field === "interestPaid") return !isRevolving;
+    if (field === "interestCharged" || field === "balanceSubjectToInterest") return !importedTotals;
+    if (field === "paymentsAndCredits") return extracted?.payments == null && extracted?.credits == null;
+    return field !== "payments" && field !== "credits";
+  });
 
   // Optional per-APR split. While it is on, the top-level interest and basis
   // fields become read-only totals of the lines.
-  const [split, setSplit] = useState(false);
-  const [buckets, setBuckets] = useState<BucketForm[]>([emptyBucket()]);
+  const [split, setSplit] = useState(importedTotals != null && !importedSplitConflicts);
+  const [buckets, setBuckets] = useState<BucketForm[]>(() => imported?.interestBreakdown.length
+    ? imported.interestBreakdown.map((bucket) => ({
+        type: bucket.type,
+        label: bucket.label ?? "",
+        balanceSubjectToInterest: String(bucket.balanceSubjectToInterest),
+        interestCharged: String(bucket.interestCharged),
+        apr: String(bucket.apr ?? ""),
+      }))
+    : [emptyBucket()]);
 
   const setBucket = (index: number, patch: Partial<BucketForm>) =>
     setBuckets((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
@@ -172,6 +240,12 @@ export function StatementDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (duplicate) return;
+    if (!form.statementDate) {
+      setShowMore(true);
+      toast({ title: "Statement date is required", variant: "destructive" });
+      return;
+    }
 
     const opening = toNumber(form.openingBalance);
     const closing = toNumber(form.closingBalance);
@@ -225,16 +299,16 @@ export function StatementDialog({
             ? (bucketSums?.interest ?? 0)
             : (toNumber(form.interestCharged) ?? 0),
           feesCharged: toNumber(form.feesCharged) ?? 0,
-          newSpending: isRevolving ? toNumber(form.newSpending) : null,
-          minimumPayment: isRevolving ? toNumber(form.minimumPayment) : null,
+          newSpending: isRevolving || imported ? toNumber(form.newSpending) : null,
+          minimumPayment: isRevolving || imported ? toNumber(form.minimumPayment) : null,
           balanceSubjectToInterest: split
             ? (bucketSums?.basis ?? null)
             : toNumber(form.balanceSubjectToInterest),
           // Undefined while the split is off, so JSON.stringify drops the key
           // and the single-total flow sends nothing new.
           interestBreakdown,
-          principalPaid: isRevolving ? null : toNumber(form.principalPaid),
-          interestPaid: isRevolving ? null : toNumber(form.interestPaid),
+          principalPaid: toNumber(form.principalPaid),
+          interestPaid: toNumber(form.interestPaid),
           notes: form.notes || null,
         }),
       });
@@ -254,10 +328,33 @@ export function StatementDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Close statement</DialogTitle>
+          <DialogTitle>{imported ? "Review imported statement" : "Close statement"}</DialogTitle>
+          {imported && (
+            <DialogDescription>
+              {imported.confidence === "high"
+                ? "Billing dates and balances were found. Check the figures against your statement before saving."
+                : "Only part of the statement was recognized. Check the figures and enter the missing details before saving."}
+            </DialogDescription>
+          )}
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {Boolean(missing?.length) && (
+            <p className="rounded-xl border border-border/70 bg-sunken p-3 text-[12.5px] text-muted-foreground">
+              <span className="font-medium text-foreground">Not found: </span>
+              {missing?.map((field) => importFieldLabels[field]).join(", ")}.
+            </p>
+          )}
+          {duplicate && (
+            <p role="alert" className="rounded-xl border border-border/70 bg-sunken p-3 text-[12.5px] text-obligation">
+              A statement already ends on this date. Check the period end before saving.
+            </p>
+          )}
+          {importedSplitConflicts && (
+            <p role="status" className="text-[12.5px] text-obligation">
+              The extracted APR lines don’t match the statement totals. Check the lines before using the split.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="st-period-start">Period start</Label>
@@ -292,7 +389,7 @@ export function StatementDialog({
                 onChange={(e) => set({ openingBalance: e.target.value })}
                 required
               />
-              {draft?.has_previous && (
+              {!imported && draft?.has_previous && (
                 <p className="text-[11.5px] text-muted-foreground">
                   From the previous statement
                 </p>
@@ -345,7 +442,7 @@ export function StatementDialog({
                   value={form.minimumPayment}
                   onChange={(e) => set({ minimumPayment: e.target.value })}
                 />
-                {draft?.suggested_minimum != null && (
+                {!imported && draft?.suggested_minimum != null && (
                   <p className="text-[11.5px] text-muted-foreground">
                     Estimated from your rule
                   </p>
@@ -377,7 +474,7 @@ export function StatementDialog({
                 onChange={(e) => set({ dueDate: e.target.value })}
               />
             </div>
-            {isRevolving && (
+            {(isRevolving || extracted?.newSpending != null) && (
               <div className="space-y-2">
                 <Label htmlFor="st-spending">New spending</Label>
                 <Input
@@ -393,17 +490,19 @@ export function StatementDialog({
             )}
           </div>
 
-          {isRevolving && !split && (
+          {canSplit && !split && (
             <button
               type="button"
               onClick={() => setSplit(true)}
               className="text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
-              Split by APR — a 0% balance transfer next to purchases, for example
+              {imported?.interestBreakdown.length
+                ? "Review extracted APR lines"
+                : "Split by APR — a 0% balance transfer next to purchases, for example"}
             </button>
           )}
 
-          {isRevolving && split && (
+          {canSplit && split && (
             <div className="space-y-3 rounded-2xl border border-border/70 p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[12.5px] font-medium">Interest by APR line</p>
@@ -411,7 +510,7 @@ export function StatementDialog({
                   type="button"
                   onClick={() => {
                     setSplit(false);
-                    setBuckets([emptyBucket()]);
+                    if (!imported) setBuckets([emptyBucket()]);
                   }}
                   className="text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
@@ -575,6 +674,11 @@ export function StatementDialog({
                   cashback, or a fee not entered. Saved either way.
                 </p>
               )}
+              {imported && !preview.residualSignificant && (
+                <p className="text-[12.5px] tabular-nums text-muted-foreground">
+                  {formatCurrency(Math.abs(preview.residual))} unexplained against recorded payments
+                </p>
+              )}
             </div>
           )}
 
@@ -636,7 +740,7 @@ export function StatementDialog({
                 </p>
               </div>
 
-              {!isRevolving && (
+              {(!isRevolving || extracted?.interestPaid != null) && (
                 <div className="space-y-2">
                   <Label htmlFor="st-interest-paid">Interest paid</Label>
                   <Input
@@ -651,6 +755,34 @@ export function StatementDialog({
                 </div>
               )}
 
+              {isRevolving && extracted?.principalPaid != null && (
+                <div className="space-y-2">
+                  <Label htmlFor="st-principal">Principal paid</Label>
+                  <Input
+                    id="st-principal"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.principalPaid}
+                    onChange={(e) => set({ principalPaid: e.target.value })}
+                  />
+                </div>
+              )}
+
+              {!isRevolving && extracted?.minimumPayment != null && (
+                <div className="space-y-2">
+                  <Label htmlFor="st-minimum">Minimum payment</Label>
+                  <Input
+                    id="st-minimum"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.minimumPayment}
+                    onChange={(e) => set({ minimumPayment: e.target.value })}
+                  />
+                </div>
+              )}
+
               <div className="space-y-2">
                 <Label htmlFor="st-notes">Notes</Label>
                 <Input
@@ -659,12 +791,17 @@ export function StatementDialog({
                   value={form.notes}
                   onChange={(e) => set({ notes: e.target.value })}
                 />
+                {imported && (
+                  <p className="text-[11.5px] text-muted-foreground">
+                    Any payments, credits, credit limit or standalone APR shown here are notes only. Import does not update the debt or record payments.
+                  </p>
+                )}
               </div>
             </div>
           )}
 
           <div className="flex gap-2 pt-2">
-            <Button type="submit" className="flex-1" disabled={saving}>
+            <Button type="submit" className="flex-1" disabled={saving || duplicate}>
               {saving && <Loader2 className="mr-2 size-4 animate-spin" />}
               {saving ? "Saving..." : "Save statement"}
             </Button>

@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseDebtStatement } from "@/lib/debt-statement-import";
+import { debtStatementCreateSchema } from "@/lib/db/validation";
+
+describe("debt statement import", () => {
+  it("reads a Barclaycard-style summary and multi-rate breakdown", () => {
+    const result = parseDebtStatement(`
+      Barclaycard — Your credit card statement
+      4 Jul – 3 Aug 2026
+      Date of this statement: 3 August 2026
+      Your account at a glance
+      Previous balance £1,200.00
+      Payments and other credits £400.00 CR
+      New spending £610.00
+      Interest charged £20.00
+      Fees charged £0.00
+      New balance £1,430.00
+      Minimum payment due £35.43
+      Payment due date: 28/08/2026
+      Credit limit £5,000.00
+      Interest charged | APR | Balance subject to interest
+      Purchases | £20.00 | 24.90% | £850.00
+      Balance transfers | £0.00 | 0.00% | £400.00
+    `);
+    assert.equal(result.confidence, "high");
+    assert.deepEqual(result.fields, {
+      periodStart: "2026-07-04", periodEnd: "2026-08-03", statementDate: "2026-08-03",
+      dueDate: "2026-08-28", openingBalance: 1200, closingBalance: 1430,
+      paymentsAndCredits: 400, newSpending: 610, interestCharged: 20, feesCharged: 0,
+      minimumPayment: 35.43, creditLimit: 5000,
+    });
+    assert.deepEqual(result.aprs, [24.9, 0]);
+    assert.deepEqual(result.interestBreakdown, [
+      { type: "purchases", apr: 24.9, balanceSubjectToInterest: 850, interestCharged: 20 },
+      { type: "balance_transfer", apr: 0, balanceSubjectToInterest: 400, interestCharged: 0 },
+    ]);
+    assert.ok(debtStatementCreateSchema.safeParse({
+      ...result.fields,
+      interestBreakdown: result.interestBreakdown,
+    }).success);
+  });
+
+  it("reads a Barclays-style loan with a year rollover and standalone APR", () => {
+    const result = parseDebtStatement(`
+      Barclays Personal Loan
+      Statement period: 18 Dec to 17 Jan 2026
+      Statement date 17.01.26
+      Payment due 01-Feb-2026
+      Opening balance
+      GBP 9,800.00
+      Closing balance GBP 9,560.00
+      Capital repaid £240.00
+      Interest paid £61.38
+      Repayments received (£301.38)
+      Annual percentage rate 7.9%
+    `);
+    assert.equal(result.fields.periodStart, "2025-12-18");
+    assert.equal(result.fields.periodEnd, "2026-01-17");
+    assert.equal(result.fields.statementDate, "2026-01-17");
+    assert.equal(result.fields.dueDate, "2026-02-01");
+    assert.equal(result.fields.openingBalance, 9800);
+    assert.equal(result.fields.closingBalance, 9560);
+    assert.equal(result.fields.principalPaid, 240);
+    assert.equal(result.fields.interestPaid, 61.38);
+    assert.equal(result.fields.payments, 301.38);
+    assert.deepEqual(result.aprs, [7.9]);
+    assert.deepEqual(result.interestBreakdown, []);
+    assert.ok(result.missing.includes("interestCharged"));
+  });
+
+  it("reads a CSV summary record without treating a credit balance as debt", () => {
+    const header = "period_start,period_end,statement_date,opening_balance,new_balance,payments_received,other_credits,interest_charged";
+    const row = '01/08/2026,31/08/2026,2026-09-01,"£1,234.56",£21.00 CR,-1200.00,55.56,0.00';
+    const result = parseDebtStatement(`${header}\n${row}`);
+    assert.deepEqual(result.fields, {
+      periodStart: "2026-08-01", periodEnd: "2026-08-31", statementDate: "2026-09-01",
+      openingBalance: 1234.56, closingBalance: -21, payments: 1200, credits: 55.56, interestCharged: 0,
+    });
+    assert.equal(result.multiplePeriods, false);
+    assert.equal(parseDebtStatement(`${header}\n${row}\n${row}`).multiplePeriods, true);
+  });
+
+  it("reports missing fields instead of guessing from line items", () => {
+    const result = parseDebtStatement(`
+      Field,Value
+      "Statement date","31/02/2026"
+      "Balance carried forward","£0.00"
+      28/02/2026,SHOP,£8.00
+      Estimate of interest next month £14.60
+    `);
+    assert.equal(result.confidence, "partial");
+    assert.deepEqual(result.fields, { closingBalance: 0 });
+    assert.ok(result.missing.includes("statementDate"));
+    assert.ok(result.missing.includes("interestCharged"));
+  });
+});
