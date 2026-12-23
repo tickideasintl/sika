@@ -1,4 +1,4 @@
-import { MAX_INTEREST_BUCKETS, type InterestBucket } from "@/lib/debt-interest";
+import { MAX_INTEREST_BUCKETS, sumInterestBreakdown, type InterestBucket } from "@/lib/debt-interest";
 import { parseCsvLine } from "@/lib/transaction-import";
 
 const dateLabels = {
@@ -14,11 +14,12 @@ const amountLabels = {
   paymentsAndCredits: ["(?:total )?payments (?:and|&) (?:other )?credits"],
   payments: ["(?:total )?payments(?: received| made| to your account)?", "payment received", "repayments(?: received| made)?"],
   credits: ["(?:other |total )?credits", "(?:total )?refunds"],
-  newSpending: ["(?:total )?(?:new )?(?:spending|purchases|spend)", "new (?:transactions|activity)", "purchases (?:and|&) advances"],
+  newSpending: ["(?:total (?:of )?)?(?:new )?(?:spending|purchases|spend)", "new (?:transactions|activity)", "purchases (?:and|&) advances"],
   interestCharged: ["(?:total )?interest (?:charged|applied|added|this (?:period|month|statement))", "interest charges", "interest"],
   feesCharged: ["(?:total )?fees(?: charged| applied| added| this period)?", "(?:total )?charges(?: and fees)?"],
   minimumPayment: ["minimum (?:monthly )?(?:payment|amount)(?: due| required)?", "minimum repayment"],
   creditLimit: ["(?:total )?credit limit"],
+  monthlySpendLimit: ["monthly spend(?:ing)? limit"],
   balanceSubjectToInterest: ["balance subject to interest(?: rate)?", "interest[- ]bearing balance"],
   principalPaid: ["principal (?:paid|repaid)", "capital (?:paid|repaid)", "repayment of (?:principal|capital)"],
   interestPaid: ["interest (?:paid|repaid)"],
@@ -28,11 +29,20 @@ type DateField = keyof typeof dateLabels;
 type AmountField = keyof typeof amountLabels;
 export type DebtStatementImportField = DateField | AmountField | "apr";
 
+type InterestForecast = {
+  type: "purchases" | "cash_advance";
+  balance: number;
+  monthlyRate: number;
+  annualRate: number;
+  estimatedInterest: number;
+};
+
 export type DebtStatementImportPreview = {
   fields: Partial<Record<DateField, string> & Record<AmountField, number>>;
   aprs: number[];
   interestBreakdown: InterestBucket[];
   interestCredits: number[];
+  interestForecast: InterestForecast[];
   missing: DebtStatementImportField[];
   confidence: "high" | "partial" | "none";
   multiplePeriods: boolean;
@@ -47,6 +57,8 @@ const moneyToken = /[+-]?\s*(?:£|GBP\s*)?\s*[+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(
 const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})(-|\\s*(?:\\)|CR\\b|DR\\b|-(?!\\s*(?:£|GBP|\\d))))?`;
 const percentage = /\b\d+(?:\.\d+)?\s*%/g;
 const annotatedAmount = new RegExp(`^${signedMoneyToken}\\s*\\(\\s*${percentage.source}\\s*\\)\\s*$`, "i");
+const forecastHeading = /^balance value monthly rate estimated interest\b/i;
+const forecastRow = new RegExp(`^(purchases?|cash)\\s+(${moneyToken.source})\\s+(\\d+(?:\\.\\d+)?)\\s*%\\s+(${moneyToken.source})`, "i");
 
 function parseDate(value: string, fallbackYear?: number) {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -132,8 +144,32 @@ function readAprs(lines: string[]) {
   const aprs = new Set<number>();
   const interestBreakdown: InterestBucket[] = [];
   const interestCredits: number[] = [];
+  const interestForecast: InterestForecast[] = [];
   let chargesFirst = false;
+  let inForecast = false;
   for (const line of lines) {
+    if (forecastHeading.test(line)) {
+      inForecast = true;
+      continue;
+    }
+    if (inForecast && /^(?:purchases?|cash)\b/i.test(line)) {
+      const row = forecastRow.exec(line);
+      if (row) {
+        const type = /^cash$/i.test(row[1]) ? "cash_advance" : "purchases";
+        const balance = readMoney(row[2]);
+        const monthlyRate = Number(row[3]);
+        const estimatedInterest = readMoney(row[4]);
+        const annualRate = Number((((1 + monthlyRate / 100) ** 12 - 1) * 100).toFixed(2));
+        if (balance != null && estimatedInterest != null && Number.isFinite(annualRate) &&
+          !interestForecast.some((item) => item.type === type && item.balance === balance &&
+            item.monthlyRate === monthlyRate && item.estimatedInterest === estimatedInterest)) {
+          interestForecast.push({ type, balance, monthlyRate, annualRate, estimatedInterest });
+        }
+      }
+      continue;
+    }
+    inForecast = false;
+
     const basisHeading = line.search(/balance subject to interest|interest[- ]bearing balance/i);
     const chargeHeading = line.search(/interest (?:charged|amount|charge)/i);
     if (basisHeading >= 0 && chargeHeading >= 0) chargesFirst = chargeHeading < basisHeading;
@@ -164,7 +200,7 @@ function readAprs(lines: string[]) {
       bucket.balanceSubjectToInterest === basis && bucket.interestCharged === interest)) continue;
     interestBreakdown.push({ type, apr, balanceSubjectToInterest: basis, interestCharged: interest });
   }
-  return { aprs: [...aprs], interestBreakdown, interestCredits };
+  return { aprs: [...aprs], interestBreakdown, interestCredits, interestForecast };
 }
 
 export function parseDebtStatement(text: string): DebtStatementImportPreview {
@@ -192,6 +228,18 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
     fields.periodEnd ??= range[1];
     ends.add(range[1]);
   }
+  const end = fields.periodEnd ?? fields.statementDate;
+  if (!fields.periodStart && end) {
+    labelValue(lines, ["date of (?:your |the )?previous statement", "previous statement date"], (value) => {
+      const token = fullDate.exec(value)?.[1];
+      const previous = token ? parseDate(token) : undefined;
+      if (!previous || previous.iso >= end) return;
+      const nextDay = new Date(`${previous.iso}T00:00:00Z`);
+      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+      fields.periodStart ??= nextDay.toISOString().slice(0, 10);
+      fields.periodEnd ??= end;
+    });
+  }
   for (const key of Object.keys(amountLabels) as AmountField[]) {
     labelValue(lines, amountLabels[key], (value) => {
       if (key === "newSpending" && value.search(percentage) >= 0 && !annotatedAmount.test(value)) return;
@@ -202,14 +250,23 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
       else if (amount >= 0) fields[key] ??= amount;
     });
   }
-  const { aprs, interestBreakdown, interestCredits } = readAprs(lines);
+  const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
+  if (fields.feesCharged == null) {
+    const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
+    labelValue(lines, ["total of charges and adjustments"], (value) => {
+      const amount = readMoney(value);
+      if (amount == null) return;
+      if (amount >= 0) fields.feesCharged ??= Math.max(0, Math.round((amount - interest) * 100) / 100);
+      else if (fields.paymentsAndCredits == null) fields.credits ??= -amount;
+    });
+  }
   const missing: DebtStatementImportField[] = [
     ...([...Object.keys(dateLabels), ...Object.keys(amountLabels)] as (DateField | AmountField)[])
-      .filter((field) => fields[field] == null),
+      .filter((field) => field !== "monthlySpendLimit" && fields[field] == null),
     ...(aprs.length ? [] : ["apr" as const]),
   ];
   const confidence = fields.periodStart && fields.periodEnd && fields.openingBalance != null &&
     fields.closingBalance != null ? "high" : Object.keys(fields).length || aprs.length ? "partial" : "none";
 
-  return { fields, aprs, interestBreakdown, interestCredits, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1 };
+  return { fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1 };
 }

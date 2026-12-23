@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   deriveBucketRate,
   deriveRate,
+  getImportedStatementReconciliation,
   getImportedSingleInterestTotals,
   forecastMinimumPayment,
   getPaymentWindowStart,
@@ -378,6 +379,81 @@ describe("getStatementResidual", () => {
       paymentsInPeriod: 0,
     });
     assert.strictEqual(residual, 0.1);
+  });
+});
+
+describe("getImportedStatementReconciliation", () => {
+  const input = {
+    openingBalance: 10190.10, closingBalance: 7466.19, newSpending: 7877.99,
+    feesCharged: 0, interestCharged: 0, paymentsInPeriod: 0,
+  };
+
+  it("balances the statement with its printed payment without changing the recorded-payment residual", () => {
+    assert.deepEqual(getImportedStatementReconciliation(input, { payments: 10601.90 }), {
+      printedTotal: 10601.90, residual: 0,
+    });
+    assert.equal(getStatementResidual(input), -10601.90);
+  });
+
+  it("does not add a printed aggregate to its components or recorded payments", () => {
+    assert.deepEqual(getImportedStatementReconciliation(
+      { ...input, paymentsInPeriod: 10000 },
+      { paymentsAndCredits: 10601.90, payments: 10000, credits: 601.90 },
+    ), { printedTotal: 10601.90, residual: 0 });
+  });
+
+  it("uses separate payments and credits when there is no total and skips missing figures", () => {
+    assert.deepEqual(getImportedStatementReconciliation(input, { payments: 10000, credits: 601 }), {
+      printedTotal: 10601, residual: -0.90,
+    });
+    assert.equal(getImportedStatementReconciliation(input, {}), null);
+  });
+
+  it("reconciles loan principal without counting the interest portion of a repayment", () => {
+    const loan = {
+      openingBalance: 9800, closingBalance: 9560, interestCharged: 61.38,
+      feesCharged: 0, paymentsInPeriod: 0,
+    };
+    assert.deepEqual(getImportedStatementReconciliation({ ...loan, interestCharged: null }, { payments: 301.38 }, {
+      principalPaid: 240, interestPaid: 61.38,
+    }), { printedTotal: 301.38, residual: 0 });
+    assert.deepEqual(getImportedStatementReconciliation(loan, { payments: 301.38 }, {
+      principalPaid: null, interestPaid: 61.38,
+    }), { printedTotal: 301.38, residual: 0 });
+    assert.deepEqual(getImportedStatementReconciliation({ ...loan, interestCharged: null }, {}, {
+      principalPaid: 240, interestPaid: null,
+    }), { printedTotal: 240, residual: 0 });
+  });
+
+  it("includes unpaid charged interest, fees, and new borrowing in the loan balance", () => {
+    const loan = {
+      openingBalance: 1000, closingBalance: 975, interestCharged: 60,
+      feesCharged: 5, newSpending: 40, paymentsInPeriod: 0,
+    };
+    const split = { principalPaid: 100, interestPaid: 30 };
+    assert.deepEqual(getImportedStatementReconciliation(loan, { payments: 130 }, split), {
+      printedTotal: 130, residual: 0,
+    });
+    assert.deepEqual(getImportedStatementReconciliation(loan, {}, split), {
+      printedTotal: 130, residual: 0,
+    });
+  });
+
+  it("subtracts separate loan credits without duplicating an aggregate", () => {
+    const loan = {
+      openingBalance: 1000, closingBalance: 880, interestCharged: 30,
+      feesCharged: 0, paymentsInPeriod: 0,
+    };
+    const split = { principalPaid: 100, interestPaid: 30 };
+    for (const printed of [
+      { payments: 130, credits: 20 },
+      { credits: 20 },
+      { paymentsAndCredits: 150, payments: 130, credits: 20 },
+    ]) {
+      assert.deepEqual(getImportedStatementReconciliation(loan, printed, split), {
+        printedTotal: 150, residual: 0,
+      });
+    }
   });
 });
 

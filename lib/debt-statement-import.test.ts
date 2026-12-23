@@ -1,9 +1,103 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseDebtStatement } from "@/lib/debt-statement-import";
+import { getImportedStatementReconciliation } from "@/lib/debt-interest";
 import { debtStatementCreateSchema } from "@/lib/db/validation";
 
 describe("debt statement import", () => {
+  it("reads a Barclaycard Commercial summary without treating estimated interest as charged", () => {
+    const result = parseDebtStatement(`
+      Barclaycard Commercial
+      SUMMARY FOR [COMPANY]
+      Statement date: 28 October 2026
+      Company account number: [MASKED]
+      Monthly spend limit: £11,100.00
+      Date of previous statement: 28 September 2026
+      Previous balance: £10,190.10
+      Payment received: £10,601.90 CR
+      Total of charges and adjustments: £0.00
+      Total of new spending: £7,877.99
+      New balance: £7,466.19
+      Minimum payment: £74.66
+      Payment due by: 23 November 2026
+      Available to spend: £3,633.81
+      Interest information
+      Total of next months estimated interest : £237.55
+      Balance Value Monthly Rate Estimated Interest* Expiry Date
+      PURCHASE 7,466.19 2.274% 237.55
+      CASH 0.00 2.713% 0.00
+      Statement date: 28 October 2026
+      Balance Value Monthly Rate Estimated Interest* Expiry Date
+      PURCHASE 7,466.19 2.274% 237.55
+      CASH 0.00 2.713% 0.00
+      Payments, charges and adjustments
+      Total of payment, charges and adjustments £411.80 CR
+    `);
+    assert.equal(result.confidence, "high");
+    assert.deepEqual(result.fields, {
+      statementDate: "2026-10-28", periodStart: "2026-09-29", periodEnd: "2026-10-28",
+      dueDate: "2026-11-23", monthlySpendLimit: 11100, openingBalance: 10190.1,
+      closingBalance: 7466.19, payments: 10601.9, newSpending: 7877.99,
+      feesCharged: 0, minimumPayment: 74.66,
+    });
+    assert.deepEqual(result.interestBreakdown, []);
+    assert.deepEqual(result.aprs, []);
+    assert.deepEqual(result.interestForecast, [
+      { type: "purchases", balance: 7466.19, monthlyRate: 2.274, annualRate: 30.97, estimatedInterest: 237.55 },
+      { type: "cash_advance", balance: 0, monthlyRate: 2.713, annualRate: 37.88, estimatedInterest: 0 },
+    ]);
+  });
+
+  it("reconciles a Commercial summary with a debit or credit adjustment", () => {
+    for (const [adjustment, closingBalance, fees, credits] of [
+      ["£10.00 DR", 910, 10, undefined],
+      ["£10.00 CR", 890, undefined, 10],
+    ] as const) {
+      const { fields } = parseDebtStatement(`
+        Barclaycard Commercial
+        Previous balance: £1,000.00
+        Payment received: £100.00 CR
+        Total of charges and adjustments: ${adjustment}
+        New balance: £${closingBalance}.00
+      `);
+      assert.equal(fields.feesCharged, fees);
+      assert.equal(fields.credits, credits);
+      assert.equal(getImportedStatementReconciliation({
+        openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+        feesCharged: fields.feesCharged ?? 0, interestCharged: 0, paymentsInPeriod: 0,
+      }, fields)?.residual, 0);
+    }
+  });
+
+  it("counts only the part of a debit adjustment not already reported as interest", () => {
+    const { fields } = parseDebtStatement(`
+      Barclaycard Commercial
+      Previous balance: £1,000.00
+      Payment received: £100.00 CR
+      Total of charges and adjustments: £12.37 DR
+      Interest charged: £10.25
+      New balance: £912.37
+    `);
+    assert.equal(fields.feesCharged, 2.12);
+    assert.equal(getImportedStatementReconciliation({
+      openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+      feesCharged: fields.feesCharged!, interestCharged: fields.interestCharged!, paymentsInPeriod: 0,
+    }, fields)?.residual, 0);
+
+    const split = parseDebtStatement(`
+      Total of charges and adjustments: £12.37 DR
+      Purchases | 25% | £500.00 | £10.25
+    `);
+    assert.equal(split.fields.feesCharged, 2.12);
+  });
+
+  it("does not count adjustment totals again when fees or credits are itemised", () => {
+    const debit = parseDebtStatement("Fees charged: £10.00\nTotal of charges and adjustments: £10.00 DR");
+    const credit = parseDebtStatement("Payments and credits: £110.00\nTotal of charges and adjustments: £10.00 CR");
+    assert.equal(debit.fields.feesCharged, 10);
+    assert.equal(credit.fields.credits, undefined);
+  });
+
   it("reads a Barclaycard-style summary and multi-rate breakdown", () => {
     const result = parseDebtStatement(`
       Barclaycard — Your credit card statement
