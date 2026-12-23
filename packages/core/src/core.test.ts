@@ -54,6 +54,23 @@ describe("money", () => {
     assert.equal(formatMinorUnits(Number.MAX_SAFE_INTEGER, "GBP"), "£90,071,992,547,409.91");
     assert.throws(() => formatMinorUnits(NaN, "GBP"), /Invalid minor-unit/);
   });
+
+  it("falls back to exact decimal text when Intl cannot format the currency or locale", () => {
+    assert.equal(formatMinorUnits(-5, "invalid"), "invalid -0.05");
+    assert.equal(formatMinorUnits(Number.MAX_SAFE_INTEGER, "GBP", "not_a_locale"), "GBP 90071992547409.91");
+  });
+
+  it("formats on runtimes without formatToParts and falls back without NumberFormat", (t) => {
+    const original = Object.getOwnPropertyDescriptor(Intl, "NumberFormat")!;
+    const NumberFormat = Intl.NumberFormat;
+    t.after(() => Object.defineProperty(Intl, "NumberFormat", original));
+    Object.defineProperty(Intl, "NumberFormat", { value: function (locale: string, options: Intl.NumberFormatOptions) {
+      return { format: new NumberFormat(locale, options).format };
+    } });
+    assert.equal(formatMinorUnits(-105, "GBP"), "-£1.05");
+    Object.defineProperty(Intl, "NumberFormat", { value: undefined });
+    assert.equal(formatMinorUnits(-105, "GBP"), "GBP -1.05");
+  });
 });
 
 describe("account balances and net position", () => {

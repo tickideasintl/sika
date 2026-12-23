@@ -34,15 +34,19 @@ export function fromMinorUnits(minor: number): number {
 
 export function formatMinorUnits(minor: number, currencyCode: string, locale = "en-GB"): string {
   if (!Number.isSafeInteger(minor)) throw new RangeError("Invalid minor-unit amount");
-  const formatter = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: currencyCode,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  const fraction = formatter.formatToParts(Math.abs(minor % 100) / 100)
-    .find((part) => part.type === "fraction")?.value;
-  return formatter.formatToParts(Math.trunc(minor / 100))
-    .map((part) => part.type === "fraction" ? fraction ?? part.value : part.value)
-    .join("");
+  const absolute = Math.abs(minor);
+  const sign = minor < 0 || Object.is(minor, -0) ? "-" : "";
+  const decimal = `${sign}${Math.trunc(absolute / 100)}.${String(absolute % 100).padStart(2, "0")}` as `${number}`;
+  const fallback = `${currencyCode} ${decimal}`;
+  try {
+    const fractionDigits = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+    const formatter = new Intl.NumberFormat(locale, { style: "currency", currency: currencyCode, ...fractionDigits });
+    if (absolute < 2 ** 52) return formatter.format(minor / 100);
+    const precisionProbe = "90071992547409.91";
+    const supportsExactDecimals = new Intl.NumberFormat("en-US", { useGrouping: false, ...fractionDigits })
+      .format(precisionProbe) === precisionProbe;
+    return supportsExactDecimals ? formatter.format(decimal) : fallback;
+  } catch {
+    return fallback;
+  }
 }

@@ -5,6 +5,7 @@ import { Button, Card, Choice, Field, Header, LedgerScreen, Notice, Pill, ui } f
 import { useFinance } from "../context/FinanceContext";
 import { localDateKey } from "../date";
 import { editBucketRates, formError, parseAmount, validDate } from "../finance-form";
+import { earlierPlanReserves } from "../stewardship-view";
 import type { BucketReserveSummary } from "../storage/types";
 import { colors } from "../theme";
 
@@ -22,9 +23,7 @@ export function StewardshipScreen() {
   if (!workspace) return null;
   const money = (amount: number) => formatMinorUnits(amount, workspace.currency);
   const activeReserves = reserves.filter(({ bucket }) => bucket.planId === activePlan?.id);
-  const earlierReserves = reserves.filter((reserve) =>
-    reserve.bucket.planId !== activePlan?.id && givingBucket(reserve) && reserve.remainingReserveMinor > 0,
-  );
+  const earlierReserves = earlierPlanReserves(reserves, activePlan?.id);
 
   async function perform(action: () => Promise<void>, message: string) {
     if (busy) return;
@@ -131,7 +130,7 @@ export function StewardshipScreen() {
       )}
       {notice && !giftBucketId ? <Notice message={notice.text} error={notice.error} /> : null}
       {activeReserves.map(bucketCard)}
-      {earlierReserves.length > 0 ? <Text accessibilityRole="header" style={ui.section}>Outstanding from earlier plans</Text> : null}
+      {earlierReserves.length > 0 ? <Text accessibilityRole="header" style={ui.section}>Allocations from earlier plans</Text> : null}
       {earlierReserves.map(bucketCard)}
     </LedgerScreen>
   );

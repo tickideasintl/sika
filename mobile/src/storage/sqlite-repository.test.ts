@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { openActiveWorkspace, rememberActiveWorkspace, selectLocalWorkspace } from "./active-workspace";
 import { migrate } from "./migrations";
 import { NodeSqliteExecutor } from "./node-sqlite-executor";
 import { ExpoSecureKeyStore, MemorySecureKeyStore } from "./secure-store";
@@ -24,6 +25,7 @@ test("runs idempotent migrations and bootstraps one workspace without signup or 
   assert.equal(workspace.currency, "GBP");
   assert.deepEqual(await Promise.all([repository.ensureDefaultWorkspace(), repository.ensureDefaultWorkspace()]), [workspace, workspace]);
   assert.deepEqual(await repository.getWorkspace(workspace.id), workspace);
+  assert.deepEqual(await repository.listWorkspaces(), [workspace]);
   assert.equal(await repository.getWorkspace("missing"), null);
   assert.deepEqual(await repository.listAccounts(workspace.id), []);
   const summary = await repository.getOverviewSummary(workspace.id);
@@ -123,6 +125,7 @@ test("exports and restores all finance data, with rollback for an invalid refere
   assert.deepEqual(await target.exportWorkspaceSnapshot(id), snapshot);
   assert.deepEqual(await target.getOverviewSummary(id), await source.getOverviewSummary(id));
   assert.deepEqual(await target.getWorkspace(other.id), other);
+  assert.deepEqual(await target.listWorkspaces(), [other, snapshot.workspace]);
   await target.restoreWorkspaceSnapshot(snapshot);
   const broken = { ...snapshot, transactions: [{ ...snapshot.transactions[0], accountId: "missing" }, snapshot.transactions[1]] };
   await assert.rejects(target.restoreWorkspaceSnapshot(broken), /FOREIGN KEY/);
@@ -140,4 +143,25 @@ test("uses matching get/set/remove semantics for the native secure store and the
   assert.equal(await native.get("workspace"), "local-id");
   await native.remove("workspace");
   assert.equal(await native.get("workspace"), null);
+});
+
+test("lists both local ledgers and persists switching after restoring a different workspace", async (t) => {
+  const { repository: source, workspace: imported } = await setup(t);
+  const { repository: target, workspace: original } = await setup(t);
+  const store = new MemorySecureKeyStore();
+  assert.deepEqual(await openActiveWorkspace(target, store), original);
+  await target.createAccount(original.id, { name: "Original cash", accountClass: "asset", openingBalanceMinor: 1000 });
+  await source.createAccount(imported.id, { name: "Imported cash", accountClass: "asset", openingBalanceMinor: 2000 });
+  const restored = await target.restoreWorkspaceSnapshot(await source.exportWorkspaceSnapshot(imported.id));
+  await rememberActiveWorkspace(store, restored);
+  assert.deepEqual(await target.listWorkspaces(), [original, imported]);
+  assert.deepEqual(await openActiveWorkspace(target, store), imported);
+
+  for (const [id, balance] of [[original.id, 1000], [imported.id, 2000]] as const) {
+    const selected = await selectLocalWorkspace(target, store, id);
+    assert.equal((await target.getOverviewSummary(selected.id)).netPositionMinor, balance);
+    assert.deepEqual(await openActiveWorkspace(target, store), selected);
+  }
+  await assert.rejects(selectLocalWorkspace(target, store, "missing"), /Workspace not found/);
+  assert.deepEqual(await openActiveWorkspace(target, store), imported);
 });
