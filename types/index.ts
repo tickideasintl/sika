@@ -452,6 +452,7 @@ export interface ApiDebtPayment {
   debt_id: string
   amount: number
   paid_at: string
+  statement_id: string | null
   notes: string | null
   created_at: string | null
 }

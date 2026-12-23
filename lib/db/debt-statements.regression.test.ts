@@ -93,6 +93,31 @@ describe(
   () => {
     before(loadDeps);
 
+    it("reconciles overlapping statements without counting each other's estimates", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        await statementsService.createPayment(workspaceId, debtId, { amount: 20, paidAt: "2026-05-28" });
+        const evidence = { amount: 100, credits: 0, interestAdjustment: 0 };
+        const first = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement, paymentEvidence: evidence, recordStatementPayment: true,
+        });
+        const second = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement, periodStart: "2026-05-25", periodEnd: "2026-06-30",
+          statementDate: "2026-06-30", paymentEvidence: evidence, recordStatementPayment: true,
+        });
+        const payments = await statementsService.listPayments(workspaceId, debtId);
+        assert.equal(payments.find((p) => p.statementId === first.id)?.amount, 80);
+        assert.equal(payments.find((p) => p.statementId === second.id)?.amount, 80);
+        for (const statement of await statementsService.listStatements(workspaceId, debtId)) {
+          assert.equal(statement.paymentsInPeriod, 100);
+          assert.equal(statement.residual, 0);
+          assert.equal(await statementsService.recordStatementPayment(workspaceId, debtId, statement.id), null);
+        }
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
     it("removes only the linked estimate when its statement is deleted", async () => {
       const { userId, workspaceId, debtId } = await createTempDebt();
       try {

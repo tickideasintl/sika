@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
 import type { DebtStatementImportField, DebtStatementImportPreview } from "@/lib/debt-statement-import";
 import { getReconciledPaymentShortfall, getStatementPaymentEvidence } from "@/lib/debt-statement-payments";
-import type { ApiStatementDraft, DebtType } from "@/types";
+import type { ApiDebtPayment, ApiStatementDraft, DebtType } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +48,7 @@ interface StatementDialogProps {
   imported: DebtStatementImportPreview | null;
   existingPeriodEnds: string[];
   /** Payments already recorded, used to preview the residual before saving. */
-  payments: { amount: number; paid_at: string }[];
+  payments: Pick<ApiDebtPayment, "amount" | "paid_at" | "statement_id">[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -231,7 +231,7 @@ export function StatementDialog({
     }
 
     const paid = payments
-      .filter((p) => p.paid_at >= form.periodStart && p.paid_at <= form.periodEnd)
+      .filter((p) => p.statement_id == null && p.paid_at >= form.periodStart && p.paid_at <= form.periodEnd)
       .reduce((sum, p) => sum + p.amount, 0);
 
     const loan = debtType === "loan" || debtType === "mortgage"

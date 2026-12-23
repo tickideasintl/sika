@@ -19,6 +19,7 @@ export async function GET(
         debt_id: row.debtId,
         amount: row.amount,
         paid_at: row.paidAt,
+        statement_id: row.statementId,
         notes: row.notes,
         created_at: row.createdAt,
       })),

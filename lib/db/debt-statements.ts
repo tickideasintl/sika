@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { debtsCredits, debtStatements, debtPayments } from "@/db/schema";
 import {
@@ -112,11 +112,13 @@ async function lockDebt(tx: Tx, workspaceId: string, debtId: string) {
   if (!row) throw new Error("Debt/credit not found or unauthorized");
 }
 
-async function getPaymentsTotal(tx: Tx, debtId: string, start: string, end: string) {
+async function getPaymentsTotal(tx: Tx, statement: typeof debtStatements.$inferSelect) {
   const [row] = await tx.select({
     total: sql<string>`coalesce(sum(${debtPayments.amount}), 0)`,
   }).from(debtPayments).where(and(
-    eq(debtPayments.debtId, debtId), gte(debtPayments.paidAt, start), lte(debtPayments.paidAt, end),
+    eq(debtPayments.debtId, statement.debtId),
+    gte(debtPayments.paidAt, statement.periodStart), lte(debtPayments.paidAt, statement.periodEnd),
+    or(isNull(debtPayments.statementId), eq(debtPayments.statementId, statement.id)),
   ));
   return Number(row.total);
 }
@@ -156,7 +158,7 @@ export async function listStatements(workspaceId: string, debtId: string) {
     .orderBy(desc(debtStatements.periodEnd));
 
   const payments = await db
-    .select({ amount: debtPayments.amount, paidAt: debtPayments.paidAt })
+    .select({ amount: debtPayments.amount, paidAt: debtPayments.paidAt, statementId: debtPayments.statementId })
     .from(debtPayments)
     .where(eq(debtPayments.debtId, debtId));
 
@@ -167,7 +169,8 @@ export async function listStatements(workspaceId: string, debtId: string) {
     const feesCharged = Number(row.feesCharged);
 
     const paymentsInPeriod = payments
-      .filter((p) => p.paidAt >= row.periodStart && p.paidAt <= row.periodEnd)
+      .filter((p) => (p.statementId == null || p.statementId === row.id) &&
+        p.paidAt >= row.periodStart && p.paidAt <= row.periodEnd)
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
     const rate = deriveRate({
@@ -314,7 +317,7 @@ export async function createStatement(workspaceId: string, debtId: string, input
       .returning();
 
     if (parsed.recordStatementPayment && parsed.paymentEvidence?.amount != null) {
-      const paid = await getPaymentsTotal(tx, debtId, parsed.periodStart, parsed.periodEnd);
+      const paid = await getPaymentsTotal(tx, inserted);
       const { paymentToRecord: missing } = reconcileStatementPayment(inserted, paid);
       if (missing > 0) await insertPayment(tx, debtId, userId, {
         amount: missing, paidAt: parsed.periodEnd, notes: "Recorded from statement",
@@ -520,7 +523,7 @@ export async function recordStatementPayment(workspaceId: string, debtId: string
       eq(debtStatements.id, statementId), eq(debtStatements.debtId, debtId),
     ));
     if (!statement) throw new Error("Statement not found or unauthorized");
-    const paid = await getPaymentsTotal(tx, debtId, statement.periodStart, statement.periodEnd);
+    const paid = await getPaymentsTotal(tx, statement);
     const { paymentToRecord } = reconcileStatementPayment(statement, paid);
     if (paymentToRecord === 0) return null;
     return insertPayment(tx, debtId, userId, {
