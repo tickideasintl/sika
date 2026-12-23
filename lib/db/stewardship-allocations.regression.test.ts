@@ -170,6 +170,34 @@ describe("stewardship allocation regression", { skip: process.env.DATABASE_URL ?
     });
   });
 
+  it("preserves an existing reserve fulfillment when a cleared gift increases", async () => {
+    await fixture(async (workspaceId, userId) => {
+      const plan = await createPlanVersion(workspaceId, {
+        name: "Tithe reserve", effectiveDate: january.startDate,
+        buckets: [{ key: "tithe", name: "Tithe", basisPoints: 1000, isTithe: true }],
+      });
+      const income = await ledger.create(workspaceId, salary);
+      const { transactionId } = await recordReserveFulfillment(workspaceId, userId, {
+        bucketId: plan.buckets[0].id, date: "2026-01-11", amountMinor: 4000,
+      });
+      const fulfillments = async () => (await journal(workspaceId, income.id))
+        .filter((entry) => entry.linkedGivingTransactionId === transactionId);
+      const original = await fulfillments();
+      assert.deepEqual(original.map((entry) => entry.amountMinor), [-4000]);
+
+      await ledger.update(workspaceId, transactionId, { amount: 65 });
+
+      assert.deepEqual(await fulfillments(), original);
+      const [reserve] = await getReserveSummary(workspaceId);
+      assert.equal(reserve.fulfilledMinor, 4000);
+      assert.equal(reserve.remainingReserveMinor, 6000);
+      const analytics = await getAnalytics(workspaceId, "custom", january);
+      assert.equal(analytics.totalGivings, 65);
+      assert.equal(analytics.safeToSpendBreakdown.stewardshipReserves, 60);
+      assert.equal(analytics.safeToSpendBreakdown.remaining, 875);
+    });
+  });
+
   it("funds recurring income only when settled and reverses it on unmatch", async () => {
     await fixture(async (workspaceId) => {
       const occurrences = createRecurringMoneyOccurrences(fixedClock("2026-01-15T12:00:00Z"));
