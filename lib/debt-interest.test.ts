@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   deriveBucketRate,
   deriveRate,
-  fillMissingInterestTotals,
+  getImportedSingleInterestTotals,
   forecastMinimumPayment,
   getPaymentWindowStart,
   getPeriodDays,
@@ -18,12 +18,14 @@ import {
   type InterestBucket,
 } from "./debt-interest";
 
-describe("fillMissingInterestTotals", () => {
+describe("getImportedSingleInterestTotals", () => {
   it("keeps imported split totals when the single-total fields are blank", () => {
     assert.deepEqual(
-      fillMissingInterestTotals(
+      getImportedSingleInterestTotals(
         { interestCharged: "", balanceSubjectToInterest: "" },
         { interestCharged: 5, balanceSubjectToInterest: 160 },
+        {},
+        [],
       ),
       { interestCharged: "5", balanceSubjectToInterest: "160" },
     );
@@ -31,11 +33,37 @@ describe("fillMissingInterestTotals", () => {
 
   it("does not overwrite an explicitly entered total, including zero", () => {
     assert.deepEqual(
-      fillMissingInterestTotals(
+      getImportedSingleInterestTotals(
         { interestCharged: "0", balanceSubjectToInterest: "" },
         { interestCharged: 5, balanceSubjectToInterest: 0 },
+        { interestCharged: true },
+        [],
       ),
       { interestCharged: "0", balanceSubjectToInterest: "0" },
+    );
+  });
+
+  it("recomputes generated totals from current APR lines and subtracts credits", () => {
+    assert.deepEqual(
+      getImportedSingleInterestTotals(
+        { interestCharged: "5", balanceSubjectToInterest: "160" },
+        { interestCharged: 9, balanceSubjectToInterest: 175 },
+        {},
+        [-2.55, -1],
+      ),
+      { interestCharged: "5.45", balanceSubjectToInterest: "175" },
+    );
+  });
+
+  it("preserves a net credit when no positive APR lines were imported", () => {
+    assert.deepEqual(
+      getImportedSingleInterestTotals(
+        { interestCharged: "", balanceSubjectToInterest: "" },
+        null,
+        {},
+        [-5],
+      ),
+      { interestCharged: "-5", balanceSubjectToInterest: "" },
     );
   });
 });

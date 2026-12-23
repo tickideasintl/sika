@@ -147,13 +147,19 @@ export interface InterestBucket {
   apr?: number | null;
 }
 
-export function fillMissingInterestTotals(
+export function getImportedSingleInterestTotals(
   fields: { interestCharged: string; balanceSubjectToInterest: string },
-  totals: { interestCharged: number; balanceSubjectToInterest: number },
+  totals: { interestCharged: number; balanceSubjectToInterest: number } | null,
+  edited: Partial<Record<keyof typeof fields, boolean>>,
+  interestCredits: number[],
 ) {
   return {
-    interestCharged: fields.interestCharged || String(totals.interestCharged),
-    balanceSubjectToInterest: fields.balanceSubjectToInterest || String(totals.balanceSubjectToInterest),
+    interestCharged: edited.interestCharged
+      ? fields.interestCharged
+      : String(round2(interestCredits.reduce((net, credit) => net + credit, totals?.interestCharged ?? 0))),
+    balanceSubjectToInterest: edited.balanceSubjectToInterest
+      ? fields.balanceSubjectToInterest
+      : String(totals?.balanceSubjectToInterest ?? ""),
   };
 }
 

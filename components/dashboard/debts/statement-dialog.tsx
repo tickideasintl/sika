@@ -1,7 +1,7 @@
 "use client";
 
 import { localDateString } from "@/lib/civil-date";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
@@ -28,7 +28,7 @@ import {
 import {
   deriveRate,
   deriveBucketRate,
-  fillMissingInterestTotals,
+  getImportedSingleInterestTotals,
   getRateVariance,
   getStatementResidual,
   isResidualSignificant,
@@ -136,9 +136,17 @@ export function StatementDialog({
 
   const isRevolving = debtType === "credit_card" || debtType === "overdraft";
   const extracted = imported?.fields;
-  const hasInterestCredits = Boolean(imported?.interestCredits.length);
   const canSplit = isRevolving || Boolean(imported?.interestBreakdown.length);
   const importedTotals = imported?.interestBreakdown.length ? sumInterestBreakdown(imported.interestBreakdown) : null;
+  const importedNetTotals = imported?.interestCredits.length
+    ? getImportedSingleInterestTotals(
+        { interestCharged: "", balanceSubjectToInterest: "" },
+        importedTotals,
+        {},
+        imported.interestCredits,
+      )
+    : null;
+  const hasInterestCredits = importedNetTotals != null;
   const importedSplitConflicts = importedTotals != null && (
     (extracted?.interestCharged != null && extracted.interestCharged !== importedTotals.interestCharged) ||
     (extracted?.balanceSubjectToInterest != null && extracted.balanceSubjectToInterest !== importedTotals.balanceSubjectToInterest)
@@ -151,17 +159,18 @@ export function StatementDialog({
     dueDate: extracted?.dueDate ?? "",
     openingBalance: String(extracted?.openingBalance ?? (imported ? "" : draft?.opening_balance ?? "")),
     closingBalance: String(extracted?.closingBalance ?? ""),
-    interestCharged: String(extracted?.interestCharged ?? ""),
+    interestCharged: String(extracted?.interestCharged ?? importedNetTotals?.interestCharged ?? ""),
     feesCharged: String(extracted?.feesCharged ?? ""),
     newSpending: String(extracted?.newSpending ?? ""),
     minimumPayment: String(extracted?.minimumPayment ?? (imported ? "" : draft?.suggested_minimum ?? "")),
-    balanceSubjectToInterest: String(extracted?.balanceSubjectToInterest ?? ""),
+    balanceSubjectToInterest: String(extracted?.balanceSubjectToInterest ?? importedNetTotals?.balanceSubjectToInterest ?? ""),
     principalPaid: String(extracted?.principalPaid ?? ""),
     interestPaid: String(extracted?.interestPaid ?? ""),
     notes: importNotes(imported),
   }));
 
   const set = (patch: Partial<typeof form>) => setForm((prev) => ({ ...prev, ...patch }));
+  const editedSingleTotals = useRef<Partial<Record<"interestCharged" | "balanceSubjectToInterest", boolean>>>({});
   const duplicate = Boolean(imported && existingPeriodEnds.includes(form.periodEnd));
   const missing = imported?.missing.filter((field) => {
     if (field === "newSpending" || field === "creditLimit" || field === "minimumPayment") return isRevolving;
@@ -363,6 +372,7 @@ export function StatementDialog({
           {hasInterestCredits && (
             <p role="status" className="text-[12.5px] text-obligation">
               Interest credits are listed in Notes and are not included in the APR split. Check the statement’s total interest before saving.
+              {!split && Number(form.interestCharged) < 0 && " This statement has a net credit. Keep the credit in Notes and enter a nonnegative interest charge."}
             </p>
           )}
           <div className="grid grid-cols-2 gap-3">
@@ -429,7 +439,10 @@ export function StatementDialog({
                 step="0.01"
                 placeholder="0.00"
                 value={split ? String(bucketSums?.interest ?? 0) : form.interestCharged}
-                onChange={(e) => set({ interestCharged: e.target.value })}
+                onChange={(e) => {
+                  editedSingleTotals.current.interestCharged = true;
+                  set({ interestCharged: e.target.value });
+                }}
                 readOnly={split}
                 aria-readonly={split}
                 className={split ? "bg-sunken text-muted-foreground" : undefined}
@@ -520,10 +533,10 @@ export function StatementDialog({
                   type="button"
                   onClick={() => {
                     if (imported && bucketSums) {
-                      set(fillMissingInterestTotals(form, {
+                      set(getImportedSingleInterestTotals(form, {
                         interestCharged: bucketSums.interest,
                         balanceSubjectToInterest: bucketSums.basis,
-                      }));
+                      }, editedSingleTotals.current, imported.interestCredits));
                     }
                     setSplit(false);
                     if (!imported) setBuckets([emptyBucket()]);
@@ -744,7 +757,10 @@ export function StatementDialog({
                   value={
                     split ? String(bucketSums?.basis ?? 0) : form.balanceSubjectToInterest
                   }
-                  onChange={(e) => set({ balanceSubjectToInterest: e.target.value })}
+                  onChange={(e) => {
+                    editedSingleTotals.current.balanceSubjectToInterest = true;
+                    set({ balanceSubjectToInterest: e.target.value });
+                  }}
                   readOnly={split}
                   aria-readonly={split}
                   className={split ? "bg-sunken text-muted-foreground" : undefined}
