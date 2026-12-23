@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { getLegacyStatementPayment, getMissingStatementPayment, getStatementPaymentEvidence } from "./debt-statement-payments";
 
 it("reads legacy payment notes in different workspace currencies", () => {
-  for (const currency of ["GBP", "USD", "EUR", "CAD", "JPY", "KWD", "CHF", "NGN"]) {
+  for (const currency of Intl.supportedValuesOf("currency")) {
     const formatter = new Intl.NumberFormat("en-GB", { style: "currency", currency });
     assert.deepEqual(getLegacyStatementPayment(`Payments: ${formatter.format(1234)}; Credits: ${formatter.format(10)}`), {
       amount: 1234, credits: 10, interestAdjustment: 0,

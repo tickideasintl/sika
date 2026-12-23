@@ -49,7 +49,7 @@ export function getLegacyStatementPayment(notes: string | null, loan?: LoanPayme
     const prefix = `${label}: `;
     const entry = entries.find((part) => part.startsWith(prefix));
     const formatted = entry?.slice(prefix.length);
-    const amount = formatted?.match(/^(?:[A-Z]{3}\s+|[A-Z]*\p{Sc}\s*)((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,3})?)$/u)?.[1];
+    const amount = formatted?.match(/^(?:(?:[A-Z]{1,4}(?:\s+[A-Z]{2,3})?|[A-Z][a-z]\.)\s+|[A-Z]*\p{Sc}\s*)((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,3})?)$/u)?.[1];
     return amount == null ? undefined : Number(amount.replaceAll(",", ""));
   };
   return getStatementPaymentEvidence({
