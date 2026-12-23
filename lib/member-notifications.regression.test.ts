@@ -20,11 +20,11 @@ describe(
       const original = {
         smtpUrl: process.env.SMTP_URL,
         smtpFrom: process.env.SMTP_FROM,
-        siteUrl: process.env.NEXT_PUBLIC_SITE_URL,
+        siteUrl: process.env.PUBLIC_URL,
       };
       process.env.SMTP_URL = "smtp://mailer:secret@mail.example.com:587";
       process.env.SMTP_FROM = "Sika <sika@example.com>";
-      process.env.NEXT_PUBLIC_SITE_URL = "https://sika.example";
+      process.env.PUBLIC_URL = "https://sika.example";
 
       const ownerId = crypto.randomUUID();
       const memberId = crypto.randomUUID();
@@ -105,8 +105,8 @@ describe(
         else process.env.SMTP_URL = original.smtpUrl;
         if (original.smtpFrom === undefined) delete process.env.SMTP_FROM;
         else process.env.SMTP_FROM = original.smtpFrom;
-        if (original.siteUrl === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
-        else process.env.NEXT_PUBLIC_SITE_URL = original.siteUrl;
+        if (original.siteUrl === undefined) delete process.env.PUBLIC_URL;
+        else process.env.PUBLIC_URL = original.siteUrl;
       }
     });
   },

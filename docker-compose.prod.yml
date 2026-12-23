@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sika
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run ./scripts/bootstrap.sh to set POSTGRES_PASSWORD}
+      POSTGRES_DB: sika
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U sika -d sika"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sika:
+    image: ghcr.io/tickideasintl/sika:${SIKA_IMAGE_TAG:-latest}
+    ports:
+      - "${SIKA_BIND_ADDRESS:-127.0.0.1}:3000:3000"
+    environment:
+      DATABASE_URL: postgresql://sika:${POSTGRES_PASSWORD:?Run ./scripts/bootstrap.sh to set POSTGRES_PASSWORD}@db:5432/sika
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run ./scripts/bootstrap.sh to set BETTER_AUTH_SECRET}
+      SIKA_SETUP_TOKEN: ${SIKA_SETUP_TOKEN:?Run ./scripts/bootstrap.sh to set SIKA_SETUP_TOKEN}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      WEB_PUSH_VAPID_PUBLIC_KEY: ${WEB_PUSH_VAPID_PUBLIC_KEY:-}
+      WEB_PUSH_VAPID_PRIVATE_KEY: ${WEB_PUSH_VAPID_PRIVATE_KEY:-}
+      WEB_PUSH_VAPID_SUBJECT: ${WEB_PUSH_VAPID_SUBJECT:-}
+      NOTIFICATION_DISPATCH_TOKEN: ${NOTIFICATION_DISPATCH_TOKEN:-}
+      BACKUP_REPORT_TOKEN: ${BACKUP_REPORT_TOKEN:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SIKA_ALLOW_PRIVATE_AI_ENDPOINTS: ${SIKA_ALLOW_PRIVATE_AI_ENDPOINTS:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  pgdata:

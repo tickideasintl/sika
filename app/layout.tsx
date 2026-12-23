@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist } from "next/font/google";
+import { connection } from "next/server";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ServiceWorkerRegistration } from "@/components/pwa/service-worker-registration";
+import { DEFAULT_PUBLIC_URL, getPublicUrl } from "@/lib/public-url";
 
 // Geist carries every UI string; Bricolage Grotesque is the display face, used
 // only for figures and headings. Both are self-hosted by next/font — globals.css
@@ -21,8 +23,7 @@ const bricolage = Bricolage_Grotesque({
   variable: "--font-bricolage",
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
+const metadata: Metadata = {
   title: {
     default: "Sika - Smart Personal Finance Manager",
     template: "%s | Sika"
@@ -95,6 +96,11 @@ export const metadata: Metadata = {
     // yandex: 'your-yandex-verification-code',
   }
 };
+
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  return { ...metadata, metadataBase: new URL(getPublicUrl() ?? DEFAULT_PUBLIC_URL) };
+}
 
 export const viewport: Viewport = {
   width: "device-width",

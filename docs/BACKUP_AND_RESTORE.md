@@ -4,6 +4,11 @@ Sika ships operator commands for complete PostgreSQL disaster recovery. These
 commands use PostgreSQL 16 custom-format archives, validate every archive before
 accepting it, and never overwrite a populated database.
 
+The production Compose database is not published on a host port. Run the backup
+job on a trusted host or container with private database access, or run
+`pg_dump` inside the database container as shown below. Do not publish port 5432
+just to take backups.
+
 The database archive contains all ledger, workspace, authentication, and app
 configuration records. Receipt and supporting-document bytes live in S3-compatible
 object storage and must be backed up separately. The Settings **ZIP + files** export
@@ -38,9 +43,25 @@ Validate any retained copy again without connecting to a database:
 npm run backup:validate -- /secure/off-host/sika-2026-08-14.dump
 ```
 
-When both `NEXT_PUBLIC_SITE_URL` and `BACKUP_REPORT_TOKEN` are set, a successful
+When `BACKUP_REPORT_TOKEN` is configured, set the runtime `PUBLIC_URL` in the
+backup job as well. A successful
 `backup:create` reports to Sika only after validation passes. Failed or incomplete
 archives are never reported as successful.
+
+For production Compose, another option is to dump via the private database service
+and then validate with the same validator (run from the repository; requires Node.js
+and `pg_restore` on the backup host). Pick a new output path for each archive:
+
+```bash
+umask 077
+archive=$(mktemp ./sika-backup.XXXXXXXXXX)
+docker compose -f docker-compose.prod.yml exec -T db \
+  pg_dump -U sika -d sika --format=custom --no-owner --no-privileges > "$archive" &&
+  npm run backup:validate -- "$archive"
+```
+
+Keep and copy off-host only a successfully validated archive. If using backup
+monitoring with this manual path, report success only after validation.
 
 Schedule this command with the platform scheduler of your choice. Copy the completed
 archive off-host, retain multiple generations, and periodically perform the restore

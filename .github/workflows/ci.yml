@@ -28,8 +28,6 @@ jobs:
       - run: npx tsc --noEmit
 
       - run: npm run build
-        env:
-          NEXT_PUBLIC_SITE_URL: http://localhost:3000
 
   test:
     name: Tests
@@ -98,7 +96,5 @@ jobs:
         with:
           context: .
           push: false
-          build-args: |
-            NEXT_PUBLIC_SITE_URL=http://localhost:3000
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -15,37 +15,35 @@ explicitly enable optional AI, storage, or notification delivery integrations.
 
 ## Quick start
 
-You need Docker and Docker Compose.
+You need Docker, Docker Compose v2, and OpenSSL. No Node.js or local build is
+needed: Compose pulls the published image from GHCR.
 
 ```bash
 git clone https://github.com/tickideasintl/sika.git
 cd sika
-cp .env.example .env
-
-# Required: generate independent auth and one-time setup secrets, then set a database password
-sed -i "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -base64 32)|" .env
-sed -i "s|^SIKA_SETUP_TOKEN=.*|SIKA_SETUP_TOKEN=$(openssl rand -hex 32)|" .env
-echo "POSTGRES_PASSWORD=$(openssl rand -base64 24)" >> .env
-
-docker compose up -d
+./scripts/bootstrap.sh
+docker compose -f docker-compose.prod.yml up -d
 ```
 
-Sika is now on [http://localhost:3000](http://localhost:3000). Migrations run
-automatically on startup, so there is no separate database setup step. Open the
-setup page and enter `SIKA_SETUP_TOKEN` to create the instance's only account.
-The account is an ordinary user; there is no admin tier. Registration closes
-after that account is created.
+Open [http://localhost:3000](http://localhost:3000) and enter the
+`SIKA_SETUP_TOKEN` from `.env` on the setup page to claim the first account.
+There is no open registration. Workspace owners can invite other people from
+**Settings → Workspace members** and share the invitation links directly.
+SMTP is not needed for invitations.
 
 ### Minimum configuration
 
-Four variables are required:
+Bootstrap generates the secrets once. Keep `.env` private and reuse it on
+upgrades; do not use `--force` to upgrade an existing installation.
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Postgres connection string |
-| `BETTER_AUTH_SECRET` | Session signing secret, `openssl rand -base64 32` |
-| `SIKA_SETUP_TOKEN` | First-account setup secret, `openssl rand -hex 32` |
-| `NEXT_PUBLIC_SITE_URL` | Public origin, e.g. `https://sika.example.com` |
+| `POSTGRES_PASSWORD` | Hex password used to build the internal `DATABASE_URL` |
+| `BETTER_AUTH_SECRET` | Session signing secret |
+| `SIKA_SETUP_TOKEN` | First-account setup secret |
+| `PUBLIC_URL` | Runtime public origin, e.g. `https://sika.example.com` (defaults to localhost) |
+
+### Optional integrations
 
 Everything else is optional. **Receipt scanning and file storage are off unless
 you configure them**, so Sika runs fully offline with no third-party API keys.
@@ -65,7 +63,7 @@ from system cron (hourly is a sensible default):
 ```bash
 curl --fail --request POST \
   --header "Authorization: Bearer $NOTIFICATION_DISPATCH_TOKEN" \
-  "$NEXT_PUBLIC_SITE_URL/api/notifications/dispatch"
+  "$PUBLIC_URL/api/notifications/dispatch"
 ```
 
 The token belongs in the header, never in the URL. Users explicitly opt into
@@ -76,22 +74,21 @@ See `.env.example` for the complete list.
 
 ### Before exposing it to the internet
 
-The bundled `docker-compose.yml` is tuned for local use. For a public deployment:
-
-- Remove the `ports:` mapping on the `db` service so Postgres is not reachable
-- Set `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, and `SIKA_SETUP_TOKEN` to independently generated values
-- Put Sika behind a reverse proxy with TLS and set `NEXT_PUBLIC_SITE_URL` to the
-  HTTPS origin
-- Schedule `npm run backup:create` and store its validated archive off-host.
+- Use `docker-compose.prod.yml`, not the source-build `docker-compose.yml`.
+  Production Compose keeps Postgres internal in the named `pgdata` volume and
+  binds Sika to `127.0.0.1:3000` by default.
+- Put Sika behind a TLS reverse proxy. For a new install run bootstrap with
+  `--public-url https://sika.example.com`; otherwise edit `PUBLIC_URL` in
+  `.env` and recreate the app container. No image rebuild is needed.
+- Schedule validated backups and store them off-host.
   See [Backup and restore](docs/BACKUP_AND_RESTORE.md)
 
 See [SECURITY.md](SECURITY.md) for the full checklist, and
 [DOKPLOY.md](DOKPLOY.md) if you deploy with Dokploy.
 
-> **Upgrading an existing installation:** the one-account migration deliberately
-> stops if the database already contains multiple users. Back up the database and
-> reconcile those accounts before retrying; Sika never chooses an account or deletes
-> financial data automatically.
+For updates and switching an existing install to the prebuilt Compose file, see
+the [setup guide](docs/SETUP.md). Startup applies migrations under a PostgreSQL
+advisory lock and refuses to serve traffic if schema verification fails.
 
 ## Features
 
@@ -99,6 +96,7 @@ See [SECURITY.md](SECURITY.md) for the full checklist, and
 
 **Authentication & Security**
 - ✅ One-time, setup-token-protected account creation with Better Auth
+- ✅ Invite-only workspace membership
 - ✅ Login and logout with secure session management
 - ✅ Email/password authentication
 
@@ -216,8 +214,8 @@ Key variables:
 ```env
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/sika
 BETTER_AUTH_SECRET=<openssl rand -base64 32>
-NEXT_PUBLIC_SITE_URL=http://localhost:3000
-OPENAI_API_KEY=your_openai_api_key
+SIKA_SETUP_TOKEN=<openssl rand -hex 32>
+PUBLIC_URL=http://localhost:3000
 ```
 
 See `.env.example` for the full list including S3 storage vars.

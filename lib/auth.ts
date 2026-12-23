@@ -11,13 +11,13 @@ import {
   SETUP_TOKEN_HEADER,
 } from "@/lib/registration";
 import * as workspaceMembers from "@/lib/db/workspace-members";
+import { getPublicUrl } from "@/lib/public-url";
 
-const publicOrigin = process.env.PUBLIC_URL
-  ? new URL(process.env.PUBLIC_URL).origin
-  : undefined;
+const publicUrl = getPublicUrl();
+const publicOrigin = publicUrl ? new URL(publicUrl).origin : undefined;
 
 export const auth = betterAuth({
-  baseURL: publicOrigin ?? process.env.NEXT_PUBLIC_SITE_URL,
+  baseURL: publicOrigin,
   trustedOrigins: publicOrigin ? [publicOrigin] : undefined,
   secret: process.env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, {
