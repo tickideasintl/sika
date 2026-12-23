@@ -88,6 +88,12 @@ describe("debt statement import", () => {
     ]);
   });
 
+  it("assigns a minus before an APR amount to the credit, not the preceding balance", () => {
+    const result = parseDebtStatement("Purchases 24.90% £850.00 -£5.00");
+    assert.deepEqual(result.interestCredits, [-5]);
+    assert.deepEqual(result.interestBreakdown, []);
+  });
+
   it("reads a CSV summary record without treating a credit balance as debt", () => {
     const header = "period_start,period_end,statement_date,opening_balance,new_balance,payments_received,other_credits,interest_charged";
     const row = '01/08/2026,31/08/2026,2026-09-01,"£1,234.56",£21.00 CR,-1200.00,55.56,0.00';

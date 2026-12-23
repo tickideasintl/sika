@@ -44,7 +44,7 @@ const fullDate = new RegExp(`^(${dateToken})(?![\\p{L}\\d])`, "iu");
 const dateRange = new RegExp(`^(${dateToken})\\s*(?:[–—-]|to|through)\\s*(${dateToken})(?![\\p{L}\\d])`, "iu");
 const rangeLabel = /^(?:(?:statement|billing|reporting|account) (?:period|cycle)|period(?: covered)?)(?:\s*[:–—-]\s*|\s+|$)(?:from\s+)?/i;
 const moneyToken = /[+-]?\s*(?:£|GBP\s*)?\s*[+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![\d.,]|\s*%)/i;
-const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})\\s*(\\)|CR\\b|DR\\b|-)?`;
+const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})\\s*(\\)|CR\\b|DR\\b|-(?!\\s*(?:£|GBP|\\d)))?`;
 const percentage = /\b\d+(?:\.\d+)?\s*%/g;
 
 function parseDate(value: string, fallbackYear?: number) {
