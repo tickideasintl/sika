@@ -84,6 +84,9 @@ function importNotes(imported: DebtStatementImportPreview | null) {
     ["Credit limit", creditLimit],
   ] as const;
   const notes = amounts.flatMap(([label, amount]) => amount == null ? [] : [`${label}: ${formatCurrency(amount)}`]);
+  if (imported.interestCredits.length) {
+    notes.push(`Interest credits: ${imported.interestCredits.map((amount) => formatCurrency(amount)).join(", ")}`);
+  }
   const standaloneAprs = imported.aprs.filter((apr) =>
     !imported.interestBreakdown.some((bucket) => bucket.apr === apr),
   );
@@ -132,6 +135,7 @@ export function StatementDialog({
 
   const isRevolving = debtType === "credit_card" || debtType === "overdraft";
   const extracted = imported?.fields;
+  const hasInterestCredits = Boolean(imported?.interestCredits.length);
   const canSplit = isRevolving || Boolean(imported?.interestBreakdown.length);
   const importedTotals = imported?.interestBreakdown.length ? sumInterestBreakdown(imported.interestBreakdown) : null;
   const importedSplitConflicts = importedTotals != null && (
@@ -161,14 +165,14 @@ export function StatementDialog({
   const missing = imported?.missing.filter((field) => {
     if (field === "newSpending" || field === "creditLimit" || field === "minimumPayment") return isRevolving;
     if (field === "principalPaid" || field === "interestPaid") return !isRevolving;
-    if (field === "interestCharged" || field === "balanceSubjectToInterest") return !importedTotals;
+    if (field === "interestCharged" || field === "balanceSubjectToInterest") return !importedTotals || hasInterestCredits;
     if (field === "paymentsAndCredits") return extracted?.payments == null && extracted?.credits == null;
     return field !== "payments" && field !== "credits";
   });
 
   // Optional per-APR split. While it is on, the top-level interest and basis
   // fields become read-only totals of the lines.
-  const [split, setSplit] = useState(importedTotals != null && !importedSplitConflicts);
+  const [split, setSplit] = useState(importedTotals != null && !importedSplitConflicts && !hasInterestCredits);
   const [buckets, setBuckets] = useState<BucketForm[]>(() => imported?.interestBreakdown.length
     ? imported.interestBreakdown.map((bucket) => ({
         type: bucket.type,
@@ -353,6 +357,11 @@ export function StatementDialog({
           {importedSplitConflicts && (
             <p role="status" className="text-[12.5px] text-obligation">
               The extracted APR lines don’t match the statement totals. Check the lines before using the split.
+            </p>
+          )}
+          {hasInterestCredits && (
+            <p role="status" className="text-[12.5px] text-obligation">
+              Interest credits are listed in Notes and are not included in the APR split. Check the statement’s total interest before saving.
             </p>
           )}
           <div className="grid grid-cols-2 gap-3">

@@ -75,6 +75,19 @@ describe("debt statement import", () => {
     assert.equal(parseDebtStatement(`${aprRow}\nTotal spending £610.00`).fields.newSpending, 610);
   });
 
+  it("flags parenthesized and CR interest credits instead of importing them as charges", () => {
+    const result = parseDebtStatement(`
+      APR | Balance subject to interest | Interest charged
+      Purchases | 24.90% | £850.00 | (£20.00)
+      Balance transfers | 7.90% | £300.00 | £8.00 CR
+      Cash advances | 29.90% | £100.00 | £5.00
+    `);
+    assert.deepEqual(result.interestCredits, [-20, -8]);
+    assert.deepEqual(result.interestBreakdown, [
+      { type: "cash_advance", apr: 29.9, balanceSubjectToInterest: 100, interestCharged: 5 },
+    ]);
+  });
+
   it("reads a CSV summary record without treating a credit balance as debt", () => {
     const header = "period_start,period_end,statement_date,opening_balance,new_balance,payments_received,other_credits,interest_charged";
     const row = '01/08/2026,31/08/2026,2026-09-01,"£1,234.56",£21.00 CR,-1200.00,55.56,0.00';

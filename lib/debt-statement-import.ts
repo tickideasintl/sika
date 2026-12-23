@@ -32,6 +32,7 @@ export type DebtStatementImportPreview = {
   fields: Partial<Record<DateField, string> & Record<AmountField, number>>;
   aprs: number[];
   interestBreakdown: InterestBucket[];
+  interestCredits: number[];
   missing: DebtStatementImportField[];
   confidence: "high" | "partial" | "none";
   multiplePeriods: boolean;
@@ -43,6 +44,7 @@ const fullDate = new RegExp(`^(${dateToken})(?![\\p{L}\\d])`, "iu");
 const dateRange = new RegExp(`^(${dateToken})\\s*(?:[–—-]|to|through)\\s*(${dateToken})(?![\\p{L}\\d])`, "iu");
 const rangeLabel = /^(?:(?:statement|billing|reporting|account) (?:period|cycle)|period(?: covered)?)(?:\s*[:–—-]\s*|\s+|$)(?:from\s+)?/i;
 const moneyToken = /[+-]?\s*(?:£|GBP\s*)?\s*[+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![\d.,]|\s*%)/i;
+const signedMoneyToken = `\\s*(\\()?(${moneyToken.source})\\s*(\\)|CR\\b|DR\\b|-)?`;
 const percentage = /\b\d+(?:\.\d+)?\s*%/g;
 
 function parseDate(value: string, fallbackYear?: number) {
@@ -79,7 +81,7 @@ function readRange(value: string, year?: number) {
 function readMoney(value: string) {
   const date = fullDate.exec(value.trimStart())?.[1];
   if (date && !/^\d{1,2}\.\d{1,2}$/.test(date) && parseDate(date, 2000)) return;
-  const match = new RegExp(`^\\s*(\\()?(${moneyToken.source})\\s*(\\)|CR\\b|DR\\b|-)?`, "i").exec(value);
+  const match = new RegExp(`^${signedMoneyToken}`, "i").exec(value);
   if (!match) return;
   const number = Number(match[2].replace(/GBP|[£,\s]/gi, ""));
   if (!Number.isFinite(number) || Math.abs(number) >= 10_000_000_000) return;
@@ -128,6 +130,7 @@ function normalizeLines(text: string) {
 function readAprs(lines: string[]) {
   const aprs = new Set<number>();
   const interestBreakdown: InterestBucket[] = [];
+  const interestCredits: number[] = [];
   let chargesFirst = false;
   for (const line of lines) {
     const basisHeading = line.search(/balance subject to interest|interest[- ]bearing balance/i);
@@ -138,12 +141,18 @@ function readAprs(lines: string[]) {
     if (!row && !/\bAPR\b|\bannual percentage rate\b/i.test(line)) continue;
     const rates = [...line.matchAll(percentage)].map((rate) => Number.parseFloat(rate[0]));
     if (rates.length === 1 || !row) rates.forEach((apr) => aprs.add(apr));
-    if (rates.length !== 1 || !row || interestBreakdown.length >= MAX_INTEREST_BUCKETS) continue;
+    if (rates.length !== 1 || !row) continue;
     const [apr] = rates;
     const cells = line.slice(row[0].length).replace(percentage, " ").replace(/[,;|](?=\s|£)/g, " ");
-    const values = [...cells.matchAll(new RegExp(moneyToken.source, "gi"))].map((amount) => readMoney(amount[0]));
-    if (values.length !== 2 || values.some((amount) => amount == null || amount < 0)) continue;
+    const values = [...cells.matchAll(new RegExp(signedMoneyToken, "gi"))].map((amount) => readMoney(amount[0]));
+    if (values.length !== 2) continue;
     const [basis, interest] = chargesFirst ? [values[1], values[0]] : values;
+    if (basis == null || basis < 0 || interest == null) continue;
+    if (interest < 0) {
+      interestCredits.push(interest);
+      continue;
+    }
+    if (interestBreakdown.length >= MAX_INTEREST_BUCKETS) continue;
     const label = row[0].toLowerCase();
     const type = label.includes("purchase") ? "purchases"
       : label.startsWith("balance") ? "balance_transfer"
@@ -152,9 +161,9 @@ function readAprs(lines: string[]) {
       : "other";
     if (interestBreakdown.some((bucket) => bucket.type === type && bucket.apr === apr &&
       bucket.balanceSubjectToInterest === basis && bucket.interestCharged === interest)) continue;
-    interestBreakdown.push({ type, apr, balanceSubjectToInterest: basis!, interestCharged: interest! });
+    interestBreakdown.push({ type, apr, balanceSubjectToInterest: basis, interestCharged: interest });
   }
-  return { aprs: [...aprs], interestBreakdown };
+  return { aprs: [...aprs], interestBreakdown, interestCredits };
 }
 
 export function parseDebtStatement(text: string): DebtStatementImportPreview {
@@ -192,7 +201,7 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
       else if (amount >= 0) fields[key] ??= amount;
     });
   }
-  const { aprs, interestBreakdown } = readAprs(lines);
+  const { aprs, interestBreakdown, interestCredits } = readAprs(lines);
   const missing: DebtStatementImportField[] = [
     ...([...Object.keys(dateLabels), ...Object.keys(amountLabels)] as (DateField | AmountField)[])
       .filter((field) => fields[field] == null),
@@ -201,5 +210,5 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
   const confidence = fields.periodStart && fields.periodEnd && fields.openingBalance != null &&
     fields.closingBalance != null ? "high" : Object.keys(fields).length || aprs.length ? "partial" : "none";
 
-  return { fields, aprs, interestBreakdown, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1 };
+  return { fields, aprs, interestBreakdown, interestCredits, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1 };
 }
