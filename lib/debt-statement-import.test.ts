@@ -150,11 +150,36 @@ describe("debt statement import", () => {
     assert.equal(split.fields.feesCharged, 2.12);
   });
 
+  it("recovers credits that offset posted finance charges in the adjustment total", () => {
+    for (const [adjustment, closingBalance, credits] of [
+      ["£50.00 DR", 950, 199.76],
+      ["£10.00 CR", 890, 259.76],
+    ] as const) {
+      const { fields } = parseDebtStatement(`
+        Barclaycard Commercial
+        Previous balance: £1,000.00
+        Payment received: £100.00 CR
+        Total of charges and adjustments: ${adjustment}
+        28 Aug 2026 PURCHASE *FINANCE CHARGE* 249.76
+        New balance: £${closingBalance}.00
+      `);
+      assert.equal(fields.interestCharged, 249.76);
+      assert.equal(fields.feesCharged ?? 0, 0);
+      assert.equal(fields.credits, credits);
+      assert.equal(getImportedStatementReconciliation({
+        openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+        feesCharged: fields.feesCharged ?? 0, interestCharged: fields.interestCharged!, paymentsInPeriod: 0,
+      }, fields)?.residual, 0);
+    }
+  });
+
   it("does not count adjustment totals again when fees or credits are itemised", () => {
     const debit = parseDebtStatement("Fees charged: £10.00\nTotal of charges and adjustments: £10.00 DR");
     const credit = parseDebtStatement("Payments and credits: £110.00\nTotal of charges and adjustments: £10.00 CR");
+    const itemisedCredit = parseDebtStatement("Credits: £10.00\nInterest charged: £20.00\nTotal of charges and adjustments: £10.00 DR");
     assert.equal(debit.fields.feesCharged, 10);
     assert.equal(credit.fields.credits, undefined);
+    assert.equal(itemisedCredit.fields.credits, 10);
   });
 
   it("reads a Barclaycard-style summary and multi-rate breakdown", () => {

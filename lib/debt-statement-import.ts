@@ -269,15 +269,15 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
     const postedInterest = readPostedInterest(lines);
     if (postedInterest != null) fields.interestCharged = postedInterest;
   }
-  if (fields.feesCharged == null) {
-    const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
-    labelValue(lines, ["total of charges and adjustments"], (value) => {
-      const amount = readMoney(value);
-      if (amount == null) return;
-      if (amount >= 0) fields.feesCharged ??= Math.max(0, Math.round((amount - interest) * 100) / 100);
-      else if (fields.paymentsAndCredits == null) fields.credits ??= -amount;
-    });
-  }
+  const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
+  const reportedFees = fields.feesCharged ?? 0;
+  labelValue(lines, ["total of charges and adjustments"], (value) => {
+    const amount = readMoney(value);
+    if (amount == null) return;
+    const remainder = Math.round((amount - interest - reportedFees) * 100) / 100;
+    if (remainder >= 0) fields.feesCharged ??= remainder;
+    else if (fields.paymentsAndCredits == null) fields.credits ??= -remainder;
+  });
   const missing: DebtStatementImportField[] = [
     ...([...Object.keys(dateLabels), ...Object.keys(amountLabels)] as (DateField | AmountField)[])
       .filter((field) => field !== "monthlySpendLimit" && fields[field] == null),
