@@ -147,6 +147,22 @@ export interface InterestBucket {
   apr?: number | null;
 }
 
+export function getImportedSingleInterestTotals(
+  fields: { interestCharged: string; balanceSubjectToInterest: string },
+  totals: { interestCharged: number; balanceSubjectToInterest: number } | null,
+  edited: Partial<Record<keyof typeof fields, boolean>>,
+  interestCredits: number[],
+) {
+  return {
+    interestCharged: edited.interestCharged
+      ? fields.interestCharged
+      : String(round2(interestCredits.reduce((net, credit) => net + credit, totals?.interestCharged ?? 0))),
+    balanceSubjectToInterest: edited.balanceSubjectToInterest
+      ? fields.balanceSubjectToInterest
+      : String(totals?.balanceSubjectToInterest ?? ""),
+  };
+}
+
 /**
  * Statement-level totals implied by a split, or null when there is no split.
  * When buckets exist they are the source of truth: the statement's
