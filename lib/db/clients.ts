@@ -7,8 +7,17 @@ import {
   recurringOutgoings,
   transactionRules,
   transactions,
+  workspaces,
 } from "@/db/schema";
 import {
+  buildClientStatement,
+  statementChargeForOccurrence,
+  type ClientStatement,
+  type ClientStatementRawEntry,
+  type ClientStatementService,
+} from "@/lib/client-statement";
+import {
+  expectsRecovery,
   rollUpClient,
   type ClientRollup,
   type FrontedPayment,
@@ -279,6 +288,248 @@ export async function getWithRollup(
   const found = all.find((row) => row.id === id);
   if (!found) throw new Error("Client not found or unauthorized");
   return found;
+}
+
+/**
+ * Build a full reconciliation statement for a single person/client, applying
+ * the exact same recovery rules as `listWithRollups` so PDF totals always
+ * reconcile with the on-screen People page.
+ */
+export async function getStatementData(
+  workspaceId: string,
+  id: string,
+  range?: { from?: string | null; to?: string | null },
+): Promise<ClientStatement> {
+  workspaceIdSchema.parse(workspaceId);
+  idSchema.parse(id);
+
+  const [client, workspaceRow] = await Promise.all([
+    getById(workspaceId, id),
+    db
+      .select({ name: workspaces.name, currency: workspaces.currency })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .then((r) => r[0]),
+  ]);
+
+  if (!client || !workspaceRow) {
+    throw new Error("Client not found or unauthorized");
+  }
+
+  const [settlementRows, serviceRows, taggedRows, allSettlementRows] = await Promise.all([
+    db
+      .select({
+        occurrenceId: recurringMoneyOccurrences.id,
+        transactionId: transactions.id,
+        rebillMode: recurringMoneyOccurrences.rebillMode,
+        rebillAmount: recurringMoneyOccurrences.rebillAmount,
+        scheduleName: recurringOutgoings.name,
+        scheduleCategory: recurringOutgoings.category,
+        amountPaid: transactions.amount,
+        txDate: transactions.date,
+        txNotes: transactions.notes,
+      })
+      .from(recurringMoneySettlements)
+      .innerJoin(
+        recurringMoneyOccurrences,
+        eq(recurringMoneySettlements.occurrenceId, recurringMoneyOccurrences.id),
+      )
+      .innerJoin(
+        recurringOutgoings,
+        eq(recurringMoneyOccurrences.recurringMoneyId, recurringOutgoings.id),
+      )
+      .innerJoin(transactions, eq(recurringMoneySettlements.transactionId, transactions.id))
+      .where(
+        and(
+          eq(recurringMoneyOccurrences.workspaceId, workspaceId),
+          eq(recurringMoneyOccurrences.clientId, id),
+        ),
+      ),
+    db
+      .select({
+        id: recurringOutgoings.id,
+        name: recurringOutgoings.name,
+        amount: recurringOutgoings.amount,
+        dayOfMonth: recurringOutgoings.dayOfMonth,
+        frequency: recurringOutgoings.frequency,
+        rebillMode: recurringOutgoings.rebillMode,
+        rebillAmount: recurringOutgoings.rebillAmount,
+        isActive: recurringOutgoings.isActive,
+        startDate: recurringOutgoings.startDate,
+        endDate: recurringOutgoings.endDate,
+      })
+      .from(recurringOutgoings)
+      .where(
+        and(
+          eq(recurringOutgoings.workspaceId, workspaceId),
+          eq(recurringOutgoings.clientId, id),
+          eq(recurringOutgoings.type, "expense"),
+        ),
+      ),
+    db
+      .select({
+        id: transactions.id,
+        date: transactions.date,
+        type: transactions.type,
+        category: transactions.category,
+        amount: transactions.amount,
+        notes: transactions.notes,
+      })
+      .from(transactions)
+      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.clientId, id))),
+    db
+      .select({ transactionId: recurringMoneySettlements.transactionId })
+      .from(recurringMoneySettlements)
+      .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
+  ]);
+
+  const today = getCurrentUtcDate();
+  const activeServiceRows = serviceRows.filter((row) =>
+    isScheduleActiveOnDate(
+      { isActive: row.isActive, startDate: row.startDate, endDate: row.endDate },
+      today,
+    ),
+  );
+  const amountChangesBySchedule = await loadAmountChangesBySchedule(
+    workspaceId,
+    activeServiceRows.map((row) => row.id),
+  );
+
+  const services: ClientStatementService[] = activeServiceRows.map((row) => {
+    const mode = row.rebillMode as RebillMode;
+    const effectiveAmount = resolveEffectiveAmount(
+      Number(row.amount),
+      amountChangesBySchedule.get(row.id) ?? [],
+      today,
+    );
+    return {
+      name: row.name,
+      amount: effectiveAmount,
+      dayOfMonth: row.dayOfMonth,
+      rebillMode: mode,
+      expectedPerCycle: expectsRecovery(mode)
+        ? mode === "fixed"
+          ? Number(row.rebillAmount ?? 0)
+          : effectiveAmount
+        : null,
+    };
+  });
+
+  // Fixed-price occurrences carry one charge per occurrence regardless of split
+  // settlements, so group those by occurrenceId. For at_cost / bundled / none,
+  // emit one ledger row per settlement so installments keep their actual
+  // transaction dates across statement date-range boundaries.
+  const entries: ClientStatementRawEntry[] = [];
+  const fixedOccurrences = new Map<
+    string,
+    {
+      date: string;
+      name: string;
+      category: string | null;
+      rebillAmount: number | null;
+      amountPaid: number;
+    }
+  >();
+  for (const row of settlementRows) {
+    const mode = row.rebillMode as RebillMode;
+    const paid = Number(row.amountPaid);
+    if (mode === "fixed") {
+      const existing = fixedOccurrences.get(row.occurrenceId);
+      if (existing) {
+        existing.amountPaid += paid;
+        if (row.txDate > existing.date) {
+          existing.date = row.txDate;
+        }
+      } else {
+        fixedOccurrences.set(row.occurrenceId, {
+          date: row.txDate,
+          name: row.scheduleName,
+          category: row.scheduleCategory,
+          rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
+          amountPaid: paid,
+        });
+      }
+    } else {
+      entries.push({
+        id: `settle:${row.occurrenceId}:${row.transactionId}`,
+        date: row.txDate,
+        description: row.scheduleName,
+        category: row.scheduleCategory,
+        kind: "recurring_charge",
+        fronted: paid,
+        charge: statementChargeForOccurrence(mode, paid, null),
+        payment: 0,
+        note: mode === "bundled" ? "Bundled" : null,
+      });
+    }
+  }
+
+  for (const [occurrenceId, occ] of fixedOccurrences.entries()) {
+    const charge = statementChargeForOccurrence("fixed", occ.amountPaid, occ.rebillAmount);
+    entries.push({
+      id: `occ:${occurrenceId}`,
+      date: occ.date,
+      description: occ.name,
+      category: occ.category,
+      kind: "recurring_charge",
+      fronted: occ.amountPaid,
+      charge,
+      payment: 0,
+      note: "Fixed",
+    });
+  }
+
+  const settledTransactionIds = new Set(allSettlementRows.map((row) => row.transactionId));
+  for (const tx of taggedRows) {
+    if (tx.type === "expense" && settledTransactionIds.has(tx.id)) continue;
+    if (tx.type === "expense") {
+      const amount = Number(tx.amount);
+      entries.push({
+        id: `tx:${tx.id}`,
+        date: tx.date,
+        description: tx.notes?.trim() || tx.category || "Expense",
+        category: tx.category,
+        kind: "tagged_expense",
+        fronted: amount,
+        charge: amount,
+        payment: 0,
+        note: tx.notes?.trim() ? tx.category : null,
+      });
+    } else if (tx.type === "income") {
+      const amount = Number(tx.amount);
+      const trimmedNotes = tx.notes?.trim();
+      entries.push({
+        id: `tx:${tx.id}`,
+        date: tx.date,
+        description: trimmedNotes
+          ? trimmedNotes
+          : tx.category
+            ? `Payment received (${tx.category})`
+            : "Payment received",
+        category: tx.category,
+        kind: "payment",
+        fronted: 0,
+        charge: 0,
+        payment: amount,
+        note: trimmedNotes && tx.category ? tx.category : null,
+      });
+    }
+  }
+
+  return buildClientStatement({
+    client: {
+      name: client.name,
+      contactEmail: client.contactEmail,
+      notes: client.notes,
+    },
+    workspaceName: workspaceRow.name,
+    currency: workspaceRow.currency,
+    generatedAt: today,
+    from: range?.from ?? null,
+    to: range?.to ?? null,
+    services,
+    entries,
+  });
 }
 
 /** Create a new client. */
