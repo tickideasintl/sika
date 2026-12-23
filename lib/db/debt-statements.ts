@@ -427,6 +427,9 @@ export async function removeStatement(workspaceId: string, debtId: string, state
 
   await db.transaction(async (tx) => {
     await lockDebt(tx, workspaceId, debtId);
+    await tx.delete(debtPayments).where(and(
+      eq(debtPayments.statementId, statementId), eq(debtPayments.debtId, debtId),
+    ));
     const deleted = await tx
       .delete(debtStatements)
       .where(and(eq(debtStatements.id, statementId), eq(debtStatements.debtId, debtId)))

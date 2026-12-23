@@ -93,6 +93,24 @@ describe(
   () => {
     before(loadDeps);
 
+    it("removes only the linked estimate when its statement is deleted", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt();
+      try {
+        await statementsService.createPayment(workspaceId, debtId, { amount: 30, paidAt: "2026-05-13" });
+        const created = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement,
+          paymentEvidence: { amount: 100, credits: 0, interestAdjustment: 0 },
+          recordStatementPayment: true,
+        });
+        assert.equal((await statementsService.listPayments(workspaceId, debtId)).length, 2);
+        await statementsService.removeStatement(workspaceId, debtId, created.id);
+        await statementsService.createPayment(workspaceId, debtId, { amount: 70, paidAt: "2026-05-20" });
+        assert.deepEqual((await statementsService.listPayments(workspaceId, debtId)).map((p) => p.amount), [70, 30]);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
+
     it("does not book payment evidence that leaves a statement gap on import", async () => {
       const { userId, workspaceId, debtId } = await createTempDebt();
       try {
