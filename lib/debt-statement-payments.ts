@@ -4,9 +4,15 @@ export interface StatementPaymentEvidence {
   interestAdjustment: number;
 }
 
+interface LoanPaymentFields {
+  principalPaid: number | null;
+  interestPaid: number | null;
+  interestCharged: number | null;
+}
+
 export function getStatementPaymentEvidence(
   fields: { payments?: number; paymentsAndCredits?: number; credits?: number },
-  loan?: { principalPaid: number | null; interestPaid: number | null; interestCharged: number | null },
+  loan?: LoanPaymentFields,
 ): StatementPaymentEvidence | null {
   const { payments, paymentsAndCredits, credits } = fields;
   const amount = payments ?? (loan?.principalPaid != null
@@ -37,7 +43,7 @@ export function getReconciledPaymentShortfall(expected: number | null, recorded:
   return missing > 0 && Math.abs(toCents(residual) + toCents(missing)) <= 1 ? missing : 0;
 }
 
-export function getLegacyStatementPayment(notes: string | null) {
+export function getLegacyStatementPayment(notes: string | null, loan?: LoanPaymentFields) {
   const entries = notes?.split("; ") ?? [];
   const getAmount = (label: string) => {
     const prefix = `${label}: `;
@@ -50,5 +56,5 @@ export function getLegacyStatementPayment(notes: string | null) {
     payments: getAmount("Payments"),
     paymentsAndCredits: getAmount("Payments and credits"),
     credits: getAmount("Credits"),
-  });
+  }, loan);
 }

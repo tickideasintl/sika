@@ -80,7 +80,11 @@ function num(value: string | null): number | null {
   return value == null ? null : Number(value);
 }
 
-function reconcileStatementPayment(row: typeof debtStatements.$inferSelect, paymentsInPeriod: number) {
+function reconcileStatementPayment(
+  row: typeof debtStatements.$inferSelect,
+  paymentsInPeriod: number,
+  debtType: typeof debtsCredits.$inferSelect["debtType"],
+) {
   const figures = {
     openingBalance: Number(row.openingBalance),
     closingBalance: Number(row.closingBalance),
@@ -94,7 +98,14 @@ function reconcileStatementPayment(row: typeof debtStatements.$inferSelect, paym
       interestCharged: figures.interestCharged || (evidence?.interestAdjustment ?? 0),
       paymentsInPeriod: payment + (evidence?.credits ?? 0),
     });
-  const legacy = row.paymentEvidence == null ? getLegacyStatementPayment(row.notes) : null;
+  const loan = debtType === "loan" || debtType === "mortgage"
+    ? {
+        principalPaid: num(row.principalPaid),
+        interestPaid: num(row.interestPaid),
+        interestCharged: figures.interestCharged || null,
+      }
+    : undefined;
+  const legacy = row.paymentEvidence == null ? getLegacyStatementPayment(row.notes, loan) : null;
   const evidence = row.paymentEvidence ?? (
     legacy?.amount != null && Math.abs(toCents(residualWith(legacy.amount, legacy))) <= 1 ? legacy : null
   );
@@ -128,6 +139,7 @@ async function assertInWorkspace(workspaceId: string, debtId: string) {
   const [debt] = await db
     .select({
       id: debtsCredits.id,
+      debtType: debtsCredits.debtType,
       interestRate: debtsCredits.interestRate,
       minPaymentPercent: debtsCredits.minPaymentPercent,
       minPaymentFloor: debtsCredits.minPaymentFloor,
@@ -182,7 +194,7 @@ export async function listStatements(workspaceId: string, debtId: string) {
       periodEnd: row.periodEnd,
     });
 
-    const { residual, paymentToRecord } = reconcileStatementPayment(row, paymentsInPeriod);
+    const { residual, paymentToRecord } = reconcileStatementPayment(row, paymentsInPeriod, debt.debtType);
 
     const interestBreakdown: EnrichedInterestBucket[] | null =
       row.interestBreakdown?.map((bucket) => {
@@ -273,7 +285,7 @@ export async function createStatement(workspaceId: string, debtId: string, input
   workspaceIdSchema.parse(workspaceId);
   idSchema.parse(debtId);
   const parsed = debtStatementCreateSchema.parse(input);
-  await assertInWorkspace(workspaceId, debtId);
+  const debt = await assertInWorkspace(workspaceId, debtId);
   const userId = await ownerUserId(workspaceId);
 
   // When a split is supplied the buckets are the source of truth: statement
@@ -318,7 +330,7 @@ export async function createStatement(workspaceId: string, debtId: string, input
 
     if (parsed.recordStatementPayment && parsed.paymentEvidence?.amount != null) {
       const paid = await getPaymentsTotal(tx, inserted);
-      const { paymentToRecord: missing } = reconcileStatementPayment(inserted, paid);
+      const { paymentToRecord: missing } = reconcileStatementPayment(inserted, paid, debt.debtType);
       if (missing > 0) await insertPayment(tx, debtId, userId, {
         amount: missing, paidAt: parsed.periodEnd, notes: "Recorded from statement",
       }, inserted.id);
@@ -515,7 +527,7 @@ export async function recordStatementPayment(workspaceId: string, debtId: string
   workspaceIdSchema.parse(workspaceId);
   idSchema.parse(debtId);
   idSchema.parse(statementId);
-  await assertInWorkspace(workspaceId, debtId);
+  const debt = await assertInWorkspace(workspaceId, debtId);
   const userId = await ownerUserId(workspaceId);
   return db.transaction(async (tx) => {
     await lockDebt(tx, workspaceId, debtId);
@@ -524,7 +536,7 @@ export async function recordStatementPayment(workspaceId: string, debtId: string
     ));
     if (!statement) throw new Error("Statement not found or unauthorized");
     const paid = await getPaymentsTotal(tx, statement);
-    const { paymentToRecord } = reconcileStatementPayment(statement, paid);
+    const { paymentToRecord } = reconcileStatementPayment(statement, paid, debt.debtType);
     if (paymentToRecord === 0) return null;
     return insertPayment(tx, debtId, userId, {
       amount: paymentToRecord, paidAt: statement.periodEnd, notes: "Recorded from statement",

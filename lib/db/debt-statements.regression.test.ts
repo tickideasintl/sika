@@ -30,7 +30,7 @@ async function loadDeps() {
   statementsService = service;
 }
 
-async function createTempDebt() {
+async function createTempDebt(debtType: typeof debtsCredits.$inferInsert["debtType"] = "credit_card") {
   const userId = crypto.randomUUID();
   const suffix = userId.slice(0, 8);
   await db.insert(users).values({
@@ -52,7 +52,7 @@ async function createTempDebt() {
     userId,
     workspaceId,
     name: "Test card",
-    debtType: "credit_card",
+    debtType,
     currentBalance: "2500",
     interestRate: "24.90",
   });
@@ -92,6 +92,27 @@ describe(
   { skip: process.env.DATABASE_URL ? false : "requires DATABASE_URL" },
   () => {
     before(loadDeps);
+
+    it("backfills older loan statements using their stored principal and interest paid", async () => {
+      const { userId, workspaceId, debtId } = await createTempDebt("loan");
+      try {
+        const created = await statementsService.createStatement(workspaceId, debtId, {
+          ...baseStatement,
+          openingBalance: 9800,
+          closingBalance: 9560,
+          principalPaid: 240,
+          interestPaid: 61.38,
+        });
+        const [before] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(before.paymentToRecord, 301.38);
+        const payment = await statementsService.recordStatementPayment(workspaceId, debtId, created.id);
+        assert.equal(Number(payment?.amount), 301.38);
+        const [after] = await statementsService.listStatements(workspaceId, debtId);
+        assert.equal(after.residual, 0);
+      } finally {
+        await cleanupUser(userId);
+      }
+    });
 
     it("reconciles overlapping statements without counting each other's estimates", async () => {
       const { userId, workspaceId, debtId } = await createTempDebt();
