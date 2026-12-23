@@ -652,6 +652,31 @@ describe(
         assert.equal(afterFixed.fronted, 376.94);
         assert.equal(afterFixed.expectedRecovery, 396.94);
         assert.equal(afterFixed.notYetRecovered, 96.94);
+
+        // Income tagged to a client must still count toward Received even when
+        // it settles a recurring income occurrence (which cannot carry a clientId).
+        const incomeSchedule = await recurringMoneyService.create(workspaceId, {
+          name: "Monthly repayment",
+          amount: 50,
+          type: "income",
+          dayOfMonth: 20,
+          category: "Freelance",
+        });
+        const recurringRepayment = await transactionsService.create(workspaceId, {
+          amount: 50,
+          date: "2028-04-20",
+          type: "income",
+          category: "Freelance",
+          clientId: client.id,
+        });
+        await occurrences.settle(workspaceId, {
+          action: "match",
+          occurrenceId: recurringMoneyOccurrenceId(incomeSchedule.id, "2028-04-01"),
+          transactionId: recurringRepayment.id,
+        });
+        const afterRecurringIncome = await clientsService.getWithRollup(workspaceId, client.id);
+        assert.equal(afterRecurringIncome.received, 350);
+        assert.equal(afterRecurringIncome.notYetRecovered, 46.94);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }

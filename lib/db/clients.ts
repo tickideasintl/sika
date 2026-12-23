@@ -206,7 +206,10 @@ export async function listWithRollups(
   const taggedIncome = new Map<string, number[]>();
   for (const row of transactionRows) {
     if (!row.clientId) continue;
-    if (settledTransactionIds.has(row.id)) continue;
+    // Only skip settled expense transactions: recurring income schedules cannot
+    // carry a clientId, so income tagged to a client must always count toward
+    // Received even when it settles a recurring income occurrence.
+    if (row.type === "expense" && settledTransactionIds.has(row.id)) continue;
     // `giving` is not a client relationship; it is deliberately ignored rather
     // than folded into either side.
     const target =
