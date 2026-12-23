@@ -48,6 +48,65 @@ describe("debt statement import", () => {
     ]);
   });
 
+  it("imports the posted finance charge separately from new spending and fees on a Commercial statement", () => {
+    const result = parseDebtStatement(`
+      Barclaycard Commercial
+      SUMMARY FOR [COMPANY]
+      Statement date: 28 August 2026
+      Monthly spend limit: £11,100.00
+      Date of previous statement: 28 July 2026
+      Previous balance: £9,238.08
+      Payment received: £9,887.22 CR
+      Total of charges and adjustments: £249.76
+      Total of new spending: £6,663.01
+      New balance: £6,263.63
+      Minimum payment: £309.90
+      Payment due by: 22 September 2026
+      Interest information
+      Total of next months estimated interest : £175.89
+      Balance Value Monthly Rate Estimated Interest* Expiry Date
+      PURCHASE 6,263.63 2.274% 175.89
+      CASH 0.00 2.713% 0.00
+      Payments, charges and adjustments
+      16 Aug 2026 PAYMENT RECEIVED [MASKED] 3,000.00 CR
+      26 Aug 2026 PAYMENT RECEIVED [MASKED] 3,000.00 CR
+      28 Aug 2026 PAYMENT RECEIVED [MASKED] 3,500.00 CR
+      28 Aug 2026 PURCHASE *FINANCE CHARGE* 249.76
+      Total of payment, charges and adjustments £399.38 CR
+    `);
+    const { fields } = result;
+    assert.deepEqual(fields, {
+      statementDate: "2026-08-28", periodStart: "2026-07-29", periodEnd: "2026-08-28",
+      dueDate: "2026-09-22", monthlySpendLimit: 11100, openingBalance: 9238.08,
+      closingBalance: 6263.63, payments: 9887.22, newSpending: 6663.01,
+      interestCharged: 249.76, feesCharged: 0, minimumPayment: 309.9,
+    });
+    assert.equal(result.interestForecast[0]?.estimatedInterest, 175.89);
+    assert.equal(getImportedStatementReconciliation({
+      openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+      newSpending: fields.newSpending, feesCharged: fields.feesCharged!,
+      interestCharged: fields.interestCharged!, paymentsInPeriod: 0,
+    }, fields)?.residual, 0);
+  });
+
+  it("sums dated interest debits only when interest is not already itemised", () => {
+    const transactions = `
+      28 Aug 2026 PURCHASE *FINANCE CHARGE* 10.25
+      28 Aug 2026 CASH *FINANCE CHARGE* 2.12 DR
+      28 Aug 2026 INTEREST CHARGED £1.01
+      28 Aug 2026 INTEREST CHARGED £5.00 CR
+      28 Aug 2026 PURCHASE INTEREST BOOKSHOP 25.00
+      Total of charges and adjustments: £14.38 DR
+    `;
+    const { fields } = parseDebtStatement(transactions);
+    assert.equal(fields.interestCharged, 13.38);
+    assert.equal(fields.feesCharged, 1);
+    assert.equal(parseDebtStatement(`Interest charged: £13.38\n${transactions}`).fields.interestCharged, 13.38);
+    const split = parseDebtStatement(`Purchases | 25% | £500.00 | £13.38\n${transactions}`);
+    assert.equal(split.fields.interestCharged, undefined);
+    assert.equal(split.fields.feesCharged, 1);
+  });
+
   it("reconciles a Commercial summary with a debit or credit adjustment", () => {
     for (const [adjustment, closingBalance, fees, credits] of [
       ["£10.00 DR", 910, 10, undefined],
