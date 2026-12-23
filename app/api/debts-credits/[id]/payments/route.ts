@@ -19,6 +19,7 @@ export async function GET(
         debt_id: row.debtId,
         amount: row.amount,
         paid_at: row.paidAt,
+        statement_id: row.statementId,
         notes: row.notes,
         created_at: row.createdAt,
       })),
@@ -36,6 +37,11 @@ export async function POST(
     const { workspaceId } = await requireAuthWithWorkspace();
     const { id } = await params;
     const body = await request.json();
+
+    if (body.statementId != null) {
+      const payment = await statementsService.recordStatementPayment(workspaceId, id, body.statementId);
+      return NextResponse.json({ id: payment?.id ?? null });
+    }
 
     const payment = await statementsService.createPayment(workspaceId, id, {
       amount: body.amount,

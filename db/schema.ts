@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { InterestBucket } from "@/lib/debt-interest";
+import type { StatementPaymentEvidence } from "@/lib/debt-statement-payments";
 import {
   boolean,
   check,
@@ -1264,11 +1265,13 @@ export const debtPayments = pgTable(
     amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
     paidAt: date("paid_at", { mode: "string" }).notNull(),
     notes: text("notes"),
+    statementId: text("statement_id").references(() => debtStatements.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("idx_debt_payments_debt").on(t.debtId, t.paidAt),
     index("idx_debt_payments_user").on(t.userId, t.paidAt),
+    index("idx_debt_payments_statement").on(t.statementId),
   ],
 );
 
@@ -1315,6 +1318,7 @@ export const debtStatements = pgTable(
     interestPaid: decimal("interest_paid", { precision: 10, scale: 2 }), // amortising only
     // Per-APR buckets; when present, interest/basis columns are the bucket sums.
     interestBreakdown: jsonb("interest_breakdown").$type<InterestBucket[]>(),
+    paymentEvidence: jsonb("payment_evidence").$type<StatementPaymentEvidence>(),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

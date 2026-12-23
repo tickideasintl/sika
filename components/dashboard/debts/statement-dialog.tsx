@@ -7,7 +7,8 @@ import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
 import type { DebtStatementImportField, DebtStatementImportPreview } from "@/lib/debt-statement-import";
-import type { ApiStatementDraft, DebtType } from "@/types";
+import { getReconciledPaymentShortfall, getStatementPaymentEvidence } from "@/lib/debt-statement-payments";
+import type { ApiDebtPayment, ApiStatementDraft, DebtType } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,7 +48,7 @@ interface StatementDialogProps {
   imported: DebtStatementImportPreview | null;
   existingPeriodEnds: string[];
   /** Payments already recorded, used to preview the residual before saving. */
-  payments: { amount: number; paid_at: string }[];
+  payments: Pick<ApiDebtPayment, "amount" | "paid_at" | "statement_id">[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -135,6 +136,7 @@ export function StatementDialog({
 }: StatementDialogProps) {
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
+  const [recordStatementPayment, setRecordStatementPayment] = useState(true);
   const [showMore, setShowMore] = useState(Boolean(imported && !imported.fields.statementDate));
 
   const isRevolving = debtType === "credit_card" || debtType === "overdraft";
@@ -229,9 +231,15 @@ export function StatementDialog({
     }
 
     const paid = payments
-      .filter((p) => p.paid_at >= form.periodStart && p.paid_at <= form.periodEnd)
+      .filter((p) => p.statement_id == null && p.paid_at >= form.periodStart && p.paid_at <= form.periodEnd)
       .reduce((sum, p) => sum + p.amount, 0);
 
+    const loan = debtType === "loan" || debtType === "mortgage"
+      ? { principalPaid: toNumber(form.principalPaid), interestPaid: toNumber(form.interestPaid) }
+      : undefined;
+    const paymentEvidence = extracted ? getStatementPaymentEvidence(
+      extracted, loan && { ...loan, interestCharged: chargedInterest },
+    ) : null;
     const reconciliationInput = {
       openingBalance: opening,
       closingBalance: closing,
@@ -240,7 +248,11 @@ export function StatementDialog({
       newSpending: toNumber(form.newSpending),
       paymentsInPeriod: paid,
     };
-    const residual = getStatementResidual(reconciliationInput);
+    const residual = getStatementResidual({
+      ...reconciliationInput,
+      interestCharged: chargedInterest ?? paymentEvidence?.interestAdjustment ?? 0,
+      paymentsInPeriod: paid + (paymentEvidence?.credits ?? 0),
+    });
 
     return {
       rate: imported && !split && toNumber(form.interestCharged) == null ? null : deriveRate({
@@ -256,12 +268,12 @@ export function StatementDialog({
       residual,
       residualSignificant: isResidualSignificant(residual, closing),
       paid,
+      paymentEvidence,
+      missingPayment: getReconciledPaymentShortfall(paymentEvidence?.amount ?? null, paid, residual),
       printed: extracted ? getImportedStatementReconciliation(
         { ...reconciliationInput, interestCharged: chargedInterest },
         extracted,
-        debtType === "loan" || debtType === "mortgage"
-          ? { principalPaid: toNumber(form.principalPaid), interestPaid: toNumber(form.interestPaid) }
-          : undefined,
+        loan,
       ) : null,
     };
   }, [form, payments, split, bucketSums, imported, extracted, debtType]);
@@ -338,6 +350,8 @@ export function StatementDialog({
           principalPaid: toNumber(form.principalPaid),
           interestPaid: toNumber(form.interestPaid),
           notes: form.notes || null,
+          paymentEvidence: preview?.paymentEvidence ?? undefined,
+          recordStatementPayment: Boolean(preview?.missingPayment && recordStatementPayment),
         }),
       });
 
@@ -733,7 +747,7 @@ export function StatementDialog({
                   </p>
                   {preview.printed.residual === 0 ? (
                     <p className="text-[12.5px] text-muted-foreground">
-                      The statement balances using its printed figures. Printed payments aren’t added to Sika.
+                      The statement balances using its printed figures.
                     </p>
                   ) : (
                     <p className="text-[12.5px] tabular-nums text-obligation">
@@ -742,7 +756,27 @@ export function StatementDialog({
                   )}
                 </>
               )}
-              {preview.residualSignificant && preview.printed?.residual === 0 && (
+              {preview.missingPayment > 0 && (
+                <label className="flex cursor-pointer items-start gap-2 pt-1 text-[12.5px]">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-4 accent-primary"
+                    checked={recordStatementPayment}
+                    onChange={(event) => setRecordStatementPayment(event.target.checked)}
+                  />
+                  <span>
+                    Record {formatCurrency(preview.missingPayment)} payment from this statement
+                    <span className="block text-muted-foreground">Only the amount not already recorded is added, dated at the period end.</span>
+                  </span>
+                </label>
+              )}
+              {extracted?.paymentsAndCredits != null && preview.paymentEvidence?.amount == null && (
+                <p className="text-[12.5px] text-muted-foreground">
+                  The statement does not separate payments from credits, so no payment will be recorded automatically.
+                </p>
+              )}
+              {preview.residualSignificant && preview.printed?.residual === 0 &&
+                !(recordStatementPayment && preview.missingPayment > 0) && (
                 <p className="text-[12.5px] tabular-nums text-muted-foreground">
                   {formatCurrency(Math.abs(preview.residual))} difference against payments recorded in Sika.
                 </p>
@@ -751,11 +785,6 @@ export function StatementDialog({
                 <p className="text-[12.5px] tabular-nums text-obligation">
                   {formatCurrency(Math.abs(preview.residual))} unexplained — a refund,
                   cashback, or a fee not entered. Saved either way.
-                </p>
-              )}
-              {imported && !preview.residualSignificant && (
-                <p className="text-[12.5px] tabular-nums text-muted-foreground">
-                  {formatCurrency(Math.abs(preview.residual))} unexplained against recorded payments
                 </p>
               )}
             </div>

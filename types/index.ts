@@ -452,6 +452,7 @@ export interface ApiDebtPayment {
   debt_id: string
   amount: number
   paid_at: string
+  statement_id: string | null
   notes: string | null
   created_at: string | null
 }
@@ -504,6 +505,7 @@ export interface ApiDebtStatement {
   payments_in_period: number
   residual: number
   residual_significant: boolean
+  payment_to_record: number
   advertised_apr: number | null
   rate: ApiDerivedRate | null
   /** Per-APR split; when present, interest_charged/balance_subject_to_interest are its sums. */

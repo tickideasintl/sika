@@ -25,6 +25,7 @@ function toStatement(row: Statement) {
     notes: row.notes,
     payments_in_period: row.paymentsInPeriod,
     residual: row.residual,
+    payment_to_record: row.paymentToRecord,
     residual_significant: row.residualSignificant,
     advertised_apr: row.advertisedApr,
     rate: row.rate && {
@@ -107,6 +108,8 @@ export async function POST(
       principalPaid: body.principalPaid ?? body.principal_paid,
       interestPaid: body.interestPaid ?? body.interest_paid,
       notes: body.notes,
+      paymentEvidence: body.paymentEvidence,
+      recordStatementPayment: body.recordStatementPayment,
     });
 
     return NextResponse.json({ id: statement.id });

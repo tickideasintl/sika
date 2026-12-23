@@ -104,6 +104,7 @@ export function DebtDetail({ debtId }: { debtId: string }) {
   const [importOpen, setImportOpen] = useState(false);
   const [statementImport, setStatementImport] = useState<DebtStatementImportPreview | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [recordingPaymentFor, setRecordingPaymentFor] = useState<string | null>(null);
   // Statements with a per-APR split can expand to show each line.
   const [expandedStatements, setExpandedStatements] = useState<Record<string, boolean>>({});
   const toggleExpanded = (id: string) =>
@@ -120,6 +121,27 @@ export function DebtDetail({ debtId }: { debtId: string }) {
     debtQuery.refresh();
     statementsQuery.refresh();
     paymentsQuery.refresh();
+  };
+
+  const recordStatementPayment = async (statementId: string) => {
+    setRecordingPaymentFor(statementId);
+    try {
+      const { id } = await apiFetch<{ id: string | null }>(`/api/debts-credits/${debtId}/payments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ statementId }),
+      });
+      toast({ title: id ? "Payment recorded" : "No matching payment left to record" });
+      refreshAll();
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to record payment",
+        variant: "destructive",
+      });
+    } finally {
+      setRecordingPaymentFor(null);
+    }
   };
 
   if (debtQuery.loading) {
@@ -423,7 +445,22 @@ export function DebtDetail({ debtId }: { debtId: string }) {
                           </p>
                         )}
 
-                        {statement.residual_significant && (
+                        {statement.payment_to_record > 0 ? (
+                          <div className="col-span-2 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11.5px] tabular-nums text-muted-foreground">
+                              {formatCurrency(statement.payment_to_record)} payment not yet recorded
+                            </p>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={recordingPaymentFor !== null}
+                              onClick={() => recordStatementPayment(statement.id)}
+                            >
+                              {recordingPaymentFor === statement.id ? "Recording…" : "Record payment"}
+                            </Button>
+                          </div>
+                        ) : statement.residual_significant && (
                           <p className="col-span-2 text-[11.5px] tabular-nums text-obligation">
                             {formatCurrency(Math.abs(statement.residual))} unexplained
                             against the figures recorded
@@ -476,8 +513,12 @@ export function DebtDetail({ debtId }: { debtId: string }) {
         <div>
           <SectionHeading title="Payments" />
           <Card className="overflow-hidden">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3.5">
-              <CardTitle>What you have paid</CardTitle>
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-5 sm:px-6">
+                <CardTitle>What you have paid</CardTitle>
+                <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+              </summary>
+            <CardHeader className="flex flex-row justify-end pt-0 pb-3.5">
               <Button size="sm" variant="outline" onClick={() => setPaymentOpen(true)}>
                 <Plus className="mr-1.5 size-3.5" />
                 Record
@@ -537,6 +578,7 @@ export function DebtDetail({ debtId }: { debtId: string }) {
                 </ul>
               )}
             </CardContent>
+            </details>
           </Card>
         </div>
 
