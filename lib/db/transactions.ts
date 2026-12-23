@@ -703,7 +703,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       await syncIncomeAllocation(tx, row, "adjustment", "Income changed");
     }
     if ((changesLedger || changesGiftAttribution) && existing.type === "giving" && (
-      row.type !== "giving" || row.status === "pending" || row.amount !== existing.amount ||
+      row.type !== "giving" || row.status === "pending" || Number(row.amount) < Number(existing.amount) ||
       row.date !== existing.date || row.givingRecipientId !== existing.givingRecipientId ||
       row.givingDesignationId !== existing.givingDesignationId
     )) {
