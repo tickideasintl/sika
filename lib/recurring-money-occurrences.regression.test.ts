@@ -713,6 +713,14 @@ describe(
         const afterRecurringIncome = await clientsService.getWithRollup(workspaceId, client.id);
         assert.equal(afterRecurringIncome.received, 350);
         assert.equal(afterRecurringIncome.notYetRecovered, 46.94);
+
+        // Statement data must reconcile penny-for-penny with getWithRollup.
+        const statement = await clientsService.getStatementData(workspaceId, client.id);
+        assert.equal(statement.totalFronted, afterRecurringIncome.fronted);
+        assert.equal(statement.totalExpected, afterRecurringIncome.expectedRecovery);
+        assert.equal(statement.totalReceived, afterRecurringIncome.received);
+        assert.equal(statement.outstanding, afterRecurringIncome.notYetRecovered);
+        assert.equal(statement.closingBalance, 46.94);
       } finally {
         await db.delete(users).where(eq(users.id, userId));
       }

@@ -5,13 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Download,
   Edit2,
+  FileText,
   Loader2,
   Mail,
   Repeat,
   Trash2,
 } from "lucide-react";
-import { apiFetch, useApiQuery } from "@/hooks/use-api";
+import { apiFetch, apiFetchBlob, useApiQuery } from "@/hooks/use-api";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
 import type { ApiClient, ApiClientService, TransactionType } from "@/types";
@@ -19,9 +21,12 @@ import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -55,6 +60,11 @@ export function ClientDetail({ clientId }: { clientId: string }) {
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [isStatementOpen, setIsStatementOpen] = useState(false);
+  const [statementScope, setStatementScope] = useState<"all" | "custom">("all");
+  const [statementFrom, setStatementFrom] = useState("");
+  const [statementTo, setStatementTo] = useState("");
+  const [downloadingStatement, setDownloadingStatement] = useState(false);
   const [formData, setFormData] = useState<ClientFormData>({
     name: "",
     contactEmail: "",
@@ -140,6 +150,57 @@ export function ClientDetail({ clientId }: { clientId: string }) {
     }
   };
 
+  const handleDownloadStatement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (
+      statementScope === "custom" &&
+      statementFrom &&
+      statementTo &&
+      statementFrom > statementTo
+    ) {
+      toast({
+        title: "Invalid date range",
+        description: "Start date must be on or before end date.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setDownloadingStatement(true);
+    try {
+      const params = new URLSearchParams();
+      if (statementScope === "custom") {
+        if (statementFrom) params.set("from", statementFrom);
+        if (statementTo) params.set("to", statementTo);
+      }
+      const query = params.toString();
+      const url = `/api/clients/${clientId}/statement.pdf${query ? `?${query}` : ""}`;
+      const blob = await apiFetchBlob(url);
+      const slug =
+        client.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 48) || "person";
+      const today = new Date().toISOString().slice(0, 10);
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = `${slug}-statement-${today}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+      setIsStatementOpen(false);
+      toast({ title: "Statement ready", description: "PDF downloaded" });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to download statement";
+      toast({ title: "Error", description: message, variant: "destructive" });
+    } finally {
+      setDownloadingStatement(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -162,7 +223,15 @@ export function ClientDetail({ clientId }: { clientId: string }) {
               </p>
             )}
           </div>
-          <div className="flex flex-none items-center gap-2">
+          <div className="flex flex-none flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsStatementOpen(true)}
+            >
+              <FileText className="mr-2 size-3.5" />
+              Statement PDF
+            </Button>
             <Button variant="outline" size="sm" onClick={openEdit}>
               <Edit2 className="mr-2 size-3.5" />
               Edit
@@ -339,6 +408,91 @@ export function ClientDetail({ clientId }: { clientId: string }) {
           </CardContent>
         </Card>
       )}
+
+      <Dialog open={isStatementOpen} onOpenChange={setIsStatementOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Download statement PDF</DialogTitle>
+            <DialogDescription>
+              Export a shareable statement for {client.name} with charges, payments
+              received, and running balance.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleDownloadStatement} className="space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant={statementScope === "all" ? "default" : "outline"}
+                size="sm"
+                className="h-10"
+                onClick={() => setStatementScope("all")}
+              >
+                All history
+              </Button>
+              <Button
+                type="button"
+                variant={statementScope === "custom" ? "default" : "outline"}
+                size="sm"
+                className="h-10"
+                onClick={() => setStatementScope("custom")}
+              >
+                Date range
+              </Button>
+            </div>
+            {statementScope === "custom" && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="statement-from">From</Label>
+                  <Input
+                    id="statement-from"
+                    type="date"
+                    value={statementFrom}
+                    onChange={(e) => setStatementFrom(e.target.value)}
+                    className="h-11"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="statement-to">To</Label>
+                  <Input
+                    id="statement-to"
+                    type="date"
+                    value={statementTo}
+                    onChange={(e) => setStatementTo(e.target.value)}
+                    className="h-11"
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex gap-2 pt-2">
+              <Button
+                type="submit"
+                className="h-11 flex-1"
+                disabled={downloadingStatement}
+              >
+                {downloadingStatement ? (
+                  <>
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                    Generating...
+                  </>
+                ) : (
+                  <>
+                    <Download className="mr-2 size-4" />
+                    Download PDF
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11"
+                onClick={() => setIsStatementOpen(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
         <DialogContent className="max-w-lg">
