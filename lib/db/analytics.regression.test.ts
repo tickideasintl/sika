@@ -115,6 +115,13 @@ describe(
           });
 
           assert.deepEqual((await prediction(workspaceId)).runway, { days: null, basisMonths: 3 });
+
+          await add(workspaceId, "expense", 1000, today, checking.id);
+          assert.deepEqual(
+            (await prediction(workspaceId)).runway,
+            { days: 0, basisMonths: 3 },
+            "spent this month after steady months",
+          );
         });
       });
 

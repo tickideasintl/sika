@@ -373,8 +373,9 @@ async function getRunway(workspaceId: string, today: string): Promise<Runway | n
   const available = balances.reduce((sum, { isActive, now }) => sum + (isActive ? now : 0), 0);
   const fall = balances.reduce((sum, { before, after }) => sum + before - after, 0);
 
+  if (available < 0.01) return { days: 0, basisMonths };
   return {
-    days: fall < 0.01 ? null : Math.max(0, Math.floor((available * countDays(range)) / fall)),
+    days: fall < 0.01 ? null : Math.floor((available * countDays(range)) / fall),
     basisMonths,
   };
 }
