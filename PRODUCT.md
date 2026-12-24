@@ -21,6 +21,9 @@ coherent expense-and-income tracker with nothing nagging them about an unused pi
 who need business money kept genuinely separate from personal money rather than tagged
 inside one ledger.
 
+**Invited member:** someone a workspace owner invites onto one set of books — a spouse,
+a business partner, a bookkeeper — as an editor or a viewer.
+
 **Operator:** the person who self-hosts the instance. Often the same person as the
 primary user; sometimes a technical family member or church administrator hosting for
 someone else. They care about the data never leaving their server.
@@ -32,9 +35,9 @@ construction. Correct this if the emphasis is wrong.)*
 ## Product Purpose
 
 Sika is a self-hosted personal and business finance manager. It records income,
-expenses, and giving; tracks Recurring money, debts, money lent to others,
-investments, budgets, and goals; and reports on all of it by period and category,
-with optional AI receipt scanning for capture.
+expenses, and giving; imports bank files; tracks Recurring money, debts, money lent to
+others, investments, budgets, and goals; and reports income, expenses, and giving by
+period and category, with optional AI receipt scanning for capture.
 
 *Sika* is Twi for "money".
 
@@ -46,17 +49,18 @@ the giving that other trackers make them approximate.
 
 **Giving is a third kind of money movement, not a category of spending.** In the data
 model it is a peer of income and expense (`transaction_type` enum: `income | expense |
-giving`), with its own default categories, its own budgets, and its own line in every
-report and export. Trackers that treat tithes as an expense tag can produce a total;
-they cannot answer "what did I give this year, separate from what I spent" without the
-user maintaining the separation by hand.
+giving`), with its own default categories, its own budgets, its own page, and its own
+line in Reports and the category export. Trackers that treat tithes as an expense tag
+can produce a total; they cannot answer "what did I give this year, separate from what I
+spent" without the user maintaining the separation by hand.
 
 **Reinforcing, not the headline:**
 
-- Fully self-hosted, with **zero required third-party services**. Receipt scanning and
-  S3 storage are off until configured, so a default install sends nothing anywhere.
-  When AI is enabled it can point at any OpenAI-compatible endpoint including a local
-  Ollama — the user chooses whether their receipts ever leave the building.
+- Fully self-hosted, with **zero required third-party services**. Receipt scanning, S3
+  storage, email, and Web Push do nothing until configured, so a default install sends
+  nothing anywhere. When AI is configured it can point at any OpenAI-compatible endpoint
+  including a local Ollama — the user chooses whether their receipts ever leave the
+  building.
 - Workspaces isolate personal from business at the data layer, not by convention. Every
   feature is workspace-scoped.
 
@@ -73,49 +77,78 @@ today; it is a position, not a measured market finding.)*
 - Users switch workspaces mid-session; the active workspace is a persistent, visible
   piece of state, and being wrong about which one is active corrupts the record.
 - Reporting has real deadlines behind it: tax year, financial year-end, annual giving
-  summaries. CSV export exists so the numbers can leave the app.
-- The instance bootstraps with one operator account via `SIKA_SETUP_TOKEN`. That
-  account may own many personal and business workspaces, and may invite other
-  people onto a workspace as members (household sharing). Isolated multi-user
-  (several private accounts on one server, each with their own unshared books)
-  is still not the same thing and is not offered as a separate product mode.
-- Security posture (shipped in v1.0.0): public self-registration is not open. An
-  empty instance is claimed once via a server-side setup token
-  (`SIKA_SETUP_TOKEN`); after the first account exists, signup is closed at the
-  auth API, not only in the UI, and a database constraint enforces the single
-  account. There is no admin tier — the first account is an ordinary user; the
-  setup token is bootstrap authority, not a product role.
+  summaries. CSV, printable, and PDF statements and a full workspace export exist so the
+  numbers can leave the app.
+- Money also arrives in batches, when a bank file is downloaded and imported. Imported
+  rows are flagged for review unless a transaction rule marks them reviewed or they
+  match Recurring money that was already expected.
+- The instance bootstraps with one operator account via `SIKA_SETUP_TOKEN`. That account
+  may own many personal and business workspaces, and may invite other people onto a
+  workspace as members (household sharing). An invitation is a link the owner copies and
+  shares by hand, so adding a person never needs a mail server. Isolated multi-user
+  (several private accounts on one server, each with their own unshared books) is still
+  not the same thing and is not offered as a separate product mode.
+- Security posture (shipped in v1.0.0): public self-registration is not open. An empty
+  instance is claimed once via a server-side setup token (`SIKA_SETUP_TOKEN`); after the
+  first account exists, signup is closed at the auth API, not only in the UI, unless the
+  request carries a valid workspace invitation. There is no admin tier — the first
+  account is an ordinary user; the setup token is bootstrap authority, not a product
+  role.
 - Deployment is Docker Compose or Dokploy on the user's own server; migrations run at
-  startup.
+  startup. Backups are the operator's job, with `npm run backup:create`,
+  `backup:validate`, and `backup:restore` as the shipped commands.
 
 ## Capabilities and Constraints
 
 **Present:**
 
-- Email/password auth (Better Auth); no admin tier — the first account is an
-  ordinary user. Creating it requires the operator's server-only
-  `SIKA_SETUP_TOKEN`. Further people join a workspace by invitation, as members.
-- Workspaces: `personal` and `business` types, multiple allowed, per-workspace
-  currency. Isolation of the books is the workspace, not the owner. Members act
-  as themselves on those books.
+- Email/password auth (Better Auth); no admin tier — the first account is an ordinary
+  user. Creating it requires the operator's server-only `SIKA_SETUP_TOKEN`. Further
+  people join a workspace by invitation, as members. There is no password change or
+  reset screen.
+- Workspaces: `personal` and `business` types, multiple allowed, per-workspace currency.
+  Isolation of the books is the workspace, not the owner. Members sign in as themselves
+  and the server checks their role on each workspace request, but the rows they add are
+  stored under the workspace owner, so the ledger does not show who entered what. Only
+  review assignment and review history name the person. Most screens show a viewer the
+  same controls as an editor; the server refuses the write.
 - Transactions: `income`, `expense`, `giving`; CRUD, search, type/category/date-range
-  filtering at the database level. Transactions can optionally belong to a
-  financial account and carry pending, cleared, or reconciled status.
+  filtering at the database level. Transactions can carry a payee, tags, and notes,
+  optionally belong to a financial account, and carry pending, cleared, or reconciled
+  status.
+- Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
+  CAMT.053, with saved import profiles, a preview, and a duplicate check. Transaction
+  rules can set category, tags, client, and reviewed state on future imports.
+  Transactions flagged for review can be assigned to a member, and each review change is
+  kept as history.
 - Financial accounts: asset and liability accounts, opening and derived balances,
   linked transfers that never enter income/expense/giving reports, statement
   reconciliation, and account balances included in net worth. Historical
   transactions remain explicitly unassigned until the user places them.
-- Categories: 10 default expense, 8 default giving, plus custom, color-coded,
-  per workspace.
-- Budgets: monthly / quarterly / yearly, per expense and giving category, with
-  live spent-vs-allocated progress.
+- Categories: 10 default expense, 8 default giving, 8 default income, plus custom,
+  color-coded, per workspace.
+- Budgets: monthly / quarterly / yearly, per expense and giving category, with live
+  spent-vs-allocated progress, copy-forward into the next period with or without the
+  unspent remainder, and an optional monthly envelope plan per workspace.
 - Projected income: the same periods for income categories, compared with
   recorded income so a month has an expected total before it is received.
   Workspace-scoped, so personal and business projections stay separate.
-- Recurring money (expected income, expense, or giving on a day of the month),
-  settled only by matching Transactions; investments (stock, crypto, forex,
-  property, business, savings, other) with return/dividend/sale/loss/fee events;
-  goals; net-worth rollup.
+- Giving workspace: recipients and their funds; one-time, monthly, quarterly, and yearly
+  commitments compared with what was given; supporting documents on a gift, when storage
+  is configured, and a list of gifts that have none; and an annual summary by recipient
+  and fund with CSV export. Optional **stewardship allocations** set aside a share of
+  cleared income in named reserves; a reserve is not a gift until one is recorded
+  against it. These are personal records, not official tax receipts.
+- Recurring money (expected income, expense, or giving on a day of the month), settled
+  only through Transactions: logging a payment creates one, and an imported transaction
+  can match one. The Outgoings page creates monthly expenses only; income, giving, and
+  quarterly or yearly schedules exist in the API without a screen to add them.
+- Financial calendar: a month of expected income, expenses, giving, and debt payments,
+  each with what has been settled and what is outstanding.
+- Investments (stock, crypto, forex, property, business, savings, other) with
+  return/dividend/sale/partial-sale/loss/fee events; goals with contributions and
+  spending, and a monthly amount to reach a dated target; net-worth rollup of accounts,
+  investments, loans given, and debts.
 - Loans given, with repayments, status, and **monthly interest**. A loan carries
   a per-month rate charged to the borrower; interest is simple, never compounded,
   and accrues on the declining principal, in whole months ticking on the loan
@@ -128,35 +161,49 @@ today; it is a position, not a measured market finding.)*
   date. Interest is derived on read and never stored: `outstanding_balance` stays
   principal only, and outstanding interest is reported beside it rather than
   inside it, so unpaid interest never enters net worth as an asset.
-- Clients (business workspaces) / people (personal), with the costs carried on
-  their behalf. Recurring money can name the payee it is paid to and the
-  client it is really for, on one of four terms: **own cost**, **at cost**,
-  **fixed price**, or **in retainer**. Transactions can be attributed to a client
-  so money coming back is matched against money fronted. Recovery accrues when a
-  cost is actually paid, not when it is scheduled, and the shortfall is
-  cumulative and floored at zero so a renewal settled late does not read as a
-  permanent leak. A recovered cost is still an expense and its recovery is still
-  income: the two are never netted in the ledger, only in the client view and in
-  the overhead split on the outgoings page.
+- Clients (business workspaces) / people (personal), with the costs carried on their
+  behalf. Recurring money can name the payee it is paid to and the client it is really
+  for, on one of four terms: **own cost**, **at cost**, **fixed price**, or **in
+  retainer**. Transactions can be attributed to a client so money coming back is matched
+  against money fronted. Recovery accrues when a cost is actually paid, not when it is
+  scheduled, and the shortfall is cumulative and floored at zero so a renewal settled
+  late does not read as a permanent leak. A recovered cost is still an expense and its
+  recovery is still income: the two are never netted in the ledger, only in the client
+  view. The Outgoings page splits the monthly total into your own overhead and what is
+  carried for others. A client's statement downloads as a PDF.
 - Debts and credits (credit card, loan, mortgage, overdraft, other) with balance
   snapshots, payments, and per-cycle **statements**: opening and closing balance,
-  interest and fees charged, minimum payment, and the interest rate that cycle
-  implies shown against the APR on file. When a statement prints several APRs at
-  once, interest can be split into per-APR lines (a 0% balance transfer next to
-  purchases), each with the rate it implies against its own APR, alongside a
-  single blended statement rate. Statement interest is reported as cost of
-  borrowing and is deliberately never added to expense totals — the payment is
-  already counted and the interest sits inside it.
-- Analytics: trend and category charts (Recharts), period filters, CSV export.
+  interest and fees charged, minimum payment, and the interest rate that cycle implies
+  shown against the APR on file. When a statement prints several APRs at once, interest
+  can be split into per-APR lines (a 0% balance transfer next to purchases), each with
+  the rate it implies against its own APR, alongside a single blended statement rate.
+  Statement interest is reported as cost of borrowing and is deliberately never added to
+  expense totals — the payment is already counted and the interest sits inside it. A
+  statement can be read from a PDF, CSV, or text file and checked before it is saved. A
+  debt can be linked to a liability account so one balance is not counted twice.
+- Analytics: a trend chart (Recharts) and category breakdowns, period filters,
+  comparison with the previous period or the same period a year earlier, and a category
+  CSV export.
+- Statements and exports: a week, month, or quarter of transactions as CSV or a
+  printable page; a whole workspace as JSON, or as a ZIP that includes attached files.
+- Notifications: an in-app inbox for money due within seven days, transactions to
+  review, budgets near or over their limit, and, once backup reporting is configured, a
+  validated backup that is missing or older than 48 hours. Email and Web Push delivery are optional and
+  need the operator to configure them and schedule the dispatcher.
 - Receipt scanning via any OpenAI-compatible vision endpoint, configured per user in
-  Settings, disabled by default; receipt images stored in S3-compatible storage when
-  configured.
+  Settings. It needs an endpoint, an API key (any value, for a local endpoint that
+  ignores it), **and** S3-compatible storage: the scan uploads the image before it
+  returns, so without storage it fails.
 - First-run onboarding card: workspace currency, optional first budget, optional first
   transaction.
 - Light/dark/system theming with dark as the default, toast notifications,
   `prefers-reduced-motion` honored.
 - Installable PWA; the service worker caches only static assets (icons, manifest,
-  favicon) and never authenticated pages or financial data.
+  favicon, and immutable build files) and never authenticated pages or financial data.
+- A separate mobile app in `mobile/` (Expo, iOS and Android), at an early stage. It
+  keeps its own local ledger on the device: accounts, quick entry, stewardship reserves,
+  and encrypted backup files. It does not connect to a Sika server or sync with the web
+  app, and CI does not build or test it.
 
 **Constraints:**
 
@@ -181,10 +228,10 @@ today; it is a position, not a measured market finding.)*
   who knows the token creates the first account. Empty-DB open signup is rejected
   because a public instance could be claimed by a bot before the operator arrives.
   The setup token is bootstrap authority, not a product role.
-- **Household sharing (shipped):** several identities on one workspace via
-  memberships and roles (owner / editor / viewer), provisioned by invitation.
-  A workspace is the books; members act as themselves on those books. Isolation
-  of money records is the workspace, not the owner.
+- **Household sharing (shipped):** several identities on one workspace via memberships
+  and roles (owner / editor / viewer), provisioned by invitation. A workspace is the
+  books; members sign in as themselves and hold a role on those books. Isolation of
+  money records is the workspace, not the owner.
 - **Vocabulary (do not conflate):**
   - *Isolated multi-user* = several private accounts on one server, each with their
     own workspaces (Firefly-style). Still not shared books. Not offered.
@@ -195,6 +242,7 @@ today; it is a position, not a measured market finding.)*
 
 - Whether isolated multi-user is ever offered, and what the mail-free provisioning
   path would be (likely operator CLI, not open registration).
+- What the mobile app is for.
 - Whether bank integration, when it arrives, is allowed to break the zero-third-party
   default (it would need to be opt-in to comply).
 
@@ -206,9 +254,9 @@ today; it is a position, not a measured market finding.)*
   shipped in `CHANGELOG.md`, the npm package, the PWA manifest, and the git remote. The
   local directory name `SurplusWise` is legacy and carries no authority.
 - MIT license, and attribution to TickIdeas Intl as the publishing org.
-- Voice as it stands in shipped copy: plain, concrete, unhyped. "Track your income,
-  expenses, and giving in one place. No clutter, no noise." No growth-hacking tone, no
-  exclamation marks, no financial-guru urgency.
+- Voice as it stands in shipped copy: plain, concrete, unhyped. "Sika is Twi for money.
+  It stays on your server, and it stays legible." No growth-hacking tone, no exclamation
+  marks, no financial-guru urgency.
 - Giving is named respectfully and never euphemized, ironized, or upsold.
 
 **Explicitly not binding:**
@@ -232,8 +280,8 @@ wallet glyph, `#3b82f6` blue, and Plus Jakarta Sans.)*
 ## Evidence on Hand
 
 - **Real:** the running application and its feature set; the public MIT repository and
-  CI; `README.md`, `CHANGELOG.md`, `docs/` (setup, migration, go-live checklist);
-  `prd.md` as origin document.
+  CI; `README.md`, `CHANGELOG.md`, `docs/` (setup, migration, backup and restore,
+  go-live checklist, roadmap); `prd.md` as origin document.
 - **Absent — must not be fabricated:** user counts, install counts, GitHub stars,
   testimonials, case studies, named customers, press, awards, funding, uptime figures,
   benchmark results, and any measured accuracy claim for receipt scanning.
@@ -241,8 +289,8 @@ wallet glyph, `#3b82f6` blue, and Plus Jakarta Sans.)*
   satisfaction) are **stated goals, never measured**. They may not appear anywhere
   user-facing as achievements.
 - There is no pricing, no plans, and no paid tier. Sika is free and self-hosted.
-- `jspdf` is a dependency but is imported nowhere. There is no PDF export; CSV is
-  the only way numbers leave the app. Do not describe PDF reporting as a feature
+- The only PDF is a client's statement. Reports export as CSV, and transaction
+  statements as CSV or a printable page. Do not describe PDF reporting as a feature
   until it exists.
 
 ## Product Principles
