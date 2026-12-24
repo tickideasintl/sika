@@ -23,6 +23,7 @@ import { useApiQuery, apiFetch } from "@/hooks/use-api";
 import type { ApiRecurringOutgoing } from "@/types";
 import { useToast } from "@/hooks/use-toast";
 import { formatCurrency } from "@/lib/utils";
+import { trailingMonthRange } from "@/lib/dashboard-period";
 import {
   formatDaysUntilDue,
   getCurrentUtcDate,
@@ -145,8 +146,9 @@ export function RecurringOutgoingsManagement() {
   const passThrough = data?.monthly_pass_through ?? 0;
 
   // Share of income is the one figure this endpoint cannot answer on its own.
+  const incomeRange = trailingMonthRange();
   const { data: analytics } = useApiQuery<{ totalIncome: number }>(
-    "/api/analytics?period=month"
+    `/api/analytics?period=custom&startDate=${incomeRange.startDate}&endDate=${incomeRange.endDate}`
   );
   const monthlyIncome = analytics?.totalIncome;
 

@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
     const budgets = await budgetsService.getWithSpending(
       workspaceId,
       period ?? undefined,
+      request.nextUrl.searchParams.get("date") ?? undefined,
     );
 
     return NextResponse.json({ budgets: budgets.map(toBudget) });

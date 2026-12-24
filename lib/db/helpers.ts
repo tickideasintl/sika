@@ -30,18 +30,47 @@ function parseUtcDate(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
 }
 
-function formatUtcDate(date: Date) {
+export function formatUtcDate(date: Date) {
   return date.toISOString().split("T")[0];
 }
 
-function addUtcDays(date: string, days: number) {
+export function addUtcDays(date: string, days: number) {
   const next = parseUtcDate(date);
   next.setUTCDate(next.getUTCDate() + days);
   return formatUtcDate(next);
 }
 
+/** Move by whole months, staying on the last day when the target month is shorter. */
+export function addUtcMonths(date: string, months: number) {
+  const current = parseUtcDate(date);
+  const year = current.getUTCFullYear();
+  const month = current.getUTCMonth() + months;
+  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return formatUtcDate(
+    new Date(Date.UTC(year, month, Math.min(current.getUTCDate(), lastDayOfMonth))),
+  );
+}
+
 /**
- * Resolve a named period to a concrete date range.
+ * The monthly cycles ending on `endDate`: one from `trailingMonths(today, 1)`,
+ * three from `trailingMonths(today, 3)`. Unlike a run of 30 days, each cycle
+ * holds a monthly payday or bill exactly once.
+ */
+export function trailingMonths(endDate: string, months: number): DateRange {
+  return { startDate: addUtcDays(addUtcMonths(endDate, -months), 1), endDate };
+}
+
+/** Calendar days a range covers, counting both ends. */
+export function countDays(range: DateRange) {
+  return Math.round(
+    (parseUtcDate(range.endDate).getTime() - parseUtcDate(range.startDate).getTime()) / 86_400_000,
+  ) + 1;
+}
+
+/**
+ * Resolve a named period to a concrete date range. Both ends are included, so
+ * a week is today and the six days before it, and a month is thirty days.
+ * A quarter and a year are whole months: three and twelve.
  * For "custom", startDate/endDate must be supplied by the caller.
  */
 export function getDateRange(
@@ -58,20 +87,18 @@ export function getDateRange(
   switch (period) {
     case "week":
     case "weekly":
-      start.setUTCDate(start.getUTCDate() - 7);
+      start.setUTCDate(start.getUTCDate() - 6);
       break;
     case "quarter":
     case "quarterly":
-      start.setUTCMonth(start.getUTCMonth() - 3);
-      break;
+      return trailingMonths(endDate, 3);
     case "year":
     case "yearly":
-      start.setUTCFullYear(start.getUTCFullYear() - 1);
-      break;
+      return trailingMonths(endDate, 12);
     case "month":
     case "monthly":
     default:
-      start.setUTCMonth(start.getUTCMonth() - 1);
+      start.setUTCDate(start.getUTCDate() - 29);
       break;
   }
 
@@ -79,25 +106,16 @@ export function getDateRange(
 }
 
 export function getPreviousDateRange(range: DateRange): DateRange {
-  const start = parseUtcDate(range.startDate);
-  const end = parseUtcDate(range.endDate);
-  const durationDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
   const previousEnd = addUtcDays(range.startDate, -1);
 
   return {
-    startDate: addUtcDays(previousEnd, -(durationDays - 1)),
+    startDate: addUtcDays(previousEnd, -(countDays(range) - 1)),
     endDate: previousEnd,
   };
 }
 
 function subtractUtcYear(date: string) {
-  const current = parseUtcDate(date);
-  const year = current.getUTCFullYear() - 1;
-  const month = current.getUTCMonth();
-  const lastDayOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const day = Math.min(current.getUTCDate(), lastDayOfMonth);
-
-  return formatUtcDate(new Date(Date.UTC(year, month, day)));
+  return addUtcMonths(date, -12);
 }
 
 export function getComparisonDateRange(

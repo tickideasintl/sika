@@ -1,14 +1,30 @@
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, min, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { transactions, debtPayments, debtStatements, debtsCredits, goals } from "@/db/schema";
+import {
+  transactions,
+  debtPayments,
+  debtStatements,
+  debtsCredits,
+  financialAccounts,
+  goals,
+} from "@/db/schema";
 import { getCostOfBorrowing } from "./debt-statements";
+import { balanceAt } from "./financial-accounts";
 import { getMonthlyTotal as getRecurringMonthlyTotal } from "./recurring-outgoings";
 import { getSafeToSpendReserves } from "./stewardship-allocations";
 import {
   analyticsQuerySchema,
   workspaceIdSchema,
 } from "./validation";
-import { getComparisonDateRange, getDateRange } from "./helpers";
+import {
+  addUtcDays,
+  addUtcMonths,
+  countDays,
+  formatUtcDate,
+  getComparisonDateRange,
+  getDateRange,
+  trailingMonths,
+} from "./helpers";
 import type { ComparisonMode, Period, DateRange } from "./helpers";
 
 // Re-export so existing consumers don't break
@@ -36,11 +52,20 @@ export interface MonthlyTrend {
   income: number;
 }
 
+export interface Runway {
+  /** Null when cash is not running down. */
+  days: number | null;
+  /** Whole months of balance history the pace is measured over. */
+  basisMonths: number;
+}
+
 export interface SpendingPrediction {
   projectedMonthlyExpenses: number;
   projectedMonthlyIncome: number;
-  daysOfRunway: number | null;
-  trendDirection: "improving" | "stable" | "declining";
+  /** Null when the records cannot support a figure. */
+  runway: Runway | null;
+  /** Null until there is a whole month of records before the latest one. */
+  trendDirection: "improving" | "stable" | "declining" | null;
   insight: string;
 }
 
@@ -174,86 +199,74 @@ function getPercentChange(current: number, previous: number) {
 
 // ─── Prediction helpers ─────────────────────────────────────────────────────
 
-async function getHistoricalMonthlyAverages(
-  workspaceId: string,
-  monthsBack: number = 3,
-): Promise<{ avgIncome: number; avgExpenses: number }> {
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - monthsBack);
+/** The day this workspace's records begin, or null when it has none. */
+async function getFirstRecordDate(workspaceId: string): Promise<string | null> {
+  const [[transaction], [payment]] = await Promise.all([
+    db
+      .select({ date: min(transactions.date) })
+      .from(transactions)
+      .where(eq(transactions.workspaceId, workspaceId)),
+    db
+      .select({ date: min(debtPayments.paidAt) })
+      .from(debtPayments)
+      .innerJoin(debtsCredits, eq(debtPayments.debtId, debtsCredits.id))
+      .where(eq(debtsCredits.workspaceId, workspaceId)),
+  ]);
 
-  const range = {
-    startDate: startDate.toISOString().split("T")[0],
-    endDate: endDate.toISOString().split("T")[0],
-  };
-
-  const where = and(
-    eq(transactions.workspaceId, workspaceId),
-    gte(transactions.date, range.startDate),
-    lte(transactions.date, range.endDate),
-  );
-
-  const typeTotals = await db
-    .select({
-      type: transactions.type,
-      total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
-    })
-    .from(transactions)
-    .where(where)
-    .groupBy(transactions.type);
-
-  let totalExpenses = 0;
-  let totalIncome = 0;
-
-  for (const row of typeTotals) {
-    const value = Number(row.total);
-    if (row.type === "expense") totalExpenses = value;
-    else if (row.type === "income") totalIncome = value;
-  }
-
-  const debtPaymentTotals = await db
-    .select({
-      paid: sql<string>`coalesce(sum(${debtPayments.amount}), 0)`,
-    })
-    .from(debtPayments)
-    .innerJoin(debtsCredits, eq(debtPayments.debtId, debtsCredits.id))
-    .where(
-      and(
-        eq(debtsCredits.workspaceId, workspaceId),
-        gte(debtPayments.paidAt, range.startDate),
-        lte(debtPayments.paidAt, range.endDate),
-      ),
-    );
-
-  totalExpenses += Number(debtPaymentTotals[0]?.paid ?? 0);
-
-  return {
-    avgIncome: totalIncome / monthsBack,
-    avgExpenses: totalExpenses / monthsBack,
-  };
+  return [transaction.date, payment.date].filter((date) => date !== null).sort()[0] ?? null;
 }
 
-function calculateSpendingPrediction(
-  currentPeriodIncome: number,
-  currentPeriodExpenses: number,
-  historicalAvgIncome: number,
-  historicalAvgExpenses: number,
-  daysInPeriod: number,
-): SpendingPrediction {
-  // Project monthly based on current period's daily rate, blended with historical average
-  const daysInMonth = 30;
-  const currentDailyIncome = currentPeriodIncome / daysInPeriod;
-  const currentDailyExpenses = currentPeriodExpenses / daysInPeriod;
+const HISTORY_MONTHS = 3;
+const CASH_ACCOUNT_TYPES = ["checking", "savings", "cash"] as const;
 
-  // Blend current period with historical (70% current, 30% historical)
-  const projectedMonthlyIncome =
-    currentDailyIncome * daysInMonth * 0.7 + historicalAvgIncome * 0.3;
-  const projectedMonthlyExpenses =
-    currentDailyExpenses * daysInMonth * 0.7 + historicalAvgExpenses * 0.3;
+/** Whole months up to `endDate` that begin on or after `firstDate`, at most three. */
+function monthsOfHistory(firstDate: string, endDate: string) {
+  let months = HISTORY_MONTHS;
+  while (months > 0 && trailingMonths(endDate, months).startDate < firstDate) months--;
+  return months;
+}
 
-  // Determine trend
-  const incomeTrend = projectedMonthlyIncome / historicalAvgIncome;
-  const expenseTrend = projectedMonthlyExpenses / historicalAvgExpenses;
+/**
+ * Compare the last month with up to three before it, whatever period the report
+ * shows. Only whole months the workspace has records for join the baseline, and
+ * without one there is no trend to report.
+ */
+async function getSpendingPrediction(
+  workspaceId: string,
+  firstRecordDate: string | null,
+  today: string,
+): Promise<SpendingPrediction> {
+  const baselineEnd = addUtcMonths(today, -1);
+  const baselineMonths = firstRecordDate ? monthsOfHistory(firstRecordDate, baselineEnd) : 0;
+
+  const [recent, runway] = await Promise.all([
+    getTotalsForRange(workspaceId, trailingMonths(today, 1)),
+    getRunway(workspaceId, today),
+  ]);
+
+  if (baselineMonths === 0) {
+    return {
+      projectedMonthlyExpenses: recent.totalExpenses,
+      projectedMonthlyIncome: recent.totalIncome,
+      runway,
+      trendDirection: null,
+      insight: "Not enough history yet to compare your spending with earlier months.",
+    };
+  }
+
+  const baseline = await getTotalsForRange(
+    workspaceId,
+    trailingMonths(baselineEnd, baselineMonths),
+  );
+  const baselineIncome = baseline.totalIncome / baselineMonths;
+  const baselineExpenses = baseline.totalExpenses / baselineMonths;
+
+  // Blend the latest month with the baseline (70% latest, 30% baseline)
+  const projectedMonthlyIncome = recent.totalIncome * 0.7 + baselineIncome * 0.3;
+  const projectedMonthlyExpenses = recent.totalExpenses * 0.7 + baselineExpenses * 0.3;
+
+  const incomeTrend = projectedMonthlyIncome / baselineIncome;
+  const expenseTrend = projectedMonthlyExpenses / baselineExpenses;
 
   let trendDirection: "improving" | "stable" | "declining";
   let insight: string;
@@ -272,21 +285,84 @@ function calculateSpendingPrediction(
     insight = "Spending and income are tracking normally.";
   }
 
-  // Calculate runway (how many months at current burn rate)
-  const monthlyNet = projectedMonthlyIncome - projectedMonthlyExpenses;
-  const daysOfRunway =
-    monthlyNet > 0
-      ? null // Positive cash flow = infinite runway
-      : monthlyNet < 0
-        ? Math.max(0, Math.round((currentPeriodIncome - currentPeriodExpenses) / (Math.abs(monthlyNet) / daysInMonth) * 30))
-        : null;
-
   return {
     projectedMonthlyExpenses: Math.round(projectedMonthlyExpenses * 100) / 100,
     projectedMonthlyIncome: Math.round(projectedMonthlyIncome * 100) / 100,
-    daysOfRunway,
+    runway,
     trendDirection,
     insight,
+  };
+}
+
+/**
+ * How long the money in cash accounts lasts at the pace it has been falling.
+ *
+ * Both halves come from account balances, so giving and card payments count and
+ * a payment also logged against a debt is not counted twice. Returns null when
+ * the balances cannot be trusted to show the whole picture: no cash account,
+ * under a month of balances, transactions left off every account, or debt
+ * payments, which carry no account and so may or may not be in a balance.
+ */
+async function getRunway(workspaceId: string, today: string): Promise<Runway | null> {
+  const accounts = await db
+    .select()
+    .from(financialAccounts)
+    .where(
+      and(
+        eq(financialAccounts.workspaceId, workspaceId),
+        eq(financialAccounts.accountClass, "asset"),
+        inArray(financialAccounts.accountType, [...CASH_ACCOUNT_TYPES]),
+      ),
+    );
+  if (!accounts.some((account) => account.isActive)) return null;
+
+  const firstOpening = accounts.map((account) => account.openingDate).sort()[0];
+  const basisMonths = monthsOfHistory(firstOpening, today);
+  if (basisMonths === 0) return null;
+  const range = trailingMonths(today, basisMonths);
+
+  const [[unassigned], [debtPayment]] = await Promise.all([
+    db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.workspaceId, workspaceId),
+          isNull(transactions.accountId),
+          ne(transactions.status, "pending"),
+          gte(transactions.date, range.startDate),
+          lte(transactions.date, today),
+        ),
+      )
+      .limit(1),
+    db
+      .select({ id: debtPayments.id })
+      .from(debtPayments)
+      .innerJoin(debtsCredits, eq(debtPayments.debtId, debtsCredits.id))
+      .where(
+        and(
+          eq(debtsCredits.workspaceId, workspaceId),
+          gte(debtPayments.paidAt, range.startDate),
+          lte(debtPayments.paidAt, today),
+        ),
+      )
+      .limit(1),
+  ]);
+  if (unassigned || debtPayment) return null;
+
+  const balances = await Promise.all(
+    accounts.map(async (account) => ({
+      isActive: account.isActive,
+      before: await balanceAt(account, addUtcDays(range.startDate, -1)),
+      now: await balanceAt(account, today),
+    })),
+  );
+  const available = balances.reduce((sum, { isActive, now }) => sum + (isActive ? now : 0), 0);
+  const fall = balances.reduce((sum, { before, now }) => sum + before - now, 0);
+
+  return {
+    days: fall < 0.01 ? null : Math.max(0, Math.floor((available * countDays(range)) / fall)),
+    basisMonths,
   };
 }
 
@@ -538,19 +614,16 @@ export async function getAnalytics(
   const previousNetBalance =
     previousTotals.totalIncome - previousTotals.totalExpenses - previousTotals.totalGivings;
 
-  // Calculate spending prediction
-  const { avgIncome: historicalAvgIncome, avgExpenses: historicalAvgExpenses } =
-    await getHistoricalMonthlyAverages(workspaceId);
-  const daysInPeriod = Math.max(1, Math.round(
-    (new Date(range.endDate).getTime() - new Date(range.startDate).getTime()) / (1000 * 60 * 60 * 24)
-  ));
-  const spendingPrediction = calculateSpendingPrediction(
-    totalIncome,
-    totalExpenses,
-    historicalAvgIncome,
-    historicalAvgExpenses,
-    daysInPeriod,
+  const firstRecordDate = await getFirstRecordDate(workspaceId);
+  const spendingPrediction = await getSpendingPrediction(
+    workspaceId,
+    firstRecordDate,
+    formatUtcDate(new Date()),
   );
+  const hasPreviousPeriod =
+    firstRecordDate !== null && firstRecordDate <= previousRange.startDate;
+  const compare = (current: number, previous: number) =>
+    hasPreviousPeriod ? getPercentChange(current, previous) : null;
 
   const costOfBorrowing = await getCostOfBorrowing(workspaceId, range);
 
@@ -587,11 +660,11 @@ export async function getAnalytics(
     previousPeriod: previousRange,
     comparisonMode,
     comparisons: {
-      expensesChange: getPercentChange(totalExpenses, previousTotals.totalExpenses),
-      givingsChange: getPercentChange(totalGivings, previousTotals.totalGivings),
-      incomeChange: getPercentChange(totalIncome, previousTotals.totalIncome),
-      netBalanceChange: getPercentChange(netBalance, previousNetBalance),
-      transactionCountChange: getPercentChange(transactionCount, previousTotals.transactionCount),
+      expensesChange: compare(totalExpenses, previousTotals.totalExpenses),
+      givingsChange: compare(totalGivings, previousTotals.totalGivings),
+      incomeChange: compare(totalIncome, previousTotals.totalIncome),
+      netBalanceChange: compare(netBalance, previousNetBalance),
+      transactionCountChange: compare(transactionCount, previousTotals.transactionCount),
     },
     outgoingPaymentsTotal,
     debtPaymentsTotal,

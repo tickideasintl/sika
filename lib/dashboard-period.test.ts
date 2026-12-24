@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   budgetApiPeriod,
   budgetBandTitle,
+  currentBudgetsPath,
   parseDashboardPeriod,
   registerHref,
 } from "./dashboard-period";
@@ -21,6 +22,19 @@ describe("budgetApiPeriod", () => {
     assert.equal(budgetApiPeriod("month"), "monthly");
     assert.equal(budgetApiPeriod("quarter"), "quarterly");
     assert.equal(budgetApiPeriod("year"), "yearly");
+  });
+});
+
+describe("currentBudgetsPath", () => {
+  it("asks for budgets covering the viewer's own date", () => {
+    assert.equal(
+      currentBudgetsPath("month", new Date(2026, 11, 1, 0, 30)),
+      "/api/budgets?period=monthly&date=2026-12-01",
+    );
+    assert.equal(
+      currentBudgetsPath("year", new Date(2026, 11, 31, 23, 30)),
+      "/api/budgets?period=yearly&date=2026-12-31",
+    );
   });
 });
 

@@ -1,5 +1,5 @@
 import { localDateString } from "@/lib/civil-date";
-import { getDateRange } from "@/lib/db/helpers";
+import { getDateRange, trailingMonths } from "@/lib/db/helpers";
 import type { DateRange } from "@/lib/db/helpers";
 
 export type DashboardPeriod = "week" | "month" | "quarter" | "year";
@@ -34,6 +34,16 @@ export function budgetApiPeriod(
 
 export function dashboardDateRange(period: DashboardPeriod, now?: Date): DateRange {
   return getDateRange(period, undefined, localDateString(now));
+}
+
+/** One monthly cycle ending today, so a monthly payday falls in it exactly once. */
+export function trailingMonthRange(now?: Date): DateRange {
+  return trailingMonths(localDateString(now), 1);
+}
+
+/** Budgets of the matching grain that cover the viewer's current date. */
+export function currentBudgetsPath(period: DashboardPeriod, now?: Date): string {
+  return `/api/budgets?period=${budgetApiPeriod(period)}&date=${localDateString(now)}`;
 }
 
 export function periodOption(period: DashboardPeriod) {

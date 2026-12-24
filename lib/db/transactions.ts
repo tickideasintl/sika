@@ -263,6 +263,9 @@ function buildWhere(workspaceId: string, filters: ListFilters) {
   return and(...conditions);
 }
 
+// Imported rows share a date and a creation time, so only the id makes the order total.
+const newestFirst = [desc(transactions.date), desc(transactions.createdAt), desc(transactions.id)];
+
 // ─── Service functions ───────────────────────────────────────────────────────
 
 /** Full list with optional filters, ordered newest-first. */
@@ -273,7 +276,7 @@ export async function list(workspaceId: string, filters: ListFilters = {}) {
     .select()
     .from(transactions)
     .where(buildWhere(workspaceId, validFilters))
-    .orderBy(desc(transactions.date));
+    .orderBy(...newestFirst);
 }
 
 /** Newest N transactions for the dashboard widget. */
@@ -284,7 +287,7 @@ export async function listRecent(workspaceId: string, limit = 5) {
     .select()
     .from(transactions)
     .where(eq(transactions.workspaceId, workspaceId))
-    .orderBy(desc(transactions.date))
+    .orderBy(...newestFirst)
     .limit(limit);
 }
 
@@ -306,7 +309,7 @@ export async function listPaginated(
     .select()
     .from(transactions)
     .where(buildWhere(workspaceId, validFilters))
-    .orderBy(desc(transactions.date))
+    .orderBy(...newestFirst)
     .limit(pageSize + 1) // fetch one extra to check hasMore
     .offset(page * pageSize);
 

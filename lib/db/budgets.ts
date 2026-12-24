@@ -6,6 +6,7 @@ import {
   budgetCreateSchema,
   budgetUpdateSchema,
   budgetPeriodSchema,
+  dateStringSchema,
   workspaceIdSchema,
 } from "./validation";
 import { computeBudgetUsage } from "./helpers";
@@ -231,31 +232,36 @@ export async function remove(workspaceId: string, id: string) {
 /**
  * Active budgets enriched with actual spending from transactions.
  * Matches the existing Convex `getWithSpending` shape.
+ *
+ * With `onDate`, returns the budgets whose dates cover that day instead. That
+ * includes one already copied forward: copying archives it, but it still
+ * applies until it ends.
  */
 export async function getWithSpending(
   workspaceId: string,
   period?: BudgetPeriod,
+  onDate?: string,
 ) {
   workspaceIdSchema.parse(workspaceId);
   if (period) budgetPeriodSchema.parse(period);
+  if (onDate !== undefined) dateStringSchema.parse(onDate);
 
-  // 1. Fetch active budgets
-  const conditions = [
-    eq(budgets.workspaceId, workspaceId),
-    eq(budgets.isActive, true),
-  ];
+  // 1. Fetch the budgets in force
+  const conditions = [eq(budgets.workspaceId, workspaceId)];
+  if (onDate === undefined) conditions.push(eq(budgets.isActive, true));
+  else conditions.push(lte(budgets.startDate, onDate), gte(budgets.endDate, onDate));
   if (period) conditions.push(eq(budgets.period, period));
 
-  const activeBudgets = await db
+  const matchingBudgets = await db
     .select()
     .from(budgets)
     .where(and(...conditions));
 
-  if (activeBudgets.length === 0) return [];
+  if (matchingBudgets.length === 0) return [];
 
   // 2. For each budget, compute the sum of matching transactions
   const results = await Promise.all(
-    activeBudgets.map(async (budget) => {
+    matchingBudgets.map(async (budget) => {
       const [{ total }] = await db
         .select({
           total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
