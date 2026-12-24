@@ -3,8 +3,9 @@
 import { localDateString } from "@/lib/civil-date";
 import { useMemo, useRef, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
-import { apiFetch } from "@/hooks/use-api";
+import { apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
+import { currencyLabel } from "@/lib/currency";
 import { formatCurrency } from "@/lib/utils";
 import type { DebtStatementImportField, DebtStatementImportPreview } from "@/lib/debt-statement-import";
 import { getReconciledPaymentShortfall, getStatementPaymentEvidence } from "@/lib/debt-statement-payments";
@@ -139,6 +140,7 @@ export function StatementDialog({
   onSaved,
 }: StatementDialogProps) {
   const { toast } = useToast();
+  const currency = useWorkspaceCurrency();
   const [saving, setSaving] = useState(false);
   const [recordStatementPayment, setRecordStatementPayment] = useState(true);
   const [alreadyInTransactions, setAlreadyInTransactions] = useState(paymentsInTransactions);
@@ -388,6 +390,12 @@ export function StatementDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {imported && !imported.currency.stated && (
+            <p className="rounded-xl border border-border/60 bg-muted/40 p-3 text-[12.5px]">
+              This statement does not say which currency it uses. Its amounts will be read as{" "}
+              <strong className="font-semibold">{currencyLabel(currency)}</strong>.
+            </p>
+          )}
           {Boolean(missing?.length) && (
             <p className="rounded-xl border border-border/70 bg-sunken p-3 text-[12.5px] text-muted-foreground">
               <span className="font-medium text-foreground">Not found: </span>

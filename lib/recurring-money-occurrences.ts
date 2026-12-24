@@ -21,6 +21,7 @@ import {
 } from "@/lib/db/validation";
 import { lockWorkspaceLedger, type LedgerReader } from "@/lib/db/ledger-lock";
 import { assertInWorkspace, assertDateIsOpen } from "@/lib/db/financial-accounts";
+import { getImportCurrency } from "@/lib/db/workspace-currency";
 import { ownerUserId } from "@/lib/db/workspaces";
 import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "@/lib/db/stewardship-allocations";
 import { formatUtcDate, getPeriodMonthFromDate } from "@/lib/outgoings-date";
@@ -142,6 +143,8 @@ export type ImportRequest =
       mode: "commit";
       accountId: string | null;
       candidates: ValidatedImportCandidate[];
+      /** The currency the candidates were read in, checked again before saving. */
+      currency?: string;
     };
 
 export interface ImportPreviewResult {
@@ -1137,6 +1140,9 @@ export function createRecurringMoneyOccurrences(
     const userId = await ownerUserId(workspaceId);
     return db.transaction(async (tx) => {
       await lockWorkspaceLedger(tx, workspaceId);
+      if (request.currency) {
+        await getImportCurrency(workspaceId, request.accountId, request.currency, tx);
+      }
       if (request.accountId) {
         const account = await assertInWorkspace(workspaceId, request.accountId, tx);
         for (const candidate of request.candidates) assertDateIsOpen(account, candidate.date);

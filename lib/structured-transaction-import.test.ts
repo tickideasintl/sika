@@ -109,3 +109,60 @@ PBroken
     assert.equal(detectTransactionImportFormat("statement.csv", "date,amount"), "csv");
   });
 });
+
+describe("structured import currencies and amounts", () => {
+  const ofx = (body: string) => `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>${body}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+  const row = (amount: string, extra = "") =>
+    `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260610<TRNAMT>${amount}<FITID>${amount}${extra}<NAME>Supplier</STMTTRN>`;
+
+  it("refuses an OFX statement in another currency and accepts it where it belongs", () => {
+    const text = ofx(`<CURDEF>USD<BANKTRANLIST>${row("-500.00")}`);
+    const refused = analyzeOfxImport(text, "GBP");
+    assert.equal(refused.validRowCount, 0);
+    assert.deepEqual(refused.previewRows[0].errors, ["In USD, not GBP"]);
+    const accepted = analyzeOfxImport(text, "USD");
+    assert.equal(accepted.validRows[0].amount, 500);
+    assert.equal(accepted.unstatedCurrencyRows, 0);
+  });
+
+  it("finds a currency written on the line after its tag", () => {
+    const result = analyzeOfxImport(ofx(`<CURDEF>\n  USD\n</CURDEF><BANKTRANLIST>${row("-500.00")}`), "GBP");
+    assert.deepEqual(result.foreignCurrencies, [{ currency: "USD", rows: 1 }]);
+  });
+
+  it("tells a transaction's own currency from the one it was converted from, and keeps statements apart", () => {
+    const symbol = (tag: string) => `<${tag}><CURRATE>1.25<CURSYM>USD</${tag}>`;
+    const text = ofx(`<CURDEF>GBP<BANKTRANLIST>${row("-1.00", symbol("ORIGCURRENCY"))}${row("-2.00", symbol("CURRENCY"))}`)
+      + ofx(`<BANKTRANLIST>${row("-3.00")}`)
+      + ofx(`<CURDEF>EUR<BANKTRANLIST>${row("-4.00")}`);
+    const result = analyzeOfxImport(text, "GBP");
+    assert.deepEqual(result.validRows.map((item) => item.amount), [1, 3]);
+    assert.deepEqual(result.foreignCurrencies, [{ currency: "USD", rows: 1 }, { currency: "EUR", rows: 1 }]);
+    assert.equal(result.unstatedCurrencyRows, 1);
+  });
+
+  it("refuses an OFX decimal comma instead of reading it a hundred times too large", () => {
+    const result = analyzeOfxImport(ofx(`<CURDEF>GBP<BANKTRANLIST>${row("-12,50")}${row("-1,234.56")}`), "GBP");
+    assert.match(result.previewRows[0].errors[0], /could not be read safely/);
+    assert.deepEqual(result.validRows.map((item) => item.amount), [1234.56]);
+  });
+
+  it("refuses CAMT.053 entries by their own currency, or the account's when they have none", () => {
+    const entry = (amount: string) =>
+      `<Ntry>${amount}<CdtDbtInd>DBIT</CdtDbtInd><BookgDt><Dt>2026-06-11</Dt></BookgDt></Ntry>`;
+    const camt = (account: string, ...amounts: string[]) =>
+      `<Document><BkToCstmrStmt><Stmt><Acct>${account}</Acct>${amounts.map(entry).join("")}</Stmt></BkToCstmrStmt></Document>`;
+    const mixed = analyzeCamt053Import(camt("<Ccy>GBP</Ccy>", '<Amt Ccy="USD">500.00</Amt>', '<Amt Ccy="GBP">20.00</Amt>'), "GBP");
+    assert.deepEqual(mixed.validRows.map((item) => item.amount), [20]);
+    assert.deepEqual(mixed.previewRows[0].errors, ["In USD, not GBP"]);
+    assert.equal(analyzeCamt053Import(camt("<Ccy>USD</Ccy>", "<Amt>500.00</Amt>"), "GBP").validRowCount, 0);
+    assert.equal(analyzeCamt053Import(camt("", "<Amt>500.00</Amt>"), "GBP").unstatedCurrencyRows, 1);
+  });
+
+  it("reports that QIF names no currency, and refuses one written beside an amount", () => {
+    const qif = (amount: string) => `!Type:Bank\nD6/15/2026\nT${amount}\nPSupplier\n^`;
+    assert.equal(analyzeQifImport(qif("-500.00"), "GBP").unstatedCurrencyRows, 1);
+    assert.equal(analyzeQifImport(qif("-$500.00"), "GBP").validRowCount, 0);
+    assert.equal(analyzeQifImport(qif("-1.234,56"), "GBP").validRowCount, 0);
+  });
+});

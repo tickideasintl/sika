@@ -91,6 +91,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return () => bindWorkspace(null);
   }, [activeWorkspace, scope]);
 
+  // Amounts already on screen keep the old currency until their screens reload.
+  // Drafts survive, because the workspace itself has not changed.
+  const currency = activeWorkspace?.currency ?? null;
+  const shown = useRef({ scope, currency });
+  useEffect(() => {
+    const previous = shown.current;
+    shown.current = { scope, currency };
+    if (previous.scope === scope && previous.currency !== currency) {
+      window.dispatchEvent(new Event("workspace-changed"));
+    }
+  }, [scope, currency]);
+
   const fetchWorkspaces = useCallback(async () => {
     const version = ++requestVersion.current;
     if (selectedId.current === undefined) selectedId.current = getStoredWorkspaceId();

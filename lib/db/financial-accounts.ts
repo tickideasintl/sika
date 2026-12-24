@@ -182,34 +182,37 @@ export async function create(workspaceId: string, input: CreateInput) {
   workspaceIdSchema.parse(workspaceId);
   const validInput = financialAccountCreateSchema.parse(input);
   const userId = await ownerUserId(workspaceId);
-  const [workspace] = await db
-    .select({ currency: workspaces.currency })
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId))
-    .limit(1);
-  if (!workspace) throw new Error("Workspace not found or unauthorized");
-  if (validInput.currency !== workspace.currency) {
-    throw new Error(`Account currency must match the workspace currency (${workspace.currency})`);
-  }
+  return db.transaction(async (tx) => {
+    // Holds the currency still until the account that copies it is saved.
+    const [workspace] = await tx
+      .select({ currency: workspaces.currency })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for("key share");
+    if (!workspace) throw new Error("Workspace not found or unauthorized");
+    if (validInput.currency !== workspace.currency) {
+      throw new Error(`Account currency must match the workspace currency (${workspace.currency})`);
+    }
 
-  const now = new Date();
-  const [row] = await db
-    .insert(financialAccounts)
-    .values({
-      id: genId(),
-      userId,
-      workspaceId,
-      name: validInput.name,
-      accountClass: validInput.accountClass,
-      accountType: validInput.accountType,
-      currency: validInput.currency,
-      openingBalance: String(validInput.openingBalance),
-      openingDate: validInput.openingDate,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-  return row;
+    const now = new Date();
+    const [row] = await tx
+      .insert(financialAccounts)
+      .values({
+        id: genId(),
+        userId,
+        workspaceId,
+        name: validInput.name,
+        accountClass: validInput.accountClass,
+        accountType: validInput.accountType,
+        currency: validInput.currency,
+        openingBalance: String(validInput.openingBalance),
+        openingDate: validInput.openingDate,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return row;
+  });
 }
 
 export async function update(
@@ -256,6 +259,11 @@ export async function createTransfer(
       assertInWorkspace(workspaceId, validInput.fromAccountId, tx),
       assertInWorkspace(workspaceId, validInput.toAccountId, tx),
     ]);
+    if (fromAccount.currency !== toAccount.currency) {
+      throw new Error(
+        `These accounts are labelled ${fromAccount.currency} and ${toAccount.currency}. The workspace owner can correct the currency label in Settings, then record the transfer.`,
+      );
+    }
     assertDateIsOpen(fromAccount, validInput.date);
     assertDateIsOpen(toAccount, validInput.date);
 

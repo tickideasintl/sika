@@ -5,7 +5,7 @@ import { db } from "@/db/client";
 import { financialAccounts, transactions, users, workspaces } from "@/db/schema";
 import { statementHtml } from "@/lib/transaction-statement";
 import { getTransactionStatement } from "./transaction-statement";
-import { update as updateWorkspace } from "./workspaces";
+import { correctCurrencyLabel } from "./workspace-currency";
 
 describe("transaction statement query", { skip: !process.env.DATABASE_URL }, () => {
   it("includes both bounds, ignores other workspaces, and keeps empty periods", async () => {
@@ -37,7 +37,7 @@ describe("transaction statement query", { skip: !process.env.DATABASE_URL }, () 
         { ...base, id: crypto.randomUUID(), date: "2024-03-01" },
       ]);
 
-      await updateWorkspace(userId, workspaceId, { currency: "GBP" });
+      await correctCurrencyLabel(userId, workspaceId, { currency: "GBP" });
       const range = {
         startDate: "2024-02-01", endDate: "2024-02-29",
       };

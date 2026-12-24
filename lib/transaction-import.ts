@@ -1,4 +1,6 @@
+import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { transactionCreateSchema } from "@/lib/db/validation";
+import { checkCurrencies, currencyInHeading, namesOneCurrency, readFileAmount, UnreadableAmountError, type FileAmount } from "@/lib/file-currency";
 
 export type TransactionImportField =
   | "date"
@@ -25,6 +27,10 @@ export interface TransactionImportPreviewRow {
   normalized: Omit<TransactionImportValidatedRow, "lineNumber"> | null;
   valid: boolean;
   errors: string[];
+  /** The currency this row states, when it is not the one it would be read as. */
+  foreignCurrency: string | null;
+  /** Whether the file names the currency of this row. */
+  currencyStated: boolean;
 }
 
 export interface TransactionImportValidatedRow {
@@ -50,6 +56,35 @@ export interface TransactionImportAnalysis {
   validRowCount: number;
   invalidRowCount: number;
   missingRequiredMappings: TransactionImportField[];
+  /** Rows refused because they state another currency. */
+  foreignCurrencies: { currency: string; rows: number }[];
+  /** Rows that can be imported but whose currency the file does not name. */
+  unstatedCurrencyRows: number;
+}
+
+/** What the review needs to say about currency, for any format. */
+export function summarizeCurrencies(previewRows: TransactionImportPreviewRow[]) {
+  const foreign = new Map<string, number>();
+  for (const { foreignCurrency } of previewRows) {
+    if (foreignCurrency) foreign.set(foreignCurrency, (foreign.get(foreignCurrency) ?? 0) + 1);
+  }
+  return {
+    foreignCurrencies: [...foreign].map(([currency, rows]) => ({ currency, rows })),
+    unstatedCurrencyRows: previewRows.filter((row) => row.valid && !row.currencyStated).length,
+  };
+}
+
+/** Why rows in another currency are left out, or null when there are none. */
+export function foreignCurrencyMessage(
+  { foreignCurrencies, totalRows }: Pick<TransactionImportAnalysis, "foreignCurrencies" | "totalRows">,
+  currency: string,
+) {
+  if (foreignCurrencies.length === 0) return null;
+  const refused = foreignCurrencies.reduce((sum, item) => sum + item.rows, 0);
+  const named = foreignCurrencies.map((item) => item.currency).join(", ");
+  return refused === totalRows
+    ? `This file is in ${named}, but this workspace is in ${currency}. Sika does not convert amounts, so it cannot be imported here.`
+    : `${refused} of ${totalRows} rows ${refused === 1 ? "is" : "are"} in ${named}. This workspace is in ${currency} and Sika does not convert amounts, so ${refused === 1 ? "that row" : "those rows"} will not be imported.`;
 }
 
 const REQUIRED_FIELDS: TransactionImportField[] = ["date", "amount"];
@@ -118,15 +153,26 @@ function parseTags(value: string) {
     .filter(Boolean);
 }
 
-function parseAmount(value: string) {
-  const trimmed = value.trim();
-  const parenthesized = /^\(.*\)$/.test(trimmed);
-  const numeric = trimmed
-    .replace(/^\((.*)\)$/, "$1")
-    .replace(/[^0-9.,+-]/g, "")
-    .replace(/,/g, "");
-  const amount = Number.parseFloat(numeric);
-  return parenthesized ? -amount : amount;
+const CURRENCY_COLUMNS = ["currency", "ccy", "account currency", "statement currency"];
+
+/** The column naming the currency of an amount column, preferring its own pair ("Source amount" and "Source currency"). */
+function currencyColumnFor(headers: string[], amountHeader: string) {
+  const columns = new Map(headers.map((header) => [normalizeHeader(header).replace(/ code$/, ""), header]));
+  const base = normalizeHeader(amountHeader);
+  const paired = base.replace(/\b(?:amount|value|total)\b.*$/, "currency");
+  const names = [...(paired === base ? [] : [paired]), ...CURRENCY_COLUMNS];
+  // Beside a billed amount, the transaction's currency is only what the shop charged in.
+  if (!/\b(?:billing|billed|settlement|settled|converted)\b/.test(base)) names.push("transaction currency");
+  const name = names.find((item) => columns.has(item));
+  return name === undefined ? undefined : columns.get(name);
+}
+
+/** An unquoted "12,50" or "1,234.56" is split over two columns, pushing the row past the header. */
+function amountIsSplit(headers: string[], values: string[], amountHeader: string) {
+  const index = headers.indexOf(amountHeader);
+  return values.length > headers.length
+    && /\d$/.test(values[index] ?? "") && !/[.,]/.test(values[index])
+    && /^(?:\d{1,2}|\d{3}(?:\.\d{1,2})?)$/.test(values[index + 1] ?? "");
 }
 
 export function inferMappings(headers: string[]): TransactionImportMapping {
@@ -178,17 +224,29 @@ function mapRow(
   return { source, mapped };
 }
 
+interface MappedRowResult {
+  row?: Omit<TransactionImportValidatedRow, "lineNumber">;
+  errors: string[];
+  foreignCurrency?: string | null;
+  currencyStated?: boolean;
+}
+
 function validateMappedRow(
-  mapped: Partial<Record<TransactionImportField, string>>,
-): { row?: Omit<TransactionImportValidatedRow, "lineNumber">; errors: string[] } {
+  headers: string[],
+  values: string[],
+  mappings: TransactionImportMapping,
+  { source, mapped }: ReturnType<typeof mapRow>,
+  currency: string,
+): MappedRowResult {
   const errors: string[] = [];
 
   if (!mapped.date?.trim()) {
     errors.push("Missing date");
   }
   const hasAmount = Boolean(mapped.amount?.trim());
-  const hasDebit = Boolean(mapped.debit?.trim());
-  const hasCredit = Boolean(mapped.credit?.trim());
+  // Exports often fill the unused side with a dash.
+  const hasDebit = /\d/.test(mapped.debit ?? "");
+  const hasCredit = /\d/.test(mapped.credit ?? "");
   if (!hasAmount && !hasDebit && !hasCredit) {
     errors.push("Missing amount, debit, or credit");
   }
@@ -200,17 +258,48 @@ function validateMappedRow(
     return { errors };
   }
 
+  const fields = hasAmount ? ["amount" as const] : [...(hasDebit ? ["debit" as const] : []), ...(hasCredit ? ["credit" as const] : [])];
+  const named = fields.flatMap((field) => {
+    const header = mappings[field] ?? "";
+    const heading = currencyInHeading(header);
+    // Beside "GBP amount", a currency column describes the original purchase.
+    if (heading && namesOneCurrency(heading)) return [heading];
+    const column = currencyColumnFor(headers, header);
+    return [heading, column === undefined ? null : source[column]];
+  });
+  const read: Partial<Record<TransactionImportField, FileAmount>> = {};
+  let unreadable: string | null = null;
+  for (const field of fields) {
+    try {
+      const raw = mapped[field] ?? "";
+      if (amountIsSplit(headers, values, mappings[field] ?? "")) {
+        throw new UnreadableAmountError(`${raw},${values[headers.indexOf(mappings[field] ?? "") + 1]}`);
+      }
+      read[field] = readFileAmount(raw);
+    } catch (error) {
+      if (!(error instanceof UnreadableAmountError)) throw error;
+      unreadable = error.message;
+    }
+  }
+  const check = checkCurrencies(
+    [...named, ...Object.values(read).flatMap((item) => item.currencies)],
+    currency,
+  );
+  const stated = { foreignCurrency: check.foreign, currencyStated: check.stated };
+  if (check.foreign) return { errors: [`In ${check.foreign}, not ${currency}`], ...stated };
+  if (unreadable) return { errors: [unreadable], ...stated };
+
   let amount: number;
   let inferredType: "expense" | "income";
   if (hasAmount) {
-    const signedAmount = parseAmount(mapped.amount ?? "");
+    const signedAmount = read.amount!.value;
     amount = Math.abs(signedAmount);
     inferredType = signedAmount < 0 ? "expense" : "income";
   } else {
-    const debit = hasDebit ? Math.abs(parseAmount(mapped.debit ?? "")) : 0;
-    const credit = hasCredit ? Math.abs(parseAmount(mapped.credit ?? "")) : 0;
+    const debit = Math.abs(read.debit?.value ?? 0);
+    const credit = Math.abs(read.credit?.value ?? 0);
     if (debit > 0 && credit > 0) {
-      return { errors: ["A row cannot contain both debit and credit amounts"] };
+      return { errors: ["A row cannot contain both debit and credit amounts"], ...stated };
     }
     amount = debit || credit;
     inferredType = debit > 0 ? "expense" : "income";
@@ -221,7 +310,7 @@ function validateMappedRow(
     try {
       type = normalizeType(mapped.type);
     } catch (error) {
-      return { errors: [error instanceof Error ? error.message : "Invalid type"] };
+      return { errors: [error instanceof Error ? error.message : "Invalid type"], ...stated };
     }
   }
 
@@ -241,6 +330,7 @@ function validateMappedRow(
   if (!parsed.success) {
     return {
       errors: parsed.error.issues.map((issue) => issue.message),
+      ...stated,
     };
   }
 
@@ -253,12 +343,14 @@ function validateMappedRow(
       receiptStorageId: null,
     },
     errors: [],
+    ...stated,
   };
 }
 
 export function analyzeTransactionImport(
   text: string,
   mappingOverrides?: TransactionImportMapping,
+  currency: string = DEFAULT_CURRENCY,
 ): TransactionImportAnalysis {
   const { headers, rows } = parseCsv(text);
   const mappings = { ...inferMappings(headers), ...mappingOverrides };
@@ -274,7 +366,8 @@ export function analyzeTransactionImport(
 
   for (const row of rows) {
     const mappedRow = mapRow(headers, row.values, mappings);
-    const { row: validRow, errors } = validateMappedRow(mappedRow.mapped);
+    const { row: validRow, errors, foreignCurrency = null, currencyStated = false } =
+      validateMappedRow(headers, row.values, mappings, mappedRow, currency);
     const previewRow: TransactionImportPreviewRow = {
       lineNumber: row.lineNumber,
       source: mappedRow.source,
@@ -282,6 +375,8 @@ export function analyzeTransactionImport(
       normalized: validRow ?? null,
       valid: errors.length === 0,
       errors,
+      foreignCurrency,
+      currencyStated,
     };
 
     previewRows.push(previewRow);
@@ -303,6 +398,7 @@ export function analyzeTransactionImport(
     validRowCount: validRows.length,
     invalidRowCount: previewRows.length - validRows.length,
     missingRequiredMappings,
+    ...summarizeCurrencies(previewRows),
   };
 }
 

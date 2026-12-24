@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as onboardingService from "@/lib/db/onboarding";
+import { WorkspaceCurrencyError } from "@/lib/db/workspace-currency";
 import { ZodError } from "zod";
 
 export async function GET() {
@@ -37,6 +38,9 @@ export async function POST(request: NextRequest) {
         { error: error.issues[0]?.message ?? "Validation error" },
         { status: 400 },
       );
+    }
+    if (error instanceof WorkspaceCurrencyError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to complete onboarding" },

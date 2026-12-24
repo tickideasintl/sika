@@ -108,10 +108,12 @@ today; it is a position, not a measured market finding.)*
   in Settings. A forgotten password is reset by an emailed link when SMTP is configured,
   or by the operator with `node reset-password.mjs <email>` in the container.
 - Workspaces: `personal` and `business` types, multiple allowed, each with one home
-  currency that every total and report uses. Isolation of the books is the workspace, not
-  the owner. Members sign in as themselves and the server checks their role on each
-  workspace request, but the rows they add are stored under the workspace owner, so the
-  ledger does not show who entered what. Only
+  currency that every total and report uses. It is fixed once the workspace holds money
+  records. The owner can correct a wrongly chosen one in Settings, which relabels the
+  workspace, its accounts, and its giving reserves together and converts nothing.
+  Isolation of the books is the workspace, not the owner. Members sign in as themselves
+  and the server checks their role on each workspace request, but the rows they add are
+  stored under the workspace owner, so the ledger does not show who entered what. Only
   review assignment and review history name the person. Most screens show a viewer the
   same controls as an editor; the server refuses the write.
 - Transactions: `income`, `expense`, `giving`; CRUD, search, type/category/date-range
@@ -120,7 +122,9 @@ today; it is a position, not a measured market finding.)*
   status. A payment in another currency keeps the original currency, the original
   amount, and any fee included in the home amount; the rate is worked out from them.
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
-  CAMT.053, with saved import profiles, a preview, and a duplicate check. Transaction
+  CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
+  another currency, or an amount with more than one reading, are refused; when a file
+  names no currency, the review says which one it will be read as. Transaction
   rules can set category, tags, client, and reviewed state on future imports.
   Transactions flagged for review can be assigned to a member, and each review change is
   kept as history.
@@ -228,7 +232,9 @@ today; it is a position, not a measured market finding.)*
   opt-in. This is a product commitment, not a current convenience.
   *(Decided during init at the user's request.)*
 - Each workspace has one home currency, from a fixed list of 10 (GBP default, plus USD,
-  EUR, NGN, KES, ZAR, CAD, AUD, GHS, INR). Every amount is in it. A transaction can also
+  EUR, NGN, KES, ZAR, CAD, AUD, GHS, INR), kept as `SUPPORTED_CURRENCIES` in
+  `packages/core/src/money.ts`. A workspace that already has another one keeps it. Every
+  amount is in the home currency. A transaction can also
   record what was sent or received in any current ISO currency, but totals never convert:
   they add the home amount the user entered. Accounts, budgets, debts, loans, and
   investments are home currency only, and Sika does not look up exchange rates.

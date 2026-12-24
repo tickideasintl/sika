@@ -1,4 +1,5 @@
 import { requireAuth } from "@/lib/auth-server";
+import { WorkspaceCurrencyError } from "@/lib/db/workspace-currency";
 import * as wsService from "@/lib/db/workspaces";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
@@ -64,6 +65,9 @@ export async function PUT(
         { error: error.issues[0]?.message ?? "Validation error" },
         { status: 400 },
       );
+    }
+    if (error instanceof WorkspaceCurrencyError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.includes("not found")) {
       return NextResponse.json({ error: error.message }, { status: 404 });
