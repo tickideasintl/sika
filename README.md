@@ -146,7 +146,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Loans to other people with repayments and monthly interest
 - ✅ Costs carried for clients or people, with a PDF statement for each
 - ✅ Projects for client work, with expected profit, dollar supplier prices, and partner shares
-- ✅ VAT for UK businesses on the standard scheme, with a guide to what to set aside. Reports, budgets, and giving leave it out
+- ✅ VAT for UK businesses on the standard scheme, with a guide to what to set aside. It counts payments, not invoices, so it is not a VAT return. Reports, budgets, and giving leave it out
 - ✅ Savings goals and dated sinking funds
 - ✅ Investments and net worth
 

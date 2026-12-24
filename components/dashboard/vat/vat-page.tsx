@@ -60,8 +60,9 @@ function WorkedOut({ vat }: { vat: ApiVatPosition }) {
 
 const InvoiceNote = () => (
   <p className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px]">
-    Most businesses owe VAT once they send an invoice, even if the client has not paid. Sika only knows about payments,
-    so your VAT return can be higher or lower than this.
+    Unless you use HMRC&apos;s Cash Accounting Scheme, you normally owe VAT from when you invoice, even if you have not
+    been paid. Sika counts it only when the money moves, so this page can show less than you owe. Work out your return
+    from your invoices.
   </p>
 );
 

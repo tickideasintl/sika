@@ -4,9 +4,10 @@
  * - misdated: an earlier import of this row, with day and month swapped
  * - transfer: a recorded transfer whose side in this account has no file row yet
  * - payment: a transaction typed into this account
+ * - unassigned: a transaction typed in without an account
  * - side: the matching transaction in another account, so together a transfer
  */
-export type MatchKind = "misdated" | "transfer" | "payment" | "side";
+export type MatchKind = "misdated" | "transfer" | "payment" | "unassigned" | "side";
 
 export interface MatchOption {
   /** The kind and the record it points at, such as "side:<transaction id>". */
@@ -51,7 +52,7 @@ export function feeFingerprint(fingerprint: string) {
   return `${fingerprint}:fee`;
 }
 
-const RANK: Record<MatchKind, number> = { misdated: 0, transfer: 1, payment: 2, side: 3 };
+const RANK: Record<MatchKind, number> = { misdated: 0, transfer: 1, payment: 2, unassigned: 3, side: 4 };
 
 /** Payments a few days apart can be the same one: banks post later than people type. */
 export const MATCH_WINDOW_DAYS = 5;

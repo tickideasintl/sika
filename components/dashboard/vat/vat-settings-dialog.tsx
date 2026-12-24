@@ -143,7 +143,9 @@ export function VatSettingsDialog({
                 </p>
               </div>
               <p className="text-xs text-muted-foreground">
-                The VAT page is a guide, not a VAT return, and Sika does not file anything. It does not cover partly
+                The VAT page is a guide, not a VAT return, and Sika does not file anything. It counts VAT when the money
+                moves. Unless you use HMRC&apos;s Cash Accounting Scheme, you normally owe it from when you invoice, so the
+                page can show less than you owe. Work out your return from your invoices. Sika does not cover partly
                 exempt sales, second-hand margin schemes or sales taxed in another country.
                 {!isOn && " Once a payment or a project price has VAT, it cannot be turned off."}
               </p>

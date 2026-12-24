@@ -127,8 +127,9 @@ today; it is a position, not a measured market finding.)*
   are different answers, and payments to and from HMRC have their own mark. The VAT page
   adds up payments dated from the start date and shows roughly what to set aside, how it
   was worked out, and which payments need checking. It is a guide based on payments, not
-  a VAT return, and Sika files nothing. VAT cannot be turned off once recorded or while a
-  project price uses it. Reports, budgets, projected income, safe to spend, and
+  a VAT return, and Sika files nothing. Outside HMRC's Cash Accounting Scheme, VAT is
+  normally owed from the invoice, so the page can show less than is owed, and says so.
+  VAT cannot be turned off once recorded or while a project price uses it. Reports, budgets, projected income, safe to spend, and
   stewardship allocations count each payment without its VAT, so payments to and from
   HMRC count as nothing and a payment nobody has checked counts in full. Safe to spend
   also takes off a refund HMRC still owes. Account balances, days of runway, matching,
@@ -155,8 +156,9 @@ today; it is a position, not a measured market finding.)*
   names no currency, the review says which one it will be read as. When every date fits
   both day first and month first, the review shows the reading and lets the user switch.
   A row can be recorded as a transfer with another account. Sika asks whether a row is
-  the other side of a transfer, or a payment already typed in, and imports nothing until
-  each question is answered. A fee on a transferred row is recorded as spending, apart
+  the other side of a transfer, or a payment already typed in, whether in the same
+  account or with none yet, which then joins the account. It imports nothing until each
+  question is answered. A fee on a transferred row is recorded as spending, apart
   from the transfer. Column layouts for Wise and Revolut statements are built
   in but have not been checked against files from either company. Transaction
   rules can set category, tags, client, and reviewed state on future imports.

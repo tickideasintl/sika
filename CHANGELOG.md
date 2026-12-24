@@ -70,11 +70,11 @@ counting as income and spending.
   spending.** When you check a file, each row can be marked as a transfer to or from
   another of your accounts. If the other side is already in Sika, it asks whether
   they are the same transfer and records it once, whichever file you import first
-- Sika also asks when a row looks like a payment you typed in: same account, same
-  amount, same direction, within five days. Saying yes keeps your entry, with its
-  category and VAT. Nothing is matched until you say so, and the import waits until
-  every question is answered. A payment recorded without an account is not offered, so
-  choose the account when you type one in
+- Sika also asks when a row looks like a payment you typed in: same amount, same
+  direction, within five days, and either in the same account or with no account yet.
+  Saying yes keeps your entry, with its category, VAT, project, and client. If it had no
+  account, it is put in the one you are importing into. Nothing is matched until you say
+  so, and the import waits until every question is answered
 - **Change to a transfer** on a transaction puts right a top-up that was imported as
   spending and income. Sika says why when a transaction has to stay as it is, for
   example because it has VAT recorded or belongs to a client. A balance you have
@@ -104,8 +104,10 @@ counting as income and spending.
   payment nobody has looked at yet says **VAT not checked**, which is different from
   **No VAT**
 - The new **VAT** page shows roughly what to set aside, how it is worked out, and
-  which payments still need checking. It is a guide, not a VAT return. It is based on
-  payments rather than invoices, so your return can be higher or lower
+  which payments still need checking. It is a guide, not a VAT return
+- **The VAT page can show less than you owe.** Unless you use HMRC's Cash Accounting
+  Scheme, you normally owe VAT from when you invoice, and Sika counts it only when the
+  money moves. Work out your return from your invoices
 - Payments to and from HMRC have their own mark, so paying your VAT bill lowers what
   you owe. You can add one on the VAT page, or mark one that is already in
   Transactions

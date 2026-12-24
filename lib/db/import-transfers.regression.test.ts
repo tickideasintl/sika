@@ -753,6 +753,162 @@ describe("importing transfers", { skip: process.env.DATABASE_URL ? false : "requ
     });
   });
 
+  describe("with payments typed in without an account", () => {
+    const FILE = `Date,Amount,Notes
+2026-06-10,-60.00,LABELS
+2026-06-10,-410.25,SHENZHEN
+2026-06-10,1440.00,CLIENT LTD
+2026-06-10,-35.00,STATIONERY
+2026-06-10,250.00,HOTEL LTD`;
+
+    const withTyped = async () => {
+      const b = await books();
+      await updateVatSettings(userId, b.id, { startDate: "2026-06-01", openingBalance: 0 });
+      const project = await projectsService.create(b.id, {
+        name: "HDMI TV stick",
+        product: {
+          name: "HDMI TV stick", quantity: 100, unitPrice: 24, vatMode: "plus", vatRateBasisPoints: 2000,
+          supplier: { unitPrice: 10, currency: "USD", rate: 0.8, vatMode: "none" },
+        },
+      });
+      const labels = await projectsService.addCost(b.id, project, {
+        group: "other", name: "Labels", plannedAmount: 100, vatMode: "plus", vatRateBasisPoints: 2000,
+      });
+      const supplier = (await projectsService.get(b.id, project)).costs.find(({ id }) => id !== labels)!.id;
+      const client = await clientsService.create(b.id, { name: "Hotel Ltd" });
+      const type = (input: Partial<txService.CreateInput>) => txService.create(b.id, {
+        amount: 60, date: "2026-06-08", type: "expense", category: "Project costs", ...input,
+      });
+      const typed = [
+        await type({ vatAmount: 10, projectId: project, projectCostId: labels }),
+        await type({
+          amount: 410.25, status: "pending", projectId: project, projectCostId: supplier,
+          originalCurrency: "USD", originalAmount: 500, feeAmount: 2.25,
+        }),
+        await type({ amount: 1440, vatAmount: 240, type: "income", category: "Sales", projectId: project }),
+        await type({ amount: 35, category: "Office" }),
+        await type({ amount: 250, type: "income", category: "Sales", clientId: client.id, vatAmount: 0 }),
+      ];
+      const figures = async () => {
+        const summary = projectsService.summarise(await projectsService.get(b.id, project));
+        const { unchecked: _unchecked, ...vat } = (await getVatPosition(b.id))!;
+        const { income, expenses } = await b.read();
+        return { summary, vat, income, expenses };
+      };
+      return { ...b, typed, figures };
+    };
+    const kinds = Array<MatchKind>(5).fill("unassigned");
+
+    it("keeps the payment and puts it in the account after a yes", async () => {
+      const b = await withTyped();
+      const before = await b.figures();
+      assert.equal((await b.read()).bank, 1000);
+      await assert.rejects(txService.importRows(b.id, b.bank.id, csv(FILE), "GBP"), /5 rows may already be in Sika/);
+      const { asked, result } = await importAnswering(b.id, b.bank.id, csv(FILE), ["unassigned"]);
+      assert.deepEqual([asked, result.importedIds, result.linkedLineNumbers], [kinds, [], [2, 3, 4, 5, 6]]);
+      assert.deepEqual(await b.figures(), before);
+      assert.equal((await b.read()).bank, 2184.75);
+      const rows = await txService.list(b.id);
+      assert.equal(rows.length, 5);
+      for (const typed of b.typed) {
+        const { updatedAt: _updated, importFingerprint, ...row } = rows.find(({ id }) => id === typed.id)!;
+        const { updatedAt: _typedUpdated, importFingerprint: _none, ...expected } = typed;
+        assert.ok(importFingerprint);
+        assert.deepEqual(row, { ...row, ...expected, accountId: b.bank.id, status: "cleared" });
+      }
+      const again = await importAnswering(b.id, b.bank.id, csv(FILE));
+      assert.deepEqual([again.asked, again.result.importedIds, again.result.duplicateLineNumbers], [[], [], [2, 3, 4, 5, 6]]);
+      assert.equal((await b.read()).bank, 2184.75);
+    });
+
+    it("imports the row and leaves the payment alone after a no", async () => {
+      const b = await withTyped();
+      const before = await b.figures();
+      const { asked, result } = await importAnswering(b.id, b.bank.id, csv(FILE));
+      assert.deepEqual([asked, result.importedIds.length], [kinds, 5]);
+      const after = await b.figures();
+      assert.deepEqual(after.summary, before.summary);
+      assert.deepEqual(
+        [after.vat.collected, after.vat.reclaimed, after.vat.owed], [before.vat.collected, before.vat.reclaimed, before.vat.owed],
+      );
+      assert.equal((await b.read()).bank, 2184.75);
+      const rows = await txService.list(b.id);
+      for (const typed of b.typed) assert.deepEqual(rows.find(({ id }) => id === typed.id), { ...rows.find(({ id }) => id === typed.id), ...typed });
+      const again = await importAnswering(b.id, b.bank.id, csv(FILE));
+      assert.deepEqual([again.asked, again.result.importedIds], [[], []]);
+      assert.equal((await txService.list(b.id)).length, 10);
+    });
+
+    const spend = { amount: 35, date: "2026-06-08", type: "expense" as const, category: "Office" };
+    const ROW = "Date,Amount\n2026-06-10,-35.00";
+
+    it("offers a payment in the account first, then the one with no account", async () => {
+      const b = await books();
+      await txService.create(b.id, { ...spend, date: "2026-06-10" });
+      await txService.create(b.id, { ...spend, accountId: b.bank.id });
+      const { asked } = await importAnswering(b.id, b.bank.id, csv(ROW), ["unassigned"]);
+      assert.deepEqual(asked, ["payment", "unassigned"]);
+      assert.equal((await b.read()).bank, 930);
+      const first = await books();
+      const loose = await txService.create(first.id, { ...spend, date: "2026-06-10" });
+      await txService.create(first.id, { ...spend, accountId: first.bank.id });
+      assert.deepEqual((await importAnswering(first.id, first.bank.id, csv(ROW), ["payment"])).asked, ["payment"]);
+      assert.equal((await txService.getById(first.id, loose.id))?.accountId, null);
+    });
+
+    it("does not ask about another amount, direction or week, or a row already imported", async () => {
+      const b = await books();
+      await txService.create(b.id, { ...spend, amount: 35.01 });
+      await txService.create(b.id, { ...spend, type: "income" });
+      await txService.create(b.id, { ...spend, date: "2026-06-04" });
+      await importAnswering(b.id, null, csv("Date,Amount,Notes\n2026-06-10,-35.00,Other shop"));
+      assert.equal((await review(b.id, b.bank.id, csv(ROW))).questions, undefined);
+    });
+
+    it("says why when the balance would be wrong, and matches once the date is changed", async () => {
+      const cases = [
+        { reason: /Bank opened on 01\/05\/2026, between the two dates/, date: "2026-04-29", row: "2026-05-02", prepare: async () => {} },
+        { reason: /Bank opened on 01\/05\/2026, between the two dates/, date: "2026-05-02", row: "2026-04-29", prepare: async () => {} },
+        {
+          reason: /Bank is reconciled through 09\/06\/2026, so a payment on 08\/06\/2026 cannot be added/, date: "2026-06-08", row: "2026-06-10",
+          prepare: (b: Awaited<ReturnType<typeof books>>) =>
+            accountsService.reconcile(b.id, b.bank.id, { statementDate: "2026-06-09", statementBalance: 1000 }),
+        },
+      ];
+      for (const { reason, date, row, prepare } of cases) {
+        const b = await books();
+        const typed = await txService.create(b.id, { ...spend, date });
+        await prepare(b);
+        const rows = csv(`Date,Amount\n${row},-35.00`);
+        const { questions = [] } = await review(b.id, b.bank.id, rows);
+        assert.match(questions[0].options[0].blocked ?? "", reason);
+        await assert.rejects(importAnswering(b.id, b.bank.id, rows, ["unassigned"]), reason);
+        assert.deepEqual([(await b.read()).bank, (await txService.getById(b.id, typed.id))?.accountId], [1000, null]);
+        await txService.update(b.id, typed.id, { date: row });
+        await importAnswering(b.id, b.bank.id, rows, ["unassigned"]);
+        assert.equal((await b.read()).bank, row < "2026-05-01" ? 1000 : 965);
+        assert.equal((await txService.list(b.id)).length, 1);
+        const bank = await accountsService.assertInWorkspace(b.id, b.bank.id);
+        assert.equal(await accountsService.balanceAt(bank, "2026-06-09"), row === "2026-05-02" ? 965 : 1000);
+      }
+    });
+
+    it("counts a payment that joins a card as a purchase on it", async () => {
+      const b = await books();
+      const card = await b.account("Card", 300, true);
+      await debtsService.create(b.id, {
+        name: "Barclaycard", debtType: "credit_card", currentBalance: 300, financialAccountId: card.id, paymentsInTransactions: true,
+      });
+      await txService.create(b.id, spend);
+      await txService.create(b.id, { ...spend, amount: 100, category: "Card", accountId: b.bank.id });
+      const { asked } = await importAnswering(
+        b.id, card.id, csv("Date,Amount\n2026-06-10,-35.00\n2026-06-10,100.00"), ["unassigned", "side"],
+      );
+      assert.deepEqual(asked, ["unassigned", "side"]);
+      assert.equal((await b.read()).expenses, 35);
+    });
+  });
+
   it("saves the original currency, amount and fee from a file", async () => {
     const b = await books();
     await importAnswering(b.id, b.wise.id, csv(REVOLUT));

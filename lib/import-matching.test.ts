@@ -30,6 +30,13 @@ describe("questions about imported rows", () => {
     assert.deepEqual(asked(openQuestions(questions, { 2: { declined: ["payment:b"] } })), { 2: "side:a", 3: "payment:b" });
   });
 
+  it("offers a payment in the account before one with no account, and that before a transfer", () => {
+    const questions = [{ lineNumber: 2, options: [option("side", "a", 0), option("unassigned", "b", 0), option("payment", "c", 5)] }];
+    assert.deepEqual(asked(openQuestions(questions, {})), { 2: "payment:c" });
+    assert.deepEqual(asked(openQuestions(questions, { 2: { declined: ["payment:c"] } })), { 2: "unassigned:b" });
+    assert.deepEqual(asked(openQuestions(questions, { 2: { declined: ["payment:c", "unassigned:b"] } })), { 2: "side:a" });
+  });
+
   it("still asks when a row was marked as a new transfer", () => {
     const questions = [{ lineNumber: 2, options: [option("transfer", "a", 0)] }];
     assert.deepEqual(asked(openQuestions(questions, { 2: { transferAccountId: "wise" } })), { 2: "transfer:a" });
