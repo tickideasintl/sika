@@ -12,13 +12,12 @@ import {
   amountProblem,
   invoiceFigures,
   invoiceName,
-  payable,
   previewInvoice,
+  previewResize,
   projectWithPayments,
   typedAmounts,
   typedPence,
   vatInvoice,
-  withoutPayment,
 } from "@/lib/invoices";
 import { projectMoney } from "@/lib/project-text";
 import { formatDate } from "@/lib/utils";
@@ -63,9 +62,8 @@ export function MatchDialog({
   const isPicked = (payment: ApiInvoicePayment) => picks[payment.id] ??
     (paymentId
       ? payment.id === paymentId
-      : isCredit
-        ? payable(payment) === left
-        : invoice.project_id !== null && payment.project_id === invoice.project_id);
+      // A refund could be for any credit note, and the wrong one moves its VAT, so none is ticked at first.
+      : !isCredit && invoice.project_id !== null && payment.project_id === invoice.project_id);
   const own = offered.data?.payments ?? [];
   // A payment ticked in one search stays in the list during the next.
   const payments = [...new Map([
@@ -75,7 +73,7 @@ export function MatchDialog({
   const picked = payments.filter(isPicked);
   const amounts = typedAmounts(typed, picked);
   const preview = picked.length > 0
-    ? previewInvoice(vatInvoice(invoice), picked.map(({ id }) => id), {
+    ? previewInvoice({ ...vatInvoice(invoice), vatDate: isCredit ? invoice.issue_date : invoice.vat_date }, picked.map(({ id }) => id), {
         invoices: books.invoices, payments, startDate: books.vat.start_date, amounts,
       })
     : null;
@@ -113,7 +111,9 @@ export function MatchDialog({
         {
           text: isCredit
             ? `Its VAT comes off on the day the money moved.${
-                preview.left > 0 ? ` ${money.plain(preview.left)} of the credit note has no refund.` : ""}`
+                preview.left > 0
+                  ? ` ${money.plain(preview.left)} of it has no refund, so the VAT in that part comes off on ${formatDate(invoice.issue_date)}.`
+                  : ""}`
             : `${money.plain(preview.left)} will be left on the invoice.${
                 preview.owed === 0 && early.length === 0 ? " The invoice already counts this VAT." : ""}`,
         },
@@ -202,8 +202,8 @@ export function MatchAmountDialog({ books, invoice, paymentId, onClose, onSaved 
   const payment = invoice.payments.find(({ id }) => id === paymentId)!;
   const [typed, setTyped] = useState(payment.matched.toFixed(2));
   const target = invoice.credits_invoice_id ? "credit note" : "invoice";
-  const preview = previewInvoice(withoutPayment(vatInvoice(invoice), paymentId), [paymentId], {
-    invoices: books.invoices, payments: [], startDate: books.vat.start_date, amounts: new Map([[paymentId, typedPence(typed)]]),
+  const preview = previewResize(invoice.id, paymentId, typedPence(typed), {
+    invoices: books.invoices, startDate: books.vat.start_date,
   });
   const problem = amountProblem(typed, preview.matched.get(paymentId) ?? 0);
 

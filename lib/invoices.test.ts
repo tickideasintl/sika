@@ -132,6 +132,9 @@ describe("credit notes and splits on the screens", () => {
     assert.equal(at(bill({ payments: [part] }), "2027-01-10"), 3500);
     assert.equal(at(bill({ payments: [{ ...part, amount: 420, matched: 420 }] }), "2027-01-10"), 0);
     assert.equal(at(bill(), "2027-01-10", [credit({ direction: "received", credits_invoice_id: "b", amount: 420, vat_amount: 70 })]), 0);
+    const mixed = bill({ amount: 120, vat_amount: 16, payments: [{ ...part, amount: 100, matched: 100 }] });
+    const noVat = credit({ direction: "received", credits_invoice_id: "b", amount: 19, vat_amount: 0 });
+    assert.equal(at(mixed, "2027-01-10", [noVat]), 16, "£1 of £101 is unpaid, so a hundred and first of the £16");
     assert.equal(at(bill({ vat_date: "2027-02-01" }), "2027-01-10"), 0, "not reclaimed yet");
     assert.equal(at(bill({ vat_amount: 0 }), "2027-01-10"), 0);
     assert.equal(at(bill({ direction: "sent" }), "2027-01-10"), 0);

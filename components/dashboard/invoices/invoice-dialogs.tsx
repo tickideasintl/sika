@@ -173,8 +173,8 @@ function InvoiceView({
             <p role="note" className="rounded-xl border border-obligation/60 bg-obligation-surface p-3.5 text-[13px] tabular-nums">
               <b className="font-semibold">Unpaid for more than 6 months.</b> You may have to pay back the{" "}
               {pounds(fromMinorUnits(toRepay))} of VAT you reclaimed on {invoice.payments.length > 0 ? "the unpaid part" : "it"},
-              until you pay the supplier. Ask your accountant. Sika&apos;s figures do not include this. If you have
-              paid, match the payment.
+              until you pay the supplier. The 6 months run from the due date if that is later. Ask your accountant.
+              Sika&apos;s figures do not include this. If you have paid, match the payment.
             </p>
           )}
           <section className="text-sm">

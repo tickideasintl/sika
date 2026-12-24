@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, ne, or, sql, type SQL } fro
 import {
   invoicedParts,
   matchPayments,
+  resizeMatch,
   settleVat,
   uninvoiced,
   type VatBooks,
@@ -35,7 +36,6 @@ import {
   invoicesOn,
   takeOffFirst,
   vatPayment,
-  withoutPayment,
 } from "@/lib/invoices";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { ApiInvoice, ApiInvoicePayment, ApiInvoices } from "@/types";
@@ -418,6 +418,8 @@ async function attach(
   await tx.insert(invoicePayments).values(added.map(({ id, amount }) => (
     { invoiceId, transactionId: id, workspaceId, amount: String(fromMinorUnits(amount)) }
   )));
+  // The day typed for a refund stood in for this one. The rest of the credit note counts on its own date.
+  if (invoice.credits_invoice_id) await tx.update(invoices).set({ vatDate: invoice.issue_date }).where(eq(invoices.id, invoiceId));
   await placeOnProject(tx, workspaceId, invoice, rows.filter((row) => added.some(({ id }) => id === row.id)));
   await saveVat(tx, books.payments, after.payments, newPaymentId);
 }
@@ -473,13 +475,10 @@ export async function changeMatch(workspaceId: string, id: string, transactionId
     const payment = invoice.payments.find((row) => row.id === transactionId);
     if (!payment) throw new Error("Payment not found or unauthorized");
     const before = invoiceBooks(rows);
-    const without = {
-      ...before,
-      invoices: before.invoices.map((row) => (row.id === id ? withoutPayment(row, transactionId) : row)),
-    };
-    const most = matchPayments(without, id, [transactionId]).invoices.find((row) => row.id === id)!
-      .payments.find((row) => row.id === transactionId)?.amount ?? 0;
-    assertFits(toMinorUnits(amount), most, payment, invoice);
+    const asked = toMinorUnits(amount);
+    const fits = resizeMatch(before, id, transactionId, asked).invoices.find((row) => row.id === id)!
+      .payments.find((row) => row.id === transactionId)!.amount;
+    assertFits(asked, fits, payment, invoice);
     await tx.update(invoicePayments).set({ amount: String(amount) }).where(and(
       eq(invoicePayments.workspaceId, workspaceId),
       eq(invoicePayments.invoiceId, id),

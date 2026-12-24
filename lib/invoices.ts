@@ -6,6 +6,7 @@ import {
   invoiceShares,
   matchPayments,
   refundDue,
+  resizeMatch,
   settleVat,
   type VatBooks,
   vatCounted,
@@ -15,6 +16,7 @@ import {
   type VatPiece,
   uninvoiced,
   type VatQuarterDates,
+  vatShare,
 } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { type ProjectProfit, projectProfit } from "@/lib/project-profit";
@@ -99,9 +101,6 @@ export const vatInvoice = (invoice: ApiInvoice): VatInvoice => ({
   payments: invoice.payments.map(({ id, matched }) => ({ id, amount: toMinorUnits(matched) })),
 });
 
-export const withoutPayment = (invoice: VatInvoice, paymentId: string): VatInvoice =>
-  ({ ...invoice, payments: invoice.payments.filter(({ id }) => id !== paymentId) });
-
 /** The invoices, every payment on them, and any others given. */
 export function invoiceBooks(invoices: readonly ApiInvoice[], others: readonly Parameters<typeof vatPayment>[0][] = []): VatBooks {
   const payments = new Map([...invoices.flatMap((invoice) => invoice.payments), ...others].map((row) => [row.id, row]));
@@ -177,7 +176,10 @@ function sixMonthsAfter(date: string) {
 export function vatToRepay(invoice: ApiInvoice, invoices: readonly ApiInvoice[], today: string): number {
   if (invoice.direction === "sent" || invoice.credits_invoice_id) return 0;
   if (invoice.vat_date > today || today <= sixMonthsAfter(invoice.issue_date)) return 0;
-  return invoiceFigures(invoice, invoices).vatLeft;
+  const net = creditable(invoice, invoices);
+  if (net.amount <= 0) return 0;
+  // Credit notes can have a VAT rate of their own, so the unpaid part takes its share of what they leave.
+  return vatShare(Math.min(invoiceFigures(invoice, invoices).left, net.amount), net);
 }
 
 // ─── What a form is about to do ──────────────────────────────────────────────
@@ -211,13 +213,34 @@ export function previewInvoice(
   const before = invoiceBooks(invoices, payments);
   const saved = { ...before, invoices: [...before.invoices.filter(({ id }) => id !== invoice.id), invoice] };
   const after = matchPayments({ ...saved, payments: settleVat(before, saved) }, invoice.id, paymentIds, amounts);
+  return describeChange(before, after, invoice.id, paymentIds, startDate);
+}
+
+/** What changing how much of a payment is on an invoice does, in pence. */
+export function previewResize(
+  invoiceId: string,
+  paymentId: string,
+  amount: number,
+  { invoices, startDate }: { invoices: readonly ApiInvoice[]; startDate: string },
+): InvoicePreview {
+  const before = invoiceBooks(invoices);
+  return describeChange(before, resizeMatch(before, invoiceId, paymentId, amount), invoiceId, [paymentId], startDate);
+}
+
+function describeChange(
+  before: VatBooks,
+  after: VatBooks,
+  invoiceId: string,
+  paymentIds: readonly string[],
+  startDate: string,
+): InvoicePreview {
+  const invoice = after.invoices.find(({ id }) => id === invoiceId)!;
   const parts = invoicedParts(after);
   const chosen = after.payments.filter(({ id }) => paymentIds.includes(id));
-  const { payments: onIt } = after.invoices.find(({ id }) => id === invoice.id)!;
   return {
-    matched: new Map(onIt.map(({ id, amount }) => [id, amount])),
+    matched: new Map(invoice.payments.map(({ id, amount }) => [id, amount])),
     owed: vatCounted(after, "invoices", startDate) - vatCounted(before, "invoices", startDate),
-    left: invoiceLeft(after.invoices.find(({ id }) => id === invoice.id)!, after.invoices),
+    left: invoiceLeft(invoice, after.invoices),
     spare: chosen.reduce((sum, payment) => sum + uninvoiced(payment, parts.get(payment.id)).amount, 0),
     vat: new Map(after.payments.map(({ id, vat }) => [id, vat])),
   };

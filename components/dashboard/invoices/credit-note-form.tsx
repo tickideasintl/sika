@@ -108,12 +108,11 @@ export function CreditNoteForm({
     direction: invoice.direction, isCredit: true, projectId: invoice.project_id, costId: invoice.cost_id, party: invoice.party,
   });
   const refunds = (listed?.payments ?? []).filter((payment) => !onIt.some(({ id }) => id === payment.id));
-  const likely = credit ? undefined : refunds.find((payment) => payable(payment) === total);
-  const isPicked = (payment: ApiInvoicePayment) => draft.picks[payment.id] ?? payment.id === likely?.id;
+  const isPicked = (payment: ApiInvoicePayment) => draft.picks[payment.id] ?? false;
   const picked = refunded ? refunds.filter(isPicked) : [];
   const amounts = typedAmounts(draft.amounts, picked);
   const asksDay = refunded && picked.length === 0 && onIt.length === 0;
-  const vatDate = refunded ? draft.refundDate ?? draft.date : draft.date;
+  const vatDate = asksDay ? draft.refundDate ?? draft.date : draft.date;
 
   // ─── What saving would do ──────────────────────────────────────────────────
   const problem = total > 0 ? creditProblem({ amount: total, vat }, most) : null;

@@ -193,6 +193,23 @@ export function matchPayments(
   return { ...after, payments: settleVat(books, after) };
 }
 
+/**
+ * Change how much of a payment is on an invoice, up to what fits. It can always go down,
+ * even while a later credit note leaves the invoice overpaid.
+ */
+export function resizeMatch(books: VatBooks, invoiceId: string, paymentId: string, amount: number): VatBooks {
+  const withRows = (change: (rows: VatInvoice["payments"]) => VatInvoice["payments"]) => ({
+    ...books,
+    invoices: books.invoices.map((row) => (row.id === invoiceId ? { ...row, payments: change(row.payments) } : row)),
+  });
+  const amountIn = ({ invoices }: VatBooks) =>
+    invoices.find(({ id }) => id === invoiceId)!.payments.find(({ id }) => id === paymentId)?.amount ?? 0;
+  const without = withRows((rows) => rows.filter(({ id }) => id !== paymentId));
+  const most = Math.max(amountIn(books), amountIn(matchPayments(without, invoiceId, [paymentId])));
+  const after = withRows((rows) => rows.map((row) => (row.id === paymentId ? { ...row, amount: Math.min(amount, most) } : row)));
+  return { ...after, payments: settleVat(books, after) };
+}
+
 // ─── What counts, and when ───────────────────────────────────────────────────
 
 export interface VatPiece {

@@ -851,6 +851,32 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       assert.equal(await vatOf(w, refund.id), 166.67);
     });
 
+    it("use the day typed for a refund only until one is matched", async () => {
+      const { w, credit } = await paidInvoice();
+      const id = await invoices.create(w, { ...credit, vatDate: "2027-01-15" });
+      assert.deepEqual(await quarter(w), [2400, -240, 0]);
+      const refund = await ledger.create(w, { ...refunded, amount: 720, date: "2027-01-15" });
+      await invoices.match(w, id, { paymentIds: [refund.id] });
+      assert.deepEqual(await quarter(w), [2280, -120, 0], "the half with no refund counts on the credit note's date");
+      const together = { ...credit, number: "CN-8", vatDate: "2027-01-15", amount: 720, vatAmount: 120 };
+      const other = await ledger.create(w, { ...refunded, amount: 360, date: "2027-01-15" });
+      await invoices.create(w, { ...together, paymentIds: [other.id] });
+      assert.deepEqual(await quarter(w), [2220, -180, 0]);
+    });
+
+    it("let a payment that now overpays its invoice go down a little at a time", async () => {
+      const { w, id, credit } = await paidInvoice();
+      await invoices.create(w, credit);
+      const [{ transactionId }] = await db.select().from(invoicePayments).where(eq(invoicePayments.invoiceId, id));
+      await invoices.changeMatch(w, id, transactionId, { amount: 14000 });
+      assert.deepEqual(await matched(w, id), [14000]);
+      await refuses(invoices.changeMatch(w, id, transactionId, { amount: 14000.01 }), /Only £14,000\.00 of the payment/);
+      await invoices.changeMatch(w, id, transactionId, { amount: 12000 });
+      await refuses(invoices.changeMatch(w, id, transactionId, { amount: 12960.01 }), /Only £12,960\.00 of the payment/);
+      await invoices.changeMatch(w, id, transactionId, { amount: 12960 });
+      assert.deepEqual(await matched(w, id), [12960]);
+    });
+
     it("stay matched when a bank import finds the refund, and when its date is then corrected", async () => {
       const { w, credit } = await paidInvoice();
       const bank = await accounts.create(w, {
