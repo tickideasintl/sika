@@ -14,12 +14,14 @@ import { useToast } from "@/hooks/use-toast";
 import { useDebounce } from "@/hooks/use-debounce";
 import { apiFetch, useApiQuery } from "@/hooks/use-api";
 import { formatCurrency, cn } from "@/lib/utils";
+import { formatOriginalAmount } from "@/lib/foreign-payment";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ForeignPaymentDetails } from "./foreign-payment-details";
 import { TransactionForm } from "./transaction-form";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -112,6 +114,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
 
   const [selectedTransaction, setSelectedTransaction] = useState<ApiTransaction | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [foreignDetails, setForeignDetails] = useState<ApiTransaction | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -708,6 +711,17 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                         )}
                       >
                         {formatSignedAmount(transaction.type, transaction.amount)}
+                        {transaction.original_currency && transaction.original_amount != null && (
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-label={`${formatOriginalAmount(transaction.original_amount, transaction.original_currency)}, show rate and fee`}
+                            className="block w-full rounded-sm py-1 text-right text-xs font-normal text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => setForeignDetails(transaction)}
+                          >
+                            {formatOriginalAmount(transaction.original_amount, transaction.original_currency)}
+                          </button>
+                        )}
                       </span>
 
                       <span className="col-span-2 flex items-center justify-end gap-1 xl:col-auto">
@@ -766,6 +780,8 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
           )}
         </CardContent>
       </Card>
+
+      <ForeignPaymentDetails transaction={foreignDetails} onClose={() => setForeignDetails(null)} />
 
       <TransactionForm
         open={isFormOpen}

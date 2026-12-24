@@ -21,6 +21,7 @@ function toTransaction(row: Awaited<ReturnType<typeof txService.list>>[number]) 
     id: row.id,
     amount: Number(row.amount),
     gross_income_amount: row.grossIncomeAmount == null ? null : Number(row.grossIncomeAmount),
+    ...txService.foreignPaymentResponse(row),
     date: row.date,
     type: row.type,
     account_id: row.accountId ?? null,
@@ -155,6 +156,9 @@ export async function POST(request: NextRequest) {
     const row = await txService.create(workspaceId, {
       amount: body.amount,
       grossIncomeAmount: body.grossIncomeAmount ?? body.gross_income_amount,
+      originalCurrency: body.originalCurrency ?? body.original_currency,
+      originalAmount: body.originalAmount ?? body.original_amount,
+      feeAmount: body.feeAmount ?? body.fee_amount,
       date: body.date,
       type: body.type,
       accountId: body.accountId ?? body.account_id,
@@ -183,7 +187,10 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
-    if (error instanceof txService.GivingAttributionError) {
+    if (
+      error instanceof txService.GivingAttributionError ||
+      error instanceof txService.ForeignPaymentError
+    ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof Error && error.message.includes("not found")) {

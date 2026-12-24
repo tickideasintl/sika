@@ -801,6 +801,12 @@ export const transactions = pgTable(
     date: date("date", { mode: "string" }).notNull(),
     type: transactionTypeEnum("type").notNull(),
     grossIncomeAmount: decimal("gross_income_amount", { precision: 10, scale: 2 }),
+    // What was sent or received when it was not the home currency. `amount` stays
+    // the full home-currency money that moved, `fee_amount` included, and the rate
+    // is worked out from the three rather than stored.
+    originalCurrency: text("original_currency"),
+    originalAmount: decimal("original_amount", { precision: 19, scale: 4 }),
+    feeAmount: decimal("fee_amount", { precision: 10, scale: 2 }),
     status: transactionStatusEnum("status").notNull().default("cleared"),
     needsReview: boolean("needs_review").notNull().default(false),
     assignedToUserId: text("assigned_to_user_id").references(() => users.id, {
@@ -848,6 +854,15 @@ export const transactions = pgTable(
     check(
       "chk_transactions_giving_attribution",
       sql`(${t.givingRecipientId} is null and ${t.givingDesignationId} is null) or (${t.type} = 'giving' and ${t.givingRecipientId} is not null)`,
+    ),
+    check(
+      "chk_transactions_original_pair",
+      sql`(${t.originalCurrency} is null) = (${t.originalAmount} is null)`,
+    ),
+    check("chk_transactions_original_amount", sql`${t.originalAmount} > 0`),
+    check(
+      "chk_transactions_fee_amount",
+      sql`${t.feeAmount} is null or (${t.originalAmount} is not null and ${t.feeAmount} > 0 and ${t.feeAmount} < ${t.amount})`,
     ),
     uniqueIndex("idx_transactions_workspace_import_fingerprint").on(
       t.workspaceId,

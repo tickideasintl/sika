@@ -107,10 +107,10 @@ today; it is a position, not a measured market finding.)*
   people join a workspace by invitation, as members. Members change their own password
   in Settings. A forgotten password is reset by an emailed link when SMTP is configured,
   or by the operator with `node reset-password.mjs <email>` in the container.
-- Workspaces: `personal` and `business` types, multiple allowed, per-workspace currency.
-  The currency is fixed once the workspace holds money records. The owner can correct a
-  wrongly chosen one in Settings, which relabels the workspace, its accounts, and its
-  giving reserves together and converts nothing.
+- Workspaces: `personal` and `business` types, multiple allowed, each with one home
+  currency that every total and report uses. It is fixed once the workspace holds money
+  records. The owner can correct a wrongly chosen one in Settings, which relabels the
+  workspace, its accounts, and its giving reserves together and converts nothing.
   Isolation of the books is the workspace, not the owner. Members sign in as themselves
   and the server checks their role on each workspace request, but the rows they add are
   stored under the workspace owner, so the ledger does not show who entered what. Only
@@ -119,7 +119,8 @@ today; it is a position, not a measured market finding.)*
 - Transactions: `income`, `expense`, `giving`; CRUD, search, type/category/date-range
   filtering at the database level. Transactions can carry a payee, tags, and notes,
   optionally belong to a financial account, and carry pending, cleared, or reconciled
-  status.
+  status. A payment in another currency keeps the original currency, the original
+  amount, and any fee included in the home amount; the rate is worked out from them.
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
   CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
   another currency, or an amount with more than one reading, are refused; when a file
@@ -198,14 +199,16 @@ today; it is a position, not a measured market finding.)*
   comparison with the previous period or the same period a year earlier, and a category
   CSV export.
 - Statements and exports: a week, month, or quarter of transactions as CSV or a
-  printable page; a whole workspace as JSON, or as a ZIP that includes attached files.
+  printable page, with the original currency, amount, fee, and rate of payments in other
+  currencies; a whole workspace as JSON, or as a ZIP that includes attached files.
 - Notifications: an in-app inbox for money due within seven days, transactions to
   review, budgets near or over their limit, and, once backup reporting is configured, a
   validated backup that is missing or older than 48 hours. Email and Web Push delivery are optional and
   need the operator to configure them and schedule the dispatcher.
 - Receipt scanning via any OpenAI-compatible vision endpoint, configured per user in
   Settings, with an API key if the provider needs one. The scan fills in the details
-  for the user to review and save. The image is kept only when S3-compatible storage is
+  for the user to review and save. A receipt in another currency fills the original
+  amount and leaves the home amount for the user to enter. The image is kept only when S3-compatible storage is
   configured and the upload succeeds; otherwise the form says it was not kept.
 - First-run onboarding card: workspace currency, optional first budget, optional first
   transaction.
@@ -228,10 +231,13 @@ today; it is a position, not a measured market finding.)*
   feature depending on an external service degrades to an explicit, non-blocking
   opt-in. This is a product commitment, not a current convenience.
   *(Decided during init at the user's request.)*
-- Currency is per workspace, from a fixed list of 10 (GBP default, plus USD, EUR, NGN,
-  KES, ZAR, CAD, AUD, GHS, INR). Amounts are single-currency per workspace; there is no
-  FX conversion. The list is `SUPPORTED_CURRENCIES` in `packages/core/src/money.ts`, and
-  a workspace that already has another currency keeps it.
+- Each workspace has one home currency, from a fixed list of 10 (GBP default, plus USD,
+  EUR, NGN, KES, ZAR, CAD, AUD, GHS, INR), kept as `SUPPORTED_CURRENCIES` in
+  `packages/core/src/money.ts`. A workspace that already has another one keeps it. Every
+  amount is in the home currency. A transaction can also
+  record what was sent or received in any current ISO currency, but totals never convert:
+  they add the home amount the user entered. Accounts, budgets, debts, loans, and
+  investments are home currency only, and Sika does not look up exchange rates.
 - Copy is English only; no i18n layer exists.
 - MIT licensed and public at `github.com/tickideasintl/sika`. Anything shipped is
   readable by self-hosters and contributors.

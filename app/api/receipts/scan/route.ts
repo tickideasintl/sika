@@ -117,6 +117,7 @@ async function extractReceiptData(
               text: `Analyze this receipt image and extract the following information in JSON format:
 {
   "amount": <total amount as a number>,
+  "currency": <3-letter ISO 4217 code of the total, such as GBP or USD, or null if the receipt does not show it>,
   "date": <date in YYYY-MM-DD format, if not visible use today's date>,
   "vendor": <merchant/vendor name>,
   "category": <suggested category from: Food & Dining, Transportation, Shopping, Entertainment, Bills & Utilities, Healthcare, Education, Travel, Personal Care, Other>,

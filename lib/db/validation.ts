@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { INTEREST_BUCKET_TYPES, MAX_INTEREST_BUCKETS } from "@/lib/debt-interest";
+import { fitsDecimals, isOriginalCurrency } from "@sika/core/foreign-payment";
 import { DEFAULT_CURRENCY, isSupportedCurrency, SUPPORTED_CURRENCIES } from "@sika/core/money";
 import {
   accountClassSchema as financialAccountClassSchema,
@@ -339,9 +340,29 @@ export const transactionRuleUpdateSchema = z
   })
   .refine((rule) => Object.keys(rule).length > 0, { message: "At least one field is required" });
 
+const foreignPaymentFields = {
+  originalCurrency: z
+    .string()
+    .refine(isOriginalCurrency, "Choose a recognised currency for the original amount")
+    .nullish(),
+  // Fifteen digits at most, so the number the API returns is exactly the one entered.
+  originalAmount: z
+    .number()
+    .positive("The original amount must be above zero")
+    .max(999_999_999_999.999, "The original amount is too large")
+    .nullish(),
+  feeAmount: z
+    .number()
+    .positive("The fee must be above zero")
+    .max(99_999_999.99, "The fee is too large")
+    .refine((fee) => fitsDecimals(fee, 2), "The fee can have at most 2 decimal places")
+    .nullish(),
+};
+
 export const transactionCreateSchema = z.object({
   amount: amountSchema,
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
+  ...foreignPaymentFields,
   date: dateStringSchema,
   type: transactionTypeSchema,
   accountId: idSchema.nullish(),
@@ -359,6 +380,7 @@ export const transactionCreateSchema = z.object({
 export const transactionUpdateSchema = z.object({
   amount: amountSchema.optional(),
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
+  ...foreignPaymentFields,
   date: dateStringSchema.optional(),
   type: transactionTypeSchema.optional(),
   accountId: idSchema.nullish(),
