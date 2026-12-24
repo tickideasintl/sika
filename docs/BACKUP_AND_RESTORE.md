@@ -18,7 +18,9 @@ is a useful portable copy of one workspace, but is not a database restore image.
 
 - Node.js 24 and a checkout of the Sika version you are running or upgrading to, with
   `npm ci` run in it
-- PostgreSQL 16 `pg_dump` and `pg_restore` available on `PATH`
+- PostgreSQL 16 `pg_dump` and `pg_restore` available on `PATH`. Newer versions cannot
+  restore into a PostgreSQL 16 server. If you have several installed, set
+  `PG_DUMP_BIN` and `PG_RESTORE_BIN` to the version 16 programs
 - `DATABASE_URL` set to the source database
 - A destination outside the application host for retained copies
 
