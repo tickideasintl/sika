@@ -64,7 +64,10 @@ export interface InvoiceShare {
 }
 
 /** The VAT in each payment on an invoice, oldest first. Rounding the running total makes the parts add up exactly. */
-export function invoiceShares(invoice: VatInvoice, payments: ReadonlyMap<string, Pick<VatPayment, "date">>): InvoiceShare[] {
+export function invoiceShares(
+  invoice: Pick<VatInvoice, "amount" | "vat" | "payments">,
+  payments: ReadonlyMap<string, Pick<VatPayment, "date">>,
+): InvoiceShare[] {
   let paid = 0;
   let counted = 0;
   return invoice.payments

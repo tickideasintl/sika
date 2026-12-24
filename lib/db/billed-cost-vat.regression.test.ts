@@ -154,6 +154,34 @@ describe("VAT on costs billed to clients", { skip: !process.env.DATABASE_URL }, 
     ]);
   });
 
+  it("bills only the part of a payment that is not a refund, tagged or recurring", async () => {
+    const { w, client } = await books();
+    const invoice = { direction: "sent", party: "Brightwater Hotels", number: "1", issueDate: "2026-11-10", amount: 1200, vatAmount: 200 };
+    const one = await invoices.create(w, invoice);
+    const credit = await invoices.create(w, { ...invoice, number: "CN-1", amount: 600, vatAmount: 100, creditsInvoiceId: one });
+    const mixed = (await pay({
+      type: "expense", amount: 100, date: "2026-11-12", clientId: client, vatAmount: 16.67, ...plus,
+    })).body.transaction.id as string;
+    assert.deepEqual(await totals(w, client), [100, 100, 16.67, 0, 100, -83.33]);
+    await invoices.match(w, credit, { paymentIds: [mixed], amounts: { [mixed]: 40 } });
+    assert.deepEqual(await totals(w, client), [100, 60, 10, 0, 60, -83.33]);
+    await invoices.changeMatch(w, credit, mixed, { amount: 70 });
+    assert.deepEqual(await totals(w, client), [100, 30, 5, 0, 30, -83.33]);
+    await invoices.changeMatch(w, credit, mixed, { amount: 100 });
+    assert.deepEqual((await totals(w, client)).slice(0, 5), [100, 0, 0, 0, 0]);
+
+    const { body } = await addOutgoing({ name: "Instalment", amount: 50, clientId: client, rebillMode: "at_cost", ...plus });
+    const settled = await settle(w, body.id, "2028-10");
+    assert.equal((await totals(w, client))[4], 60);
+    await invoices.match(w, credit, { paymentIds: [settled] });
+    assert.deepEqual((await totals(w, client)).slice(0, 5), [150, 0, 0, 0, 0]);
+    await settle(w, body.id, "2028-11");
+    assert.deepEqual((await totals(w, client)).slice(0, 5), [200, 60, 10, 0, 60], "another month is still billed");
+    await invoices.unmatch(w, credit, mixed);
+    assert.equal((await totals(w, client))[4], 160, "taken off, it is a cost again");
+    assert.deepEqual(await checks(w, client), { undecided: 0, unchecked: 1, reclaimed: 0 });
+  });
+
   it("changes nothing but the client's figures", async () => {
     const { w, client } = await books();
     const { body } = await pay({ type: "expense", amount: 120, date: "2026-11-02", clientId: client, vatAmount: 20 });

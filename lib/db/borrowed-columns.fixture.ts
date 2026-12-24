@@ -14,8 +14,8 @@ export async function withBilledCostVat<Result>(client: pg.Client, read: () => P
   const { rows: [{ lacks_invoices: lacksInvoices }] } = await client.query("select to_regclass('invoices') is null as lacks_invoices");
   if (lacksInvoices) {
     await client.query(`
-      create table invoices (id text, direction text, credits_invoice_id text);
-      create table invoice_payments (invoice_id text, transaction_id text, workspace_id text);
+      create table invoices (id text, direction text, credits_invoice_id text, amount numeric, vat_amount numeric);
+      create table invoice_payments (invoice_id text, transaction_id text, workspace_id text, amount numeric);
     `);
   }
   try {

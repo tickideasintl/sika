@@ -161,7 +161,19 @@ export interface FrontedPayment {
   /** VAT you reclaim inside what was paid. Null means nobody has checked, which counts as none. */
   vatPaid?: number | null;
   vat?: RebillVat;
+  refunded?: RefundedPart;
 }
+
+/** The part of a payment that paid a client back for a credit note, and the VAT in it. It is never billed to them. */
+export interface RefundedPart {
+  amount: number;
+  vat: number;
+}
+
+export const isAllRefund = ({ amountPaid, refunded }: Pick<FrontedPayment, "amountPaid" | "refunded">) =>
+  !!refunded && refunded.amount >= amountPaid;
+
+const less = (whole: number, part: number) => fromMinorUnits(toMinorUnits(whole.toFixed(2)) - toMinorUnits(part.toFixed(2)));
 
 /** What the client owes for one cost, and the VAT in it. The VAT is null when nobody has said. */
 export interface Bill {
@@ -169,7 +181,14 @@ export interface Bill {
   vat: number | null;
 }
 
-export function billFor({ amountPaid, rebillMode, rebillAmount, vatPaid, vat = NO_REBILL_VAT }: FrontedPayment): Bill {
+export function billFor(payment: FrontedPayment): Bill {
+  const { rebillMode, rebillAmount, vat = NO_REBILL_VAT, refunded } = payment;
+  let { amountPaid, vatPaid } = payment;
+  if (refunded && rebillMode === "at_cost") {
+    if (isAllRefund(payment)) return { total: 0, vat: null };
+    amountPaid = less(amountPaid, refunded.amount);
+    vatPaid = vatPaid == null ? vatPaid : Math.max(0, less(vatPaid, refunded.vat));
+  }
   const asPaid = expectedRecoveryForPayment(rebillMode, amountPaid, rebillAmount);
   if (!expectsRecovery(rebillMode) || vat.vatMode === null) return { total: asPaid, vat: null };
   // VAT you reclaim costs you nothing, so a recharge starts from what is left.
@@ -232,6 +251,8 @@ export interface TaggedPayment {
   vatAmount?: number | null;
   /** Only on an expense. */
   vat?: RebillVat;
+  /** Only on an expense. */
+  refunded?: RefundedPart;
 }
 
 export interface ClientRollupInput {
@@ -275,8 +296,8 @@ export interface ClientRollup {
 export function rollUpClient(input: ClientRollupInput): ClientRollup {
   const costs: FrontedPayment[] = [
     ...input.payments,
-    ...input.taggedExpenses.map(({ amount, vatAmount, vat }): FrontedPayment => (
-      { amountPaid: amount, rebillMode: "at_cost", rebillAmount: null, vatPaid: vatAmount, vat }
+    ...input.taggedExpenses.map(({ amount, vatAmount, vat, refunded }): FrontedPayment => (
+      { amountPaid: amount, rebillMode: "at_cost", rebillAmount: null, vatPaid: vatAmount, vat, refunded }
     )),
   ];
   let fronted = 0;
