@@ -769,6 +769,9 @@ export const accountTransfers = pgTable(
     amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
     date: date("date", { mode: "string" }).notNull(),
     notes: text("notes"),
+    // Which file row each side came from, so importing that file again skips it.
+    fromImportFingerprint: text("from_import_fingerprint"),
+    toImportFingerprint: text("to_import_fingerprint"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -776,6 +779,14 @@ export const accountTransfers = pgTable(
     index("idx_account_transfers_workspace_date").on(t.workspaceId, t.date),
     index("idx_account_transfers_from_date").on(t.fromAccountId, t.date),
     index("idx_account_transfers_to_date").on(t.toAccountId, t.date),
+    uniqueIndex("idx_account_transfers_from_import_fingerprint").on(
+      t.workspaceId,
+      t.fromImportFingerprint,
+    ),
+    uniqueIndex("idx_account_transfers_to_import_fingerprint").on(
+      t.workspaceId,
+      t.toImportFingerprint,
+    ),
     check(
       "chk_account_transfers_different_accounts",
       sql`${t.fromAccountId} <> ${t.toAccountId}`,

@@ -18,8 +18,9 @@ import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import * as transactionRulesService from "./transaction-rules";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
+import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
-import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
+import { listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
 import {
   idSchema,
   limitSchema,
@@ -183,7 +184,7 @@ export interface UpdateInput extends ForeignPayment {
   receiptStorageId?: string | null;
 }
 
-export interface ImportInput {
+export interface ImportInput extends ForeignPayment {
   lineNumber: number;
   amount: number;
   date: string;
@@ -197,6 +198,8 @@ export interface ImportInput {
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   needsReview?: boolean;
+  /** The row's date with day and month swapped, when an earlier import may have read it that way. */
+  swappedDate?: string;
 }
 
 interface ImportCandidate
@@ -240,16 +243,26 @@ function normalizedImportIdentity(row: ImportInput) {
   ].join("|");
 }
 
-function prepareImportCandidates(accountId: string | null, rows: ImportInput[]) {
+function importFingerprints(accountId: string | null) {
   const occurrences = new Map<string, number>();
-  return rows.map((row): ImportCandidate => {
+  return (row: ImportInput) => {
     const identity = normalizedImportIdentity(row);
     const occurrence = row.externalId ? 0 : (occurrences.get(identity) ?? 0);
     occurrences.set(identity, occurrence + 1);
-    const fingerprint = createHash("sha256")
+    return createHash("sha256")
       .update(`${accountId ?? "unassigned"}|${identity}|${occurrence}`)
       .digest("hex");
-    return { ...row, fingerprint };
+  };
+}
+
+function prepareImportCandidates(accountId: string | null, rows: ImportInput[]) {
+  const fingerprint = importFingerprints(accountId);
+  const swappedFingerprint = importFingerprints(accountId);
+  return rows.map(({ swappedDate, ...row }): ImportCandidate => {
+    const swapped = swappedDate
+      ? { fingerprint: swappedFingerprint({ ...row, date: swappedDate }), date: swappedDate }
+      : undefined;
+    return { ...row, fingerprint: fingerprint(row), swapped };
   });
 }
 
@@ -277,6 +290,7 @@ async function validateImport(
       row.givingRecipientId,
       row.givingDesignationId,
     );
+    await assertForeignPayment(workspaceId, row.amount, row, db);
   }
   const classifiedRows = await transactionRulesService.applyToImportRows(
     workspaceId,
@@ -487,6 +501,7 @@ export async function reviewImport(
   return {
     ready: result.ready,
     duplicateLineNumbers: result.duplicateLineNumbers,
+    ...(result.questions.length > 0 && { questions: result.questions }),
     ...(result.matchedLineNumbers.length > 0 && {
       matchedLineNumbers: result.matchedLineNumbers,
     }),
@@ -499,6 +514,8 @@ export async function importRows(
   rows: ImportInput[],
   /** The currency the rows were read in. */
   currency?: string,
+  /** What the user said about rows that may already be recorded, or are transfers. */
+  answers: ImportAnswers = {},
 ) {
   const candidates = await validateImport(workspaceId, accountId, rows);
   const result = await recurringMoneyOccurrences.importTransactions(workspaceId, {
@@ -506,10 +523,13 @@ export async function importRows(
     accountId,
     candidates,
     currency,
+    answers,
   });
   return {
     importedIds: result.importedIds,
     duplicateLineNumbers: result.duplicateLineNumbers,
+    ...(result.transferLineNumbers.length > 0 && { transferLineNumbers: result.transferLineNumbers }),
+    ...(result.linkedLineNumbers.length > 0 && { linkedLineNumbers: result.linkedLineNumbers }),
     ...(result.matchedLineNumbers.length > 0 && {
       matchedLineNumbers: result.matchedLineNumbers,
     }),
@@ -880,11 +900,7 @@ export async function remove(workspaceId: string, id: string) {
       const account = await financialAccountsService.assertInWorkspace(workspaceId, existing.accountId, tx);
       financialAccountsService.assertDateIsOpen(account, existing.date);
     }
-    if (existing.type === "income") {
-      await syncIncomeAllocation(tx, { ...existing, status: "pending" }, "adjustment", "Income removed");
-    } else if (existing.type === "giving") {
-      await reverseGiftFulfillments(tx, existing);
-    }
+    await releaseReserves(tx, existing);
     await tx.delete(transactions)
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)));
   });

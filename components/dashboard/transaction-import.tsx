@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Save, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch, useApiQuery, useWorkspaceCurrency } from "@/hooks/use-api";
 import { currencyLabel } from "@/lib/currency";
-import { formatCurrency } from "@/lib/utils";
+import type { DateOrder } from "@/lib/file-dates";
+import { openQuestions, type ImportAnswers, type MatchQuestion } from "@/lib/import-matching";
 import type { ApiFinancialAccount, ApiTransactionImportProfile } from "@/types";
 import {
   analyzeTransactionImport,
@@ -29,6 +30,9 @@ import {
   UNMAPPED_IMPORT_COLUMN,
 } from "@/lib/transaction-import";
 import { analyzeStructuredTransactionImport } from "@/lib/structured-transaction-import";
+import { ImportQuestions } from "./import-questions";
+import { ImportRows } from "./import-rows";
+import { formatDay } from "./match-description";
 
 interface TransactionImportProps {
   onImported?: () => void;
@@ -40,7 +44,19 @@ interface ImportReview {
   matched_rows: number[];
   duplicates: number;
   duplicate_rows: number[];
+  questions: MatchQuestion[];
   invalid: number;
+}
+
+/** Answers about records that are no longer there cannot be used, so those rows are asked about again. */
+function currentAnswers(answers: ImportAnswers, questions: MatchQuestion[]): ImportAnswers {
+  const options = new Map(questions.map(({ lineNumber, options }) => [String(lineNumber), options]));
+  return Object.fromEntries(Object.entries(answers).filter(([line, { match }]) =>
+    !match || options.get(line)?.some(({ id }) => id === match)));
+}
+
+function rowCount(count: number) {
+  return `${count} row${count === 1 ? "" : "s"}`;
 }
 
 const SAMPLE_CSV = `date,amount,type,payee,category,notes
@@ -59,7 +75,18 @@ const FIELD_OPTIONS: { value: TransactionImportField; label: string; required?: 
   { value: "notes", label: "Notes" },
   { value: "tags", label: "Tags" },
   { value: "externalId", label: "Bank reference" },
+  { value: "originalCurrency", label: "Original currency" },
+  { value: "originalAmount", label: "Original amount" },
+  { value: "includedFee", label: "Fee already in the amount" },
+  { value: "addedFee", label: "Fee charged on top" },
 ];
+
+const DATE_ORDERS: { value: DateOrder; label: string }[] = [
+  { value: "day", label: "Day first" },
+  { value: "month", label: "Month first" },
+];
+
+const SHOWN_ISSUES = 5;
 
 const NO_ACCOUNT = "__unassigned__";
 const NO_PROFILE = "__no_profile__";
@@ -76,7 +103,11 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
   const [activeProfileId, setActiveProfileId] = useState(NO_PROFILE);
   const [profileName, setProfileName] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [dateOrder, setDateOrder] = useState<DateOrder>();
   const [review, setReview] = useState<ImportReview | null>(null);
+  const [answers, setAnswers] = useState<ImportAnswers>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  const reviewRef = useRef<HTMLDivElement | null>(null);
   const { toast } = useToast();
   const currency = useWorkspaceCurrency();
   const { data: accountData } = useApiQuery<{ accounts: ApiFinancialAccount[] }>(
@@ -97,25 +128,41 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
 
     try {
       return format === "csv"
-        ? analyzeTransactionImport(fileText, mapping, currency)
-        : analyzeStructuredTransactionImport(fileText, format, currency);
+        ? analyzeTransactionImport(fileText, mapping, currency, dateOrder)
+        : analyzeStructuredTransactionImport(fileText, format, currency, dateOrder);
     } catch {
       return null;
     }
-  }, [currency, fileText, format, mapping]);
+  }, [currency, dateOrder, fileText, format, mapping]);
 
-  const handleImport = async () => {
+  useEffect(() => {
+    if (!review) return;
+    reviewRef.current?.focus({ preventScroll: true });
+    reviewRef.current?.scrollIntoView({ block: "start" });
+  }, [review]);
+
+  /** Anything that changes how the file is read makes the earlier check out of date. */
+  const startOver = () => {
+    setReview(null);
+    setAnswers({});
+    setProblem(null);
+  };
+
+  const handleImport = async (action: "preview" | "commit") => {
     if (!selectedFile || !analysis) return;
 
     setUploading(true);
+    setProblem(null);
     try {
       const formData = new FormData();
       formData.append("file", selectedFile);
-      formData.append("action", review ? "commit" : "preview");
+      formData.append("action", action);
       formData.append("currency", currency);
       if (accountId !== NO_ACCOUNT) formData.append("accountId", accountId);
+      if (analysis.dates.ambiguous) formData.append("dateOrder", analysis.dates.order);
+      if (action === "commit") formData.append("answers", JSON.stringify(answers));
       for (const field of format === "csv" ? FIELD_OPTIONS : []) {
-        const value = mapping[field.value];
+        const value = analysis.mappings[field.value];
         formData.append(
           `mapping:${field.value}`,
           value ?? UNMAPPED_IMPORT_COLUMN,
@@ -125,25 +172,27 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
       const body = await apiFetch<ImportReview & {
         imported?: number;
         skipped?: number;
+        transfers?: number;
+        linked?: number;
       }>("/api/transactions/import", {
         method: "POST",
         body: formData,
       });
 
-      if (!review) {
+      if (action === "preview") {
+        setAnswers((current) => currentAnswers(current, body.questions));
         setReview(body);
         return;
       }
 
-      const imported = (body as { imported?: number }).imported ?? 0;
-      const skipped = (body as { skipped?: number }).skipped ?? 0;
-      const duplicates = (body as { duplicates?: number }).duplicates ?? 0;
-      const matched = (body as { matched?: number }).matched ?? 0;
+      const { imported = 0, skipped = 0, duplicates = 0, matched = 0, transfers = 0, linked = 0 } = body;
 
       toast({
         title: "Import complete",
         description: [
           `${imported} transaction${imported === 1 ? "" : "s"} added`,
+          transfers > 0 ? `${transfers} transfer${transfers === 1 ? "" : "s"}` : null,
+          linked > 0 ? `${linked} matched to ones already in Sika` : null,
           matched > 0
             ? `${matched} recurring match${matched === 1 ? "" : "es"}`
             : null,
@@ -160,14 +209,11 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
       setMapping({});
       setActiveProfileId(NO_PROFILE);
       setProfileName("");
-      setReview(null);
+      setDateOrder(undefined);
+      startOver();
       onImported?.();
     } catch (error) {
-      toast({
-        title: "Import failed",
-        description: error instanceof Error ? error.message : "Failed to import transactions",
-        variant: "destructive",
-      });
+      setProblem(error instanceof Error ? error.message : "Failed to import transactions");
     } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = "";
@@ -187,7 +233,8 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
       setMapping(initialAnalysis.mappings);
       setActiveProfileId(NO_PROFILE);
       setProfileName("");
-      setReview(null);
+      setDateOrder(undefined);
+      startOver();
       setOpen(true);
     } catch (error) {
       toast({
@@ -200,17 +247,13 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
   };
 
   const updateMapping = (field: TransactionImportField, value: string) => {
-    setReview(null);
-    setMapping((prev) => {
-      const next = { ...prev };
-      next[field] = value === UNMAPPED_IMPORT_COLUMN ? null : value;
-      return next;
-    });
+    startOver();
+    setMapping({ ...analysis?.mappings, [field]: value === UNMAPPED_IMPORT_COLUMN ? null : value });
   };
 
   const selectProfile = (profileId: string) => {
     setActiveProfileId(profileId);
-    setReview(null);
+    startOver();
     if (profileId === NO_PROFILE) return;
     const profile = profiles.find((item) => item.id === profileId);
     if (profile) {
@@ -239,7 +282,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
           body: JSON.stringify({
             name: profileName.trim(),
             accountId,
-            mapping,
+            mapping: analysis.mappings,
           }),
         },
       );
@@ -277,11 +320,15 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
     }
   };
 
-  const previewRows = analysis?.previewRows.slice(0, 6) ?? [];
-  const invalidPreviewRows = previewRows.filter((row) => !row.valid);
+  const invalidRows = analysis?.previewRows.filter((row) => !row.valid) ?? [];
   const missingRequiredMappings = analysis?.missingRequiredMappings ?? [];
   const foreignCurrencies = analysis && foreignCurrencyMessage(analysis, currency);
-  const canImport = !!analysis && missingRequiredMappings.length === 0 && analysis.validRowCount > 0 && !uploading;
+  const canCheck = !!analysis && missingRequiredMappings.length === 0 && analysis.validRowCount > 0 && !uploading;
+  const openRows = openQuestions(review?.questions ?? [], answers);
+  const matchedLines = Object.keys(answers).filter((line) => answers[line].match).map(Number);
+  const alreadyInSika = new Set([...(review?.duplicate_rows ?? []), ...matchedLines]).size;
+  const newRows = (analysis?.validRowCount ?? 0) - alreadyInSika;
+  const account = accounts.find(({ id }) => id === accountId);
 
   const downloadSample = () => {
     const blob = new Blob([SAMPLE_CSV], { type: "text/csv;charset=utf-8" });
@@ -322,9 +369,11 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
               Review {format === "csv" ? "CSV" : format === "ofx" ? "OFX/QFX" : format === "qif" ? "QIF" : "CAMT.053"} import
             </DialogTitle>
             <DialogDescription>
-              {format === "csv"
-                ? "Map a signed amount or separate debit and credit columns. Sika checks for duplicates before importing."
-                : "Review the bank transactions Sika found. Duplicate and reconciliation checks still apply."}
+              {review
+                ? "Say what any repeated rows are and mark transfers, then import."
+                : format === "csv"
+                ? "Map a signed amount or separate debit and credit columns. Sika checks for payments it already has before importing."
+                : "Review the bank transactions Sika found. Sika checks for payments it already has before importing."}
             </DialogDescription>
           </DialogHeader>
 
@@ -343,29 +392,78 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
                   {" "}will be read as <strong className="font-semibold">{currencyLabel(currency)}</strong>.
                 </p>
               )}
-              <div className="grid gap-3 rounded-xl border border-border/60 p-4 sm:grid-cols-5">
+              {!review && analysis.layout && (
+                <p className="rounded-xl border border-border/60 bg-muted/40 p-4 text-sm">
+                  This looks like a <strong className="font-semibold">{analysis.layout}</strong>, so its columns are already matched. Check them before you continue.
+                </p>
+              )}
+              {!review && analysis.dates.ambiguous && (
+                <div className="flex flex-col gap-3 rounded-xl border border-obligation/30 bg-obligation-surface/60 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <p id="date-order">
+                    {analysis.dates.mixed
+                      ? "Some dates in this file only make sense day first and others only month first. Dates that do not fit your choice are left out."
+                      : "The dates in this file could be read two ways."}
+                    {analysis.dates.example && (
+                      <>
+                        {" "}<span className="tabular-nums">{analysis.dates.example.raw}</span> will be read as{" "}
+                        <strong className="font-semibold tabular-nums">{formatDay(analysis.dates.example.date)}</strong>.
+                      </>
+                    )}
+                  </p>
+                  <div role="group" aria-labelledby="date-order" className="flex shrink-0 gap-2">
+                    {DATE_ORDERS.map(({ value, label }) => (
+                      <Button
+                        key={value} type="button" size="sm" className="h-10 flex-1"
+                        variant={analysis.dates.order === value ? "default" : "outline"}
+                        aria-pressed={analysis.dates.order === value}
+                        onClick={() => { setDateOrder(value); startOver(); }}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-border/60 p-4 sm:grid-cols-5">
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Rows found</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">{analysis.totalRows}</p>
                 </div>
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Ready to import</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{review?.ready ?? analysis.validRowCount}</p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{review ? newRows : analysis.validRowCount}</p>
                 </div>
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recurring matches</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums text-income">{review?.matched ?? "—"}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Duplicates</p>
-                  <p className="mt-1 text-2xl font-semibold tabular-nums text-obligation">{review?.duplicates ?? "—"}</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Already in Sika</p>
+                  <p className="mt-1 text-2xl font-semibold tabular-nums text-obligation">{review ? alreadyInSika : "—"}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Needs attention</p>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Left out</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums text-expense">{analysis.invalidRowCount}</p>
                 </div>
               </div>
 
+              {review && (
+                <div ref={reviewRef} tabIndex={-1} className="scroll-mt-14 space-y-6 outline-none">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <p className="pr-10 sm:pr-0">{account ? <>From <strong className="font-semibold">{account.name}</strong></> : "Not assigned to an account"}</p>
+                    <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => { setReview(null); setProblem(null); }}>
+                      {format === "csv" ? "Change account or columns" : "Change account"}
+                    </Button>
+                  </div>
+                  <ImportQuestions
+                    open={openRows}
+                    rows={new Map(analysis.validRows.map((row) => [row.lineNumber, row]))}
+                    onAnswer={setAnswers}
+                  />
+                </div>
+              )}
+
+              {!review && <>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <div className="space-y-2">
                   <Label>Import into account</Label>
@@ -373,7 +471,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
                     setAccountId(value);
                     setActiveProfileId(NO_PROFILE);
                     setProfileName("");
-                    setReview(null);
+                    startOver();
                   }}>
                     <SelectTrigger aria-label="Import account">
                       <SelectValue />
@@ -412,7 +510,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
                   <div key={field.value} className="space-y-2">
                     <Label>{field.label}{field.required ? " *" : ""}</Label>
                     <Select
-                      value={mapping[field.value] ?? UNMAPPED_IMPORT_COLUMN}
+                      value={analysis.mappings[field.value] ?? UNMAPPED_IMPORT_COLUMN}
                       onValueChange={(value) => updateMapping(field.value, value)}
                     >
                       <SelectTrigger aria-label={`Column for ${field.label}`}>
@@ -469,56 +567,38 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
                   Map required fields before importing: {missingRequiredMappings.join(", ")}
                 </p>
               )}
+              </>}
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold">Preview</h3>
-                  <p className="text-xs tabular-nums text-muted-foreground">Showing first {previewRows.length} rows</p>
-                </div>
-                <div className="overflow-x-auto rounded-xl border border-border/60">
-                  <table className="min-w-full text-sm">
-                    <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                      <tr>
-                        <th className="px-3 py-2">Row</th>
-                        <th className="px-3 py-2">Date</th>
-                        <th className="px-3 py-2">Amount</th>
-                        <th className="px-3 py-2">Type</th>
-                        <th className="px-3 py-2">Payee</th>
-                        <th className="px-3 py-2">Category</th>
-                        <th className="px-3 py-2">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {previewRows.map((row) => (
-                        <tr key={row.lineNumber} className="border-t border-border/60 align-top">
-                          <td className="px-3 py-2 font-medium tabular-nums">{row.lineNumber}</td>
-                          <td className="px-3 py-2">{row.normalized?.date || row.mapped.date || "-"}</td>
-                          <td className="px-3 py-2 tabular-nums">{row.normalized ? formatCurrency(row.normalized.amount) : "-"}</td>
-                          <td className="px-3 py-2">{row.normalized?.type || "-"}</td>
-                          <td className="px-3 py-2">{row.normalized?.payee || "-"}</td>
-                          <td className="px-3 py-2">{row.normalized?.category || "-"}</td>
-                          <td className={`px-3 py-2 ${row.valid ? "text-foreground" : "text-expense"}`}>
-                            {review?.duplicate_rows.includes(row.lineNumber)
-                              ? "Duplicate — skip"
-                              : review?.matched_rows.includes(row.lineNumber)
-                                ? "Recurring match"
-                                : row.valid
-                                  ? "Ready"
-                                  : row.errors.join(", ")}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <ImportRows
+                rows={analysis.previewRows}
+                review={review && {
+                  ...review,
+                  options: new Map(review.questions.map(({ lineNumber, options }) => [lineNumber, options])),
+                }}
+                open={openRows}
+                answers={answers}
+                otherAccounts={account ? accounts.filter(({ id }) => id !== account.id) : []}
+                onAnswer={setAnswers}
+              />
 
-              {invalidPreviewRows.length > 0 && (
+              {invalidRows.length > 0 && missingRequiredMappings.length === 0 && (
                 <div className="space-y-2 rounded-xl border border-expense/30 bg-expense-surface/60 p-4 text-sm text-expense">
-                  <p className="font-medium">Rows with issues</p>
-                  {invalidPreviewRows.map((row) => (
+                  <p className="font-medium">{rowCount(invalidRows.length)} will not be imported</p>
+                  {invalidRows.slice(0, SHOWN_ISSUES).map((row) => (
                     <p key={row.lineNumber}>Row {row.lineNumber}: {row.errors.join(", ")}</p>
                   ))}
+                  {invalidRows.length > SHOWN_ISSUES && <p>And {invalidRows.length - SHOWN_ISSUES} more.</p>}
+                </div>
+              )}
+
+              {problem && (
+                <div role="alert" className="flex flex-col gap-3 rounded-xl border border-expense/30 bg-expense-surface/60 p-4 text-sm text-expense sm:flex-row sm:items-center sm:justify-between">
+                  <p>Nothing was imported. {problem}</p>
+                  {review && (
+                    <Button type="button" size="sm" variant="outline" className="h-10 shrink-0 text-foreground" onClick={() => void handleImport("preview")} disabled={uploading}>
+                      Check again
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -526,13 +606,24 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={uploading}>Cancel</Button>
-            <Button type="button" onClick={() => void handleImport()} disabled={!canImport}>
-              {uploading
-                ? review ? "Importing..." : "Checking..."
-                : review
-                  ? `Import ${review.ready} new rows`
-                  : "Check duplicates"}
-            </Button>
+            {review ? (
+              <Button
+                type="button" onClick={() => void handleImport("commit")}
+                disabled={uploading || openRows.size > 0 || (newRows === 0 && matchedLines.length === 0)}
+              >
+                {uploading
+                  ? "Importing..."
+                  : openRows.size > 0
+                    ? `Answer ${openRows.size} question${openRows.size === 1 ? "" : "s"} first`
+                    : newRows > 0
+                      ? `Import ${rowCount(newRows)}`
+                      : matchedLines.length > 0 ? "Save matches" : "Nothing new to import"}
+              </Button>
+            ) : (
+              <Button type="button" onClick={() => void handleImport("preview")} disabled={!canCheck}>
+                {uploading ? "Checking..." : "Check for repeats"}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

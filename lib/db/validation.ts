@@ -286,6 +286,10 @@ export const transactionImportMappingSchema = z
     notes: importMappingColumnSchema,
     tags: importMappingColumnSchema,
     externalId: importMappingColumnSchema,
+    originalCurrency: importMappingColumnSchema,
+    originalAmount: importMappingColumnSchema,
+    includedFee: importMappingColumnSchema,
+    addedFee: importMappingColumnSchema,
   })
   .refine((mapping) => Boolean(mapping.date), { message: "A date column is required" })
   .refine(
@@ -295,7 +299,34 @@ export const transactionImportMappingSchema = z
   .refine(
     (mapping) => !(mapping.amount && (mapping.debit || mapping.credit)),
     { message: "Use either an amount column or debit/credit columns, not both" },
+  )
+  .refine(
+    (mapping) => Boolean(mapping.originalCurrency) === Boolean(mapping.originalAmount),
+    { message: "Match both the original currency and the original amount" },
+  )
+  .refine(
+    (mapping) => !(mapping.includedFee && mapping.addedFee),
+    { message: "Match a fee that is inside the amount or one on top of it, not both" },
   );
+
+/** What the user said about imported rows, by line number. */
+export const importAnswersSchema = z.record(
+  z.string().regex(/^\d+$/),
+  z.object({
+    match: idSchema.optional(),
+    declined: z.array(idSchema).optional(),
+    transferAccountId: idSchema.optional(),
+  }).refine((answer) => !(answer.match && answer.transferAccountId), {
+    message: "A row can be matched or recorded as a new transfer, not both",
+  }),
+);
+
+export const transferChangeSchema = z.object({
+  otherAccountId: idSchema,
+  accountId: idSchema.nullish(),
+  match: idSchema.optional(),
+  declined: z.array(idSchema).optional(),
+});
 
 export const transactionImportProfileCreateSchema = z.object({
   name: z.string().trim().min(1, "name is required").max(100),

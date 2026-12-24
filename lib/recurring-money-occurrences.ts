@@ -22,7 +22,14 @@ import {
 import { lockWorkspaceLedger, type LedgerReader } from "@/lib/db/ledger-lock";
 import { assertInWorkspace, assertDateIsOpen } from "@/lib/db/financial-accounts";
 import { getImportCurrency } from "@/lib/db/workspace-currency";
+import {
+  applyImportAnswers,
+  findImportQuestions,
+  skipImportedRows,
+  type ImportMovement,
+} from "@/lib/db/transfer-matching";
 import { ownerUserId } from "@/lib/db/workspaces";
+import type { ImportAnswers, MatchQuestion } from "@/lib/import-matching";
 import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "@/lib/db/stewardship-allocations";
 import { formatUtcDate, getPeriodMonthFromDate } from "@/lib/outgoings-date";
 
@@ -117,16 +124,12 @@ export interface OccurrenceRevision {
   expectedAmount: number;
 }
 
-export interface ValidatedImportCandidate {
-  fingerprint: string;
-  lineNumber: number;
-  amount: number;
-  date: string;
-  type: MoneyType;
+export interface ValidatedImportCandidate extends ImportMovement {
   category: string;
-  payee: string | null;
-  notes: string | null;
   tags: string[];
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  feeAmount?: number | null;
   clientId?: string | null;
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
@@ -145,6 +148,8 @@ export type ImportRequest =
       candidates: ValidatedImportCandidate[];
       /** The currency the candidates were read in, checked again before saving. */
       currency?: string;
+      /** What the user said about rows that may already be recorded, or are transfers. */
+      answers?: ImportAnswers;
     };
 
 export interface ImportPreviewResult {
@@ -152,6 +157,8 @@ export interface ImportPreviewResult {
   ready: number;
   duplicateLineNumbers: number[];
   matchedLineNumbers: number[];
+  /** Rows that may already be recorded, with what each might be. */
+  questions: MatchQuestion[];
 }
 
 export interface ImportCommitResult {
@@ -159,6 +166,8 @@ export interface ImportCommitResult {
   importedIds: string[];
   duplicateLineNumbers: number[];
   matchedLineNumbers: number[];
+  transferLineNumbers: number[];
+  linkedLineNumbers: number[];
 }
 
 export type ImportResult = ImportPreviewResult | ImportCommitResult;
@@ -779,24 +788,6 @@ async function findImportMatches(
   return matches;
 }
 
-async function existingFingerprints(
-  executor: Executor,
-  workspaceId: string,
-  fingerprints: string[],
-) {
-  if (fingerprints.length === 0) return new Set<string>();
-  const rows = await executor
-    .select({ fingerprint: transactions.importFingerprint })
-    .from(transactions)
-    .where(
-      and(
-        eq(transactions.workspaceId, workspaceId),
-        inArray(transactions.importFingerprint, fingerprints),
-      ),
-    );
-  return new Set(rows.flatMap((row) => (row.fingerprint ? [row.fingerprint] : [])));
-}
-
 function uniqueImportCandidates(candidates: ValidatedImportCandidate[]) {
   const seen = new Set<string>();
   const duplicateLineNumbers: number[] = [];
@@ -1100,18 +1091,13 @@ export function createRecurringMoneyOccurrences(
     const currentPeriodMonth = getPeriodMonthFromDate(formatUtcDate(clock.now()));
 
     if (request.mode === "preview") {
-      const existing = await existingFingerprints(
-        db,
-        workspaceId,
-        unique.map((candidate) => candidate.fingerprint),
+      const { rows, recorded, ...imported } = await skipImportedRows(db, workspaceId, unique);
+      const questions = await findImportQuestions(db, workspaceId, request.accountId, rows);
+      const readyCandidates = rows.filter(({ fingerprint }) => !recorded.has(fingerprint));
+      duplicateLineNumbers.push(
+        ...imported.duplicateLineNumbers,
+        ...rows.filter(({ fingerprint }) => recorded.has(fingerprint)).map(({ lineNumber }) => lineNumber),
       );
-      const readyCandidates = unique.filter((candidate) => {
-        if (existing.has(candidate.fingerprint)) {
-          duplicateLineNumbers.push(candidate.lineNumber);
-          return false;
-        }
-        return true;
-      });
       const matches = await findImportMatches(
         db,
         workspaceId,
@@ -1126,6 +1112,7 @@ export function createRecurringMoneyOccurrences(
         matchedLineNumbers: readyCandidates
           .filter((candidate) => matched.has(candidate.fingerprint))
           .map((candidate) => candidate.lineNumber),
+        questions,
       };
     }
 
@@ -1135,6 +1122,8 @@ export function createRecurringMoneyOccurrences(
         importedIds: [],
         duplicateLineNumbers: duplicateLineNumbers.sort((left, right) => left - right),
         matchedLineNumbers: [],
+        transferLineNumbers: [],
+        linkedLineNumbers: [],
       };
     }
     const userId = await ownerUserId(workspaceId);
@@ -1147,13 +1136,13 @@ export function createRecurringMoneyOccurrences(
         const account = await assertInWorkspace(workspaceId, request.accountId, tx);
         for (const candidate of request.candidates) assertDateIsOpen(account, candidate.date);
       }
-      const existing = await existingFingerprints(
-        tx,
-        workspaceId,
-        unique.map((candidate) => candidate.fingerprint),
+      const { rows, recorded, ...imported } = await skipImportedRows(tx, workspaceId, unique);
+      duplicateLineNumbers.push(...imported.duplicateLineNumbers);
+      const { remaining, transferLineNumbers, linkedLineNumbers } = await applyImportAnswers(
+        tx, workspaceId, userId, request.accountId, rows, recorded, request.answers ?? {},
       );
-      const rowsToInsert = unique.filter((candidate) => {
-        if (existing.has(candidate.fingerprint)) {
+      const rowsToInsert = remaining.filter((candidate) => {
+        if (recorded.has(candidate.fingerprint)) {
           duplicateLineNumbers.push(candidate.lineNumber);
           return false;
         }
@@ -1165,6 +1154,8 @@ export function createRecurringMoneyOccurrences(
           importedIds: [],
           duplicateLineNumbers: duplicateLineNumbers.sort((left, right) => left - right),
           matchedLineNumbers: [],
+          transferLineNumbers,
+          linkedLineNumbers,
         };
       }
 
@@ -1235,6 +1226,9 @@ export function createRecurringMoneyOccurrences(
               workspaceId,
               accountId: request.accountId,
               amount: String(candidate.amount),
+              originalCurrency: candidate.originalCurrency ?? null,
+              originalAmount: candidate.originalAmount == null ? null : String(candidate.originalAmount),
+              feeAmount: candidate.feeAmount == null ? null : String(candidate.feeAmount),
               date: candidate.date,
               type: candidate.type,
               status: "cleared" as const,
@@ -1300,6 +1294,8 @@ export function createRecurringMoneyOccurrences(
       return {
         mode: "commit" as const,
         importedIds: inserted.map((row) => row.id),
+        transferLineNumbers,
+        linkedLineNumbers,
         duplicateLineNumbers: duplicateLineNumbers.sort((left, right) => left - right),
         matchedLineNumbers: rowsToInsert
           .filter((candidate) => linked.has(candidate.fingerprint))
