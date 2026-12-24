@@ -37,11 +37,11 @@ A record that an invoice was sent to a customer or received from a supplier, kep
 _Avoid_: bill, sale, receivable
 
 **Matched payment**:
-The part of a Transaction that goes towards an Invoice, which then decides the VAT in it. One Transaction can be on several Invoices, and one Invoice can have several.
+The part of a Transaction that goes towards an Invoice, which then decides the VAT in it. One Transaction can be on several Invoices, and one Invoice can have several. Sika suggests as much as fits, and a person can lower it.
 _Avoid_: allocation, settlement (which is Recurring money)
 
 **Credit note**:
-An Invoice that reduces an earlier one. Its own matched payments are refunds.
+An Invoice that reduces an earlier one, never by more than it. Its own matched payments are refunds, and its VAT comes off on the day each one moved. Any part with no refund comes off on the credit note's own date.
 _Avoid_: negative invoice, refund (which is the Transaction)
 
 **VAT quarter**:

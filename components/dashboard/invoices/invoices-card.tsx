@@ -7,7 +7,8 @@ import type { OpenInvoiceDialog } from "@/components/dashboard/invoices/invoice-
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
-import { invoiceFigures, invoiceName } from "@/lib/invoices";
+import { localDateString } from "@/lib/civil-date";
+import { invoiceFigures, invoiceList, invoiceName, invoicePaymentType, vatToRepay } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { ApiDoubleCount, ApiInvoice } from "@/types";
@@ -26,17 +27,17 @@ export function DoubleCountNote({
   /** Left out for viewers. */
   onMatch?: () => void;
 }) {
-  const sent = invoice.direction === "sent";
+  const received = invoicePaymentType(invoice) === "income";
   const many = item.payments > 1;
   return (
     <div role="status" className="flex gap-3 rounded-xl border border-obligation/60 bg-obligation-surface p-3.5 text-[13px]">
       <TriangleAlert aria-hidden className="mt-0.5 size-4 flex-none text-obligation" />
       <div className="min-w-0 space-y-2">
         <p className="tabular-nums">
-          <b className="font-semibold">{pounds(item.vat)} of VAT may be counted twice.</b>{" "}
-          {sent ? `${item.payee} paid you` : `You paid ${item.payee}`} {pounds(item.amount)}{" "}
-          {many ? `in ${item.payments} payments up to` : "on"} {formatDate(item.date)}, and invoice {invoice.number} counts
-          too.
+          <b className="font-semibold">{pounds(item.vat)} of VAT may be {invoice.credits_invoice_id ? "taken off" : "counted"} twice.</b>{" "}
+          {received ? `${item.payee} paid you` : `You paid ${item.payee}`} {pounds(item.amount)}{" "}
+          {many ? `in ${item.payments} payments up to` : "on"} {formatDate(item.date)}, and {invoiceList([invoice])}{" "}
+          {invoice.credits_invoice_id ? "takes it off too" : "counts too"}.
         </p>
         {onMatch && <Button type="button" variant="outline" size="sm" onClick={onMatch}>Match them</Button>}
       </div>
@@ -74,16 +75,18 @@ function InvoiceRow({ invoice, books, showProject, onView }: {
   showProject: boolean;
   onView: () => void;
 }) {
-  const { left: leftPence, paid: paidPence } = invoiceFigures(invoice, books.invoices);
-  const [left, paid] = [fromMinorUnits(leftPence), fromMinorUnits(paidPence)];
+  const figures = invoiceFigures(invoice, books.invoices);
+  const [left, paid, refundDue] = [figures.left, figures.paid, figures.refundDue].map(fromMinorUnits);
   const sent = invoice.direction === "sent";
   const isCredit = invoice.credits_invoice_id !== null;
   const tone = moneyTypeTone(sent ? "income" : "expense");
+  const goesBack = refundDue > 0 && `${pounds(refundDue)} still to ${sent ? "pay" : "get"} back`;
   const state = isCredit
-    ? `Takes ${pounds(invoice.vat_amount)} off the VAT`
-    : left === 0
+    ? [`Takes ${pounds(invoice.vat_amount)} off the VAT`, goesBack].filter(Boolean).join(", ")
+    : goesBack || (left === 0
       ? "Nothing left to pay"
-      : `${paid ? `${pounds(paid)} paid, ` : ""}${pounds(left)} still to ${sent ? "come" : "pay"}`;
+      : `${paid ? `${pounds(paid)} paid, ` : ""}${pounds(left)} still to ${sent ? "come" : "pay"}`);
+  const toRepay = vatToRepay(invoice, books.invoices, localDateString()) > 0;
   return (
     <li>
       <button
@@ -101,9 +104,14 @@ function InvoiceRow({ invoice, books, showProject, onView }: {
             {showProject && invoice.project_name && ` · ${invoice.project_name}`}
             {invoice.cost_name && ` · ${invoice.cost_name}`}
           </span>
-          <span className={cn("block text-xs tabular-nums", left > 0 && !isCredit ? "text-obligation" : "text-muted-foreground")}>
+          <span className={cn("block text-xs tabular-nums", goesBack || (left > 0 && !isCredit) ? "text-obligation" : "text-muted-foreground")}>
             {state}
           </span>
+          {toRepay && (
+            <span className="block text-xs text-obligation">
+              Unpaid for more than 6 months, so you may have to pay the VAT back
+            </span>
+          )}
         </span>
         <span className="flex-none text-right tabular-nums">
           <span className="block text-sm font-semibold">{isCredit && "−"}{pounds(invoice.amount)}</span>
@@ -134,7 +142,10 @@ export function InvoicesCard({
   const invoices = projectId ? books.invoices.filter((invoice) => invoice.project_id === projectId) : books.invoices;
   const warned = projectId !== undefined && books.double_counts.some(({ invoice_id }) =>
     invoices.some(({ id }) => id === invoice_id));
-  const shown = all ? invoices : invoices.slice(0, SHOWN);
+  const today = localDateString();
+  // The oldest come last, and those are the ones whose VAT may have to go back.
+  const first = invoices.filter((invoice, index) => index < SHOWN || vatToRepay(invoice, books.invoices, today) > 0);
+  const shown = all ? invoices : first;
   return (
     <Card>
       <CardHeader className="flex-row items-baseline justify-between gap-4 space-y-0">
@@ -165,7 +176,7 @@ export function InvoicesCard({
           ))}
         </ul>
       )}
-      <ShowAll count={invoices.length} shown={SHOWN} all={all} onChange={setAll} />
+      <ShowAll count={invoices.length} shown={first.length} all={all} onChange={setAll} />
       {canEdit && (
         <div className="flex flex-wrap gap-2 border-t border-border/60 px-[var(--card-padding)] py-4">
           {(["sent", "received"] as const).map((direction) => (

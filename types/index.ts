@@ -292,8 +292,8 @@ export interface ApiVatPiece {
   date: string
   /** Below zero when it is reclaimed, or takes VAT off a sale. */
   owed: number
-  /** "early" is money received before its invoice. */
-  source: 'invoice' | 'credit' | 'early' | 'payment'
+  /** "early" is money received before its invoice, and "refund" is money paid back for a credit note. */
+  source: 'invoice' | 'credit' | 'refund' | 'early' | 'payment'
   name: string
   invoice_id: string | null
   invoice_number: string | null
@@ -328,8 +328,8 @@ export interface ApiUncheckedPayment extends ApiVatPayment {
   /** What invoices already cover of it, and the VAT in that. */
   invoiced_amount: number
   invoiced_vat: number
-  /** An unpaid invoice it may be for. */
-  invoice: { id: string; number: string } | null
+  /** An unpaid invoice, or a credit note, it may be for. */
+  invoice: { id: string; number: string; credits_invoice_id: string | null } | null
 }
 
 // ─── Invoices ────────────────────────────────────────────────────────────────
@@ -375,7 +375,7 @@ export interface ApiInvoice {
   payments: (ApiInvoicePayment & { matched: number })[]
 }
 
-/** An unpaid invoice and payments on no invoice that look like its own, so their VAT may count twice. */
+/** An unpaid invoice or a credit note, and payments on neither that look like its own, so their VAT may count twice. */
 export interface ApiDoubleCount {
   invoice_id: string
   vat: number

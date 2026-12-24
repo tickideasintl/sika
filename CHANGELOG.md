@@ -17,6 +17,14 @@ All notable changes to Sika will be documented in this file.
 - Match each invoice to its payments, so the VAT counts once and on the right day. One
   payment can cover several invoices, and one invoice can be paid in parts. **Money in**
   and **Add cost** on a project ask which invoice a payment is for
+- Sika fills in how much of a payment goes towards an invoice, and you can change it. This
+  matters when a client pays part of two invoices before one of them is dated, because the
+  split decides which VAT quarter their VAT falls in
+- Record a credit note against an invoice you sent or received, and match it to the refund
+  if money goes back. Its VAT comes off on the day of the refund, or on the credit note's
+  own date if no money moves. Credit notes can never take off more than the invoice
+- A supplier's invoice still unpaid after 6 months says that you may have to pay back the
+  VAT you reclaimed. This changes no figure, so ask your accountant
 - **An invoice and its payment count twice until you match them.** Sika warns you when
   they look alike, and every form shows what saving does to your VAT
 - **Record any invoice that was unpaid on the day VAT starts counting.** Its VAT is
@@ -27,8 +35,8 @@ All notable changes to Sika will be documented in this file.
 - The VAT page is split into VAT quarters, with what counts in each and when the return
   is normally due. Sika works out which months they end in from your start date, and VAT
   settings lets you change it. It is still a guide, not a VAT return
-- A payment on an invoice cannot be made smaller than its match, changed to giving or a
-  transfer, or marked as an HMRC payment until you take it off the invoice
+- A payment on an invoice or a credit note cannot be made smaller than its match, changed
+  to giving or a transfer, or marked as an HMRC payment until you take it off
 - In Reports, the safe to spend row for a VAT refund is now called **VAT still to come
   back to you**, because a client can owe it as well as HMRC
 - Workspace exports are now version 9, with invoices, their payments, and both settings

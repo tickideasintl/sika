@@ -5,12 +5,14 @@ import {
   invoiceLeft,
   invoiceShares,
   matchPayments,
+  refundDue,
   settleVat,
   uninvoiced,
   vatAwaitingPayment,
   type VatBooks,
   vatCounted,
   type VatInvoice,
+  vatLeft,
   type VatPayment,
   vatPieces,
   vatQuarter,
@@ -136,6 +138,135 @@ describe("when VAT counts", () => {
       assert.equal(vatCounted(books, "invoices", START), expected);
       assert.equal(vatCounted({ ...books, payments: settleVat(books, books) }, "invoices", START), expected);
     }
+  });
+});
+
+describe("credit notes", () => {
+  const sent = inv("a", "sent", 14400, 2400, "2026-11-10", [["f", 14400]]);
+  const full = pay("f", "income", 14400, 2400, "2026-12-01");
+
+  it("take VAT off on the day each refund moved, and the rest on their own date", () => {
+    const one = pay("r1", "expense", 480, 80, "2027-01-15");
+    const two = pay("r2", "expense", 960, 160, "2027-04-02");
+    const credit = (...refunds: [string, number][]) => inv("c", "sent", 1440, 240, "2026-12-20", refunds, "a");
+    const read = (refunds: VatPayment[], note: VatInvoice) => quarters([full, ...refunds], [sent, note], "2027-04-20");
+    assert.deepEqual(read([], credit()), [2160, 0, 0], "no money moved");
+    assert.deepEqual(read([one], credit(["r1", 480])), [2240, -80, 0]);
+    assert.deepEqual(read([one, two], credit(["r1", 480], ["r2", 960])), [2400, -80, -160]);
+    assert.deepEqual(read([one], credit()), [2160, -80, 0], "a refund that is not matched comes off twice");
+  });
+
+  it("work the other way for a supplier", () => {
+    const bill = inv("s", "received", 420, 70, "2026-12-14", [["x", 420]]);
+    const paid = pay("x", "expense", 420, 70, "2026-12-20");
+    const back = pay("b", "income", 120, 20, "2027-01-08");
+    const note = inv("c", "received", 120, 20, "2026-12-30", [["b", 120]], "s");
+    assert.deepEqual(quarters([paid, back], [bill, note]), [-70, 20]);
+    assert.deepEqual(quarters([paid], [bill, { ...note, payments: [] }]), [-50, 0]);
+  });
+
+  it("leave whatever falls before the start to the opening amount", () => {
+    const early = { ...sent, vatDate: "2026-09-10" };
+    const before = pay("r", "expense", 1440, 240, "2026-09-28");
+    const after = { ...before, date: "2026-10-05" };
+    const note = inv("c", "sent", 1440, 240, "2026-09-25", [["r", 1440]], "a");
+    assert.equal(owed([full, before], [early, note]), 0);
+    assert.equal(owed([full, after], [early, note]), p(-240), "the opening amount holds the whole invoice");
+    assert.equal(owed([full], [early, { ...note, payments: [] }]), 0);
+  });
+
+  it("say what has to go back, and what is still to come", () => {
+    const refund = pay("r", "expense", 1000, 0, "2027-01-15");
+    const note = inv("c", "sent", 1440, 240, "2026-12-20", [], "a");
+    const partly = { ...note, payments: [{ id: "r", amount: p(1000) }] };
+    assert.deepEqual([refundDue(sent, [sent]), refundDue(sent, [sent, note]), refundDue(sent, [sent, partly])], [0, p(1440), p(440)]);
+    const known = new Map([full, refund].map((row) => [row.id, row]));
+    const half = { ...sent, payments: [{ id: "f", amount: p(7200) }] };
+    assert.deepEqual([invoiceLeft(half, [half, note]), vatLeft(half, [half, note], known)], [p(5760), p(960)]);
+    assert.deepEqual([invoiceLeft(half, [half, partly]), vatLeft(half, [half, partly], known)], [p(6760), 112667]);
+    assert.equal(vatLeft(partly, [half, partly], known), 7333);
+    const zeroRated = { ...note, amount: p(7200), vat: 0 };
+    assert.equal(vatAwaitingPayment({ payments: [full], invoices: [half, zeroRated] }, START), 0, "nothing is left to pay");
+  });
+
+  it("count every invoice and credit note once in random books, with payments split between them", () => {
+    let seed = 11;
+    const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    const date = () => new Date(Date.UTC(2026, 9, 1 + random(180))).toISOString().slice(0, 10);
+    for (let round = 0; round < 10_000; round += 1) {
+      const direction = random(2) ? "sent" as const : "received" as const;
+      const [into, back] = direction === "sent" ? ["income", "expense"] as const : ["expense", "income"] as const;
+      let books: VatBooks = {
+        payments: [
+          ...["p1", "p2", "p3"].map((id) => ({ id, type: into, amount: 1 + random(300_000), vat: null, date: date() })),
+          ...["r1", "r2"].map((id) => ({ id, type: back, amount: 1 + random(100_000), vat: null, date: date() })),
+        ],
+        invoices: ["a", "b"].flatMap((id): VatInvoice[] => {
+          const amount = 100 + random(400_000);
+          const vat = random(amount + 1);
+          const credited = 1 + random(amount);
+          const own = { direction, payments: [] };
+          return [
+            { ...own, id, credits: null, amount, vat, vatDate: date() },
+            { ...own, id: `${id}-credit`, credits: id, amount: credited, vat: Math.floor(vat * credited / amount), vatDate: date() },
+          ];
+        }),
+      };
+      const expected = books.invoices.reduce((sum, row) =>
+        sum + (row.direction === "sent" ? 1 : -1) * (row.credits ? -1 : 1) * row.vat, 0);
+      assert.equal(vatCounted(books, "invoices", START), expected);
+      for (let step = 0; step < 5; step += 1) {
+        const invoice = books.invoices[random(4)];
+        const id = invoice.credits ? `r${1 + random(2)}` : `p${1 + random(3)}`;
+        books = matchPayments(books, invoice.id, [id], random(2) ? new Map([[id, 1 + random(150_000)]]) : undefined);
+        const parts = invoicedParts(books);
+        const loose = books.payments.reduce((sum, row) =>
+          sum + (row.type === "income" ? 1 : -1) * (uninvoiced(row, parts.get(row.id)).vat ?? 0), 0);
+        assert.equal(vatCounted(books, "invoices", START), expected + loose);
+        for (const row of books.payments) assert.ok((parts.get(row.id)?.amount ?? 0) <= row.amount);
+        for (const row of books.invoices) {
+          assert.ok(row.payments.reduce((sum, { amount }) => sum + amount, 0) <= row.amount);
+        }
+      }
+    }
+  });
+});
+
+describe("splitting a payment", () => {
+  const half = (books: VatBooks, invoiceId: string) => matchPayments(books, invoiceId, ["d"], new Map([["d", p(60)]]));
+  const december = {
+    payments: [pay("d", "income", 120, null, "2026-12-10")],
+    invoices: [inv("taxed", "sent", 120, 20, "2027-01-05"), inv("zero", "sent", 120, 0, "2027-01-06")],
+  };
+
+  it("puts the VAT of a deposit for two invoices in the right quarters", () => {
+    const split = half(half(december, "taxed"), "zero");
+    assert.deepEqual(quarters(split.payments, split.invoices), [10, 10]);
+    assert.equal(vatOf(split, "d"), p(10));
+    assert.deepEqual(quarters(matchPayments(december, "taxed", ["d"]).payments, matchPayments(december, "taxed", ["d"]).invoices), [20, 0]);
+  });
+
+  it("takes amounts given first, then fills the rest oldest first, and never more than fits", () => {
+    const books = {
+      payments: ["1", "2", "3"].map((id) => pay(id, "income", 100, null, `2026-12-0${id}`)),
+      invoices: [inv("a", "sent", 200, 0, "2026-12-20")],
+    };
+    const put = (amounts: [string, number][]) =>
+      matchPayments(books, "a", ["1", "2", "3"], new Map(amounts.map(([id, amount]) => [id, p(amount)]))).invoices[0].payments
+        .map(({ id, amount }) => [id, amount / 100]);
+    assert.deepEqual(put([]), [["1", 100], ["2", 100]]);
+    assert.deepEqual(put([["3", 50]]), [["3", 50], ["1", 100], ["2", 50]]);
+    assert.deepEqual(put([["2", 250]]), [["2", 100], ["1", 100]]);
+    assert.deepEqual(put([["1", 0]]), [["2", 100], ["3", 100]]);
+  });
+
+  it("leaves a payment's VAT alone when less of it is on an invoice", () => {
+    const whole = matchPayments(december, "taxed", ["d"]);
+    assert.equal(vatOf(whole, "d"), p(20));
+    const less = { ...whole, invoices: whole.invoices.map((row) => (row.id === "taxed" ? { ...row, payments: [{ id: "d", amount: p(60) }] } : row)) };
+    const settled = { ...less, payments: settleVat(whole, less) };
+    assert.equal(vatOf(settled, "d"), p(20));
+    assert.equal(vatOf(half(settled, "zero"), "d"), p(10), "until the other invoice says what the rest holds");
   });
 });
 

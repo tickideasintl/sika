@@ -16,7 +16,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
 import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { currencySymbol, formatOriginalAmount } from "@/lib/foreign-payment";
-import { previewInvoice, unpaidInvoices, vatInvoice } from "@/lib/invoices";
+import { amountProblem, invoiceList, previewSplit, typedPence, unpaidInvoices } from "@/lib/invoices";
 import { type CostDraft, costBody, type DraftErrors, draftCost, emptyCost, plannedPaymentVat } from "@/lib/project-drafts";
 import { NEW_COST } from "@/lib/project-place";
 import { projectProfit } from "@/lib/project-profit";
@@ -35,6 +35,8 @@ import type {
 
 const NO_ACCOUNT = "__unassigned__";
 const NO_INVOICE = "__none__";
+/** Follows the oldest unpaid invoice until someone chooses. */
+const LIKELIEST = [{ id: "", amount: null }];
 
 type Tab = "paid" | "have" | "later";
 
@@ -55,8 +57,8 @@ interface PaymentDraft {
   payee: string | null;
   vat: VatDraft | null;
   picked: ApiAttachablePayment | null;
-  /** The invoice it is for. Empty for none. */
-  invoiceId: string | null;
+  /** The invoices it is for, with how much of it is for each once someone has changed that. */
+  invoices: { id: string; amount: string | null }[];
   later: CostDraft;
 }
 
@@ -91,7 +93,7 @@ export function PaymentDialog({
     group,
     costId,
     currency: project.costs.find((cost) => cost.id === costId)?.planned_currency ?? null,
-    amount: "", home: null, fee: "", category: null, payee: null, vat: null, invoiceId: null,
+    amount: "", home: null, fee: "", category: null, payee: null, vat: null, invoices: LIKELIEST,
   });
   const [draft, setDraft] = useState<PaymentDraft>(() => ({
     tab: "paid", newName: "", date: localDateString(), accountId: null, picked: null, later: emptyCost("production"),
@@ -138,27 +140,33 @@ export function PaymentDialog({
   const vat = draft.vat ?? (have ? pickedVat : null) ??
     (cost || income ? plannedPaymentVat(project, profit, costId) : { choice: "none" as const, own: "" });
 
-  // ─── The invoice it is for, which then sets its VAT ────────────────────────
+  // ─── The invoices it is for, which then set its VAT ────────────────────────
   const unpaid = books && tab !== "later" && !currency && !picked?.original_currency
     ? unpaidInvoices(books.invoices, { projectId: project.id, direction: income ? "sent" : "received", costId })
     : [];
-  const forInvoice = draft.invoiceId === ""
-    ? null
-    : (unpaid.find((item) => item.invoice.id === draft.invoiceId) ?? unpaid[0])?.invoice ?? null;
-  const paymentId = have && picked ? picked.id : "draft-payment";
-  const covered = books && forInvoice && (have ? picked : Number(draft.amount) > 0)
-    ? previewInvoice(vatInvoice(forInvoice), [paymentId], {
-        invoices: books.invoices,
-        payments: [{
-          id: paymentId, type, amount: have ? picked!.amount : Number(draft.amount),
-          fee_amount: have ? picked!.fee_amount : null, vat_amount: have ? picked!.vat_amount : null,
-          date: have ? picked!.date : draft.date, payee, category, client_name: null, project_id: project.id,
-          project_cost_id: costId,
-        }],
-        startDate: books.vat.start_date,
-      })
+  const forInvoices = draft.invoices.flatMap(({ id, amount }, index) => {
+    const invoice = unpaid.find((item) => item.invoice.id === id)?.invoice ?? (index === 0 ? unpaid[0]?.invoice : undefined);
+    return invoice ? [{ invoice, amount }] : [];
+  });
+  const isFor = forInvoices.map(({ invoice }) => invoice);
+  const notFor = unpaid.filter(({ invoice }) => !isFor.includes(invoice));
+  const paidOn = have && picked ? picked.date : draft.date;
+  const covered = books && isFor.length > 0 && (have ? picked : Number(draft.amount) > 0)
+    ? previewSplit({
+        id: have ? picked!.id : "draft-payment", type, amount: have ? picked!.amount : Number(draft.amount),
+        fee_amount: have ? picked!.fee_amount : null, vat_amount: have ? picked!.vat_amount : null,
+        date: paidOn, payee, category, client_name: null, project_id: project.id, project_cost_id: costId,
+      }, forInvoices.map(({ invoice, amount }) => ({
+        invoiceId: invoice.id, amount: amount === null ? undefined : typedPence(amount),
+      })), books.invoices)
     : null;
-  const invoicedVat = covered?.vat.get(paymentId) ?? null;
+  const invoicedVat = covered?.vat ?? null;
+  const setInvoice = (index: number, next: Partial<PaymentDraft["invoices"][number]> | null) => change({
+    invoices: forInvoices.map(({ invoice, amount }) => ({ id: invoice.id, amount }))
+      .flatMap((row, at) => (at !== index ? [row] : next ? [{ ...row, ...next }] : [])),
+  });
+  /** Money received before an invoice counts the day it came in. */
+  const early = income ? isFor.filter((invoice) => paidOn < invoice.vat_date) : [];
 
   // ─── What saving would do ──────────────────────────────────────────────────
   const check = (): {
@@ -188,10 +196,14 @@ export function PaymentDialog({
     if (currency && amount > 0 && !(fee >= 0 && fee < amount)) found.fee = "The fee must be less than what left your account.";
     const checkedVat = currency
       ? { vatAmount: 0, vatSettlement: false }
-      : forInvoice
+      : isFor.length > 0
         ? { vatAmount: invoicedVat === null ? null : fromMinorUnits(invoicedVat), vatSettlement: false }
         : draftVat(vat, { amount, fee });
     if (vatOn && amount > 0 && "error" in checkedVat) found.vat = checkedVat.error;
+    for (const { invoice, amount: typed } of forInvoices) {
+      const problem = covered && amountProblem(typed ?? undefined, covered.matched.get(invoice.id) ?? 0);
+      if (problem) found[`invoice-${invoice.id}`] = problem;
+    }
     const moneyKnown = Object.keys(found).length === 0;
     if (!have && !draft.date) found.date = "Choose a date.";
     if (!have && !category) found.category = "Choose a category.";
@@ -212,7 +224,13 @@ export function PaymentDialog({
       projectId: project.id,
       ...(newCost ? { newProjectCost: newCost } : { projectCostId: costId }),
     };
-    const vatFields = forInvoice ? { invoiceId: forInvoice.id } : vatOn ? checkedVat : {};
+    // Left as filled in, the server puts on as much as fits at the moment it saves.
+    const vatFields = forInvoices.length > 1 || forInvoices.some((row) => row.amount !== null)
+      ? {
+          invoiceMatches: [...covered!.matched].filter(([, part]) => part > 0)
+            .map(([invoiceId, part]) => ({ invoiceId, amount: fromMinorUnits(part) })),
+        }
+      : isFor.length > 0 ? { invoiceId: isFor[0].id } : vatOn ? checkedVat : {};
     const payment: ApiProjectPayment = {
       id: "draft-payment", type, cost_id: newCost ? "draft" : costId, amount,
       original_currency: have ? picked!.original_currency : currency,
@@ -423,42 +441,75 @@ export function PaymentDialog({
           ))}
 
           {unpaid.length > 0 && (
-            <div className="space-y-1.5">
-              <Label htmlFor="payment-invoice">Which invoice is it for?</Label>
-              <Select
-                value={forInvoice?.id ?? NO_INVOICE}
-                onValueChange={(next) => change({ invoiceId: next === NO_INVOICE ? "" : next })}
-              >
-                <SelectTrigger id="payment-invoice"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {unpaid.map(({ invoice, left }) => (
-                    <SelectItem key={invoice.id} value={invoice.id}>{invoice.number}, {money.plain(left)} left</SelectItem>
-                  ))}
-                  <SelectItem value={NO_INVOICE}>No invoice yet</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-2.5">
+              {(forInvoices.length > 0 ? forInvoices : [null]).map((row, index) => (
+                <div key={index} className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-start gap-3">
+                  <div className={cn("space-y-1.5", !covered && "col-span-2")}>
+                    <Label htmlFor={`payment-invoice-${index}`}>{index === 0 ? "Which invoice is it for?" : "And which other one?"}</Label>
+                    <Select
+                      value={row?.invoice.id ?? NO_INVOICE}
+                      onValueChange={(next) => (next === NO_INVOICE
+                        ? index === 0 ? change({ invoices: [] }) : setInvoice(index, null)
+                        : row ? setInvoice(index, { id: next, amount: null }) : change({ invoices: [{ id: next, amount: null }] }))}
+                    >
+                      <SelectTrigger id={`payment-invoice-${index}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {unpaid.filter(({ invoice }) => invoice === row?.invoice || !isFor.includes(invoice)).map(({ invoice, left }) => (
+                          <SelectItem key={invoice.id} value={invoice.id}>{invoice.number}, {money.plain(left)} left</SelectItem>
+                        ))}
+                        <SelectItem value={NO_INVOICE}>{index === 0 ? "No invoice yet" : "No other invoice"}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {row && covered && (
+                    <TextField
+                      label="Amount for it (£)"
+                      type="money"
+                      value={row.amount ?? fromMinorUnits(covered.matched.get(row.invoice.id) ?? 0).toFixed(2)}
+                      onChange={(amount) => setInvoice(index, { amount })}
+                      error={(row.amount || errors[`invoice-${row.invoice.id}`])
+                        ? amountProblem(row.amount ?? undefined, covered.matched.get(row.invoice.id) ?? 0)
+                        : undefined}
+                    />
+                  )}
+                </div>
+              ))}
+              {covered && covered.spare > 0 && notFor.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => change({
+                    invoices: [...forInvoices.map(({ invoice, amount }) => ({ id: invoice.id, amount })), { id: notFor[0].invoice.id, amount: null }],
+                  })}
+                >
+                  Put the rest on another invoice
+                </Button>
+              )}
             </div>
           )}
-          {books && income && !forInvoice && (
+          {books && income && isFor.length === 0 && (
             <p className="text-xs text-muted-foreground">With no invoice yet, its VAT counts on the day you are paid.</p>
           )}
-          {forInvoice && covered && (
+          {covered && (
             <div aria-live="polite" className="space-y-1.5 text-xs text-muted-foreground tabular-nums">
               <p>
-                {invoicedVat !== null && `${money.plain(invoicedVat)} of it is VAT, from invoice ${forInvoice.number}. `}
-                {income && (have ? picked!.date : draft.date) < forInvoice.vat_date
-                  ? "It was paid before the invoice was dated, so its VAT counts on the day it was paid."
-                  : "The invoice already counts its VAT."}
+                {invoicedVat !== null && `${money.plain(invoicedVat)} of it is VAT, from ${invoiceList(isFor)}. `}
+                {early.length === 0
+                  ? isFor.length > 1 ? "The invoices already count its VAT." : "The invoice already counts its VAT."
+                  : isFor.length > 1
+                    ? `The VAT for ${invoiceList(early)} counts on the day it was paid, because that is before the invoice date.`
+                    : "It was paid before the invoice was dated, so its VAT counts on the day it was paid."}
               </p>
               {covered.spare > 0 && (
                 <p>
-                  {money.plain(covered.spare)} of it is more than invoice {forInvoice.number} has left.
+                  {money.plain(covered.spare)} of it is on no invoice.
                   {invoicedVat === null && " Check the VAT in that part on the VAT page."}
                 </p>
               )}
             </div>
           )}
-          {vatOn && !currency && !forInvoice && (!have || picked) && (
+          {vatOn && !currency && isFor.length === 0 && (!have || picked) && (
             <div>
               <VatFields
                 draft={vat}

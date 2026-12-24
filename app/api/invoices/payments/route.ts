@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
     const query = request.nextUrl.searchParams;
     const payments = await invoicesService.listPayments(workspaceId, {
       direction: query.get("direction"),
+      isCredit: query.get("isCredit") === "true",
       projectId: query.get("projectId") || null,
       projectCostId: query.get("projectCostId") || null,
       party: query.get("party") ?? "",

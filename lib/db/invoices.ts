@@ -23,14 +23,19 @@ import {
   workspaces,
 } from "@/db/schema";
 import {
+  creditable,
+  creditProblem,
   doubleCounts,
   invoiceBooks,
   InvoiceError,
   invoiceList,
   invoiceName,
   invoicePaymentType,
-  numbersOn,
+  type InvoiceRef,
+  invoicesOn,
+  takeOffFirst,
   vatPayment,
+  withoutPayment,
 } from "@/lib/invoices";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import type { ApiInvoice, ApiInvoicePayment, ApiInvoices } from "@/types";
@@ -41,6 +46,7 @@ import { isIncomeSinceOptIn, syncIncomeAllocation } from "./stewardship-allocati
 import {
   idSchema,
   invoiceCreateSchema,
+  invoiceMatchAmountSchema,
   invoiceMatchSchema,
   invoicePaymentsSchema,
   invoiceUpdateSchema,
@@ -53,6 +59,9 @@ const LIST_LIMIT = 50;
 type Transaction = typeof transactions.$inferSelect;
 
 const pounds = (minor: number) => formatCurrency(fromMinorUnits(minor), "GBP");
+const paymentName = (row: { amount: string | number; date: string }) =>
+  `the payment of ${formatCurrency(Number(row.amount), "GBP")} on ${formatDate(row.date)}`;
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const optionalAmount = (value: string | null) => (value == null ? null : Number(value));
 
 // ─── Reading ─────────────────────────────────────────────────────────────────
@@ -226,12 +235,16 @@ export async function list(workspaceId: string): Promise<ApiInvoices> {
   });
 }
 
-/** Payments that could go on an invoice: its own project's, those with the same name, or a search of the rest. */
+/**
+ * Payments that could go on an invoice or a credit note: its own project's, those with
+ * the same name, or a search of the rest.
+ */
 export async function listPayments(workspaceId: string, input: unknown): Promise<ApiInvoicePayment[]> {
   workspaceIdSchema.parse(workspaceId);
-  const { direction, projectId, projectCostId, party, search } = invoicePaymentsSchema.parse(input);
+  const { direction, isCredit, projectId, projectCostId, party, search } = invoicePaymentsSchema.parse(input);
   if (!await usesInvoices(db, workspaceId)) return [];
   const pattern = `%${search}%`;
+  const sameParty = sql`lower(trim(${transactions.payee})) = lower(${party})`;
   const matched = sql`(select coalesce(sum(${invoicePayments.amount}), 0) from ${invoicePayments}
     where ${invoicePayments.transactionId} = ${transactions.id})`;
   const rows = await db
@@ -240,7 +253,7 @@ export async function listPayments(workspaceId: string, input: unknown): Promise
     .leftJoin(clients, eq(clients.id, transactions.clientId))
     .where(and(
       vatPayments(workspaceId),
-      eq(transactions.type, invoicePaymentType({ direction, credits_invoice_id: null })),
+      eq(transactions.type, (direction === "sent") === isCredit ? "expense" : "income"),
       sql`${transactions.amount} - coalesce(${transactions.feeAmount}, 0) > ${matched}`,
       search
         ? or(ilike(transactions.payee, pattern), ilike(transactions.category, pattern), ilike(transactions.notes, pattern))
@@ -251,10 +264,13 @@ export async function listPayments(workspaceId: string, input: unknown): Promise
               projectId && (direction === "sent" || projectCostId)
                 ? and(
                     eq(transactions.projectId, projectId),
-                    direction === "sent" ? isNull(transactions.projectCostId) : eq(transactions.projectCostId, projectCostId!),
+                    direction === "received"
+                      ? eq(transactions.projectCostId, projectCostId!)
+                      // A refund to a client is a cost on the project, and any cost could be it.
+                      : isCredit ? sameParty : isNull(transactions.projectCostId),
                   )
                 : undefined,
-              and(isNull(transactions.projectId), sql`lower(trim(${transactions.payee})) = lower(${party})`),
+              and(isNull(transactions.projectId), sameParty),
             ),
           ),
     ))
@@ -269,7 +285,9 @@ export async function listForPayment(workspaceId: string, transactionId: string)
   idSchema.parse(transactionId);
   if (!await usesInvoices(db, workspaceId)) return [];
   const rows = await db
-    .select({ id: invoices.id, number: invoices.number, amount: invoicePayments.amount })
+    .select({
+      id: invoices.id, number: invoices.number, credits_invoice_id: invoices.creditsInvoiceId, amount: invoicePayments.amount,
+    })
     .from(invoicePayments)
     .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
     .where(and(eq(invoicePayments.workspaceId, workspaceId), eq(invoicePayments.transactionId, transactionId)))
@@ -320,7 +338,7 @@ async function placeOnProject(tx: LedgerTransaction, workspaceId: string, invoic
   for (const row of rows) {
     if (row.projectId) continue;
     if (invoice.direction === "received" && !invoice.cost_id) {
-      throw new InvoiceError(`Choose what ${invoiceList([invoice.number])} is for on the project first`);
+      throw new InvoiceError(`Choose what ${invoiceList([invoice])} is for on the project first`);
     }
     const place = await resolvePaymentProject(
       tx,
@@ -342,13 +360,22 @@ const findInvoice = (rows: readonly ApiInvoice[], id: string) => {
   return invoice;
 };
 
-/** Match payments to an invoice, each up to what is left of both. Call with the workspace ledger locked. */
+function assertFits(asked: number, matched: number, payment: { amount: string | number; date: string }, invoice: ApiInvoice) {
+  if (matched < asked) {
+    throw new InvoiceError(`Only ${pounds(matched)} of ${paymentName(payment)} fits on ${invoiceList([invoice])}`);
+  }
+}
+
+/**
+ * Match payments to an invoice, each up to what is left of both, or for the amount given.
+ * Call with the workspace ledger locked.
+ */
 async function attach(
   tx: LedgerTransaction,
   workspaceId: string,
   invoiceId: string,
   paymentIds: readonly string[],
-  newPaymentId?: string,
+  { amounts = {}, newPaymentId }: { amounts?: Readonly<Record<string, number>>; newPaymentId?: string } = {},
 ) {
   const ids = [...new Set(paymentIds)];
   if (ids.length === 0) return;
@@ -365,23 +392,29 @@ async function attach(
   const books = invoiceBooks(list, rows.map((row) => invoicePaymentResponse(row)));
   const parts = invoicedParts(books);
   for (const row of rows) {
-    const payment = `The payment of ${formatCurrency(Number(row.amount), "GBP")} on ${formatDate(row.date)}`;
+    const payment = sentence(paymentName(row));
     if (row.vatSettlement) throw new InvoiceError(`${payment} is to or from HMRC, so it cannot be on an invoice`);
     if (row.type !== invoicePaymentType(invoice)) {
       throw new InvoiceError(`${name} takes ${invoicePaymentType(invoice) === "income"
         ? "money you received" : "money you paid"}. ${payment} is not that`);
     }
     if (invoice.payments.some(({ id }) => id === row.id)) {
-      throw new InvoiceError(`${payment} is already on ${invoiceList([invoice.number])}`);
+      throw new InvoiceError(`${payment} is already on ${invoiceList([invoice])}`);
     }
     if (uninvoiced(books.payments.find(({ id }) => id === row.id)!, parts.get(row.id)).amount <= 0) {
-      throw new InvoiceError(`${payment} is already on ${invoiceList(numbersOn(list, row.id))}`);
+      throw new InvoiceError(`${payment} is already on ${invoiceList(invoicesOn(list, row.id))}`);
     }
   }
-  const after = matchPayments(books, invoiceId, ids);
+  const asked = new Map(ids.filter((id) => id in amounts).map((id) => [id, toMinorUnits(amounts[id])]));
+  const after = matchPayments(books, invoiceId, ids, asked);
   const already = new Set(invoice.payments.map(({ id }) => id));
   const added = after.invoices.find(({ id }) => id === invoiceId)!.payments.filter(({ id }) => !already.has(id));
-  if (added.length === 0) throw new InvoiceError(`${name} has nothing left to pay`);
+  if (added.length === 0) {
+    throw new InvoiceError(`${name} has nothing left to ${invoice.credits_invoice_id ? "pay back" : "pay"}`);
+  }
+  for (const [id, amount] of asked) {
+    assertFits(amount, added.find((row) => row.id === id)?.amount ?? 0, rows.find((row) => row.id === id)!, invoice);
+  }
   await tx.insert(invoicePayments).values(added.map(({ id, amount }) => (
     { invoiceId, transactionId: id, workspaceId, amount: String(fromMinorUnits(amount)) }
   )));
@@ -389,27 +422,71 @@ async function attach(
   await saveVat(tx, books.payments, after.payments, newPaymentId);
 }
 
+/** Which invoices to match a payment to while saving it. They then decide its VAT. */
+export interface InvoiceMatchInput {
+  /** One, as far as the payment goes. */
+  invoiceId?: string | null;
+  /** Or several, with how much of the payment goes towards each. */
+  invoiceMatches?: { invoiceId: string; amount: number }[];
+}
+
 /**
- * Match one payment to an invoice as part of saving the payment itself. Call with the
- * workspace ledger locked. Pass `isNew` before the payment's first allocation.
+ * Match one payment to invoices as part of saving the payment itself, and say whether
+ * there were any. Call with the workspace ledger locked. Pass `isNew` before the
+ * payment's first allocation.
  */
 export async function matchSavedPayment(
   tx: LedgerTransaction,
   workspaceId: string,
-  invoiceId: string,
+  { invoiceId, invoiceMatches = [] }: InvoiceMatchInput,
   transactionId: string,
   { isNew = false } = {},
-) {
+): Promise<boolean> {
+  const matches: { invoiceId: string; amount?: number }[] = [...invoiceMatches, ...(invoiceId ? [{ invoiceId }] : [])];
+  if (matches.length === 0) return false;
   if (!await usesInvoices(tx, workspaceId)) {
     throw new InvoiceError("Choose to count VAT by invoice date in VAT settings before using invoices");
   }
-  await attach(tx, workspaceId, invoiceId, [transactionId], isNew ? transactionId : undefined);
+  for (const { invoiceId: id, amount } of matches) {
+    await attach(tx, workspaceId, id, [transactionId], {
+      amounts: amount === undefined ? {} : { [transactionId]: amount },
+      newPaymentId: isNew ? transactionId : undefined,
+    });
+  }
+  return true;
 }
 
 export async function match(workspaceId: string, id: string, input: unknown) {
   idSchema.parse(id);
-  const { paymentIds } = invoiceMatchSchema.parse(input);
-  return change(workspaceId, (tx) => attach(tx, workspaceId, id, paymentIds));
+  const { paymentIds, amounts } = invoiceMatchSchema.parse(input);
+  return change(workspaceId, (tx) => attach(tx, workspaceId, id, paymentIds, { amounts }));
+}
+
+/** Change how much of a payment goes towards an invoice. The rest of it is then on no invoice. */
+export async function changeMatch(workspaceId: string, id: string, transactionId: string, input: unknown) {
+  idSchema.parse(id);
+  idSchema.parse(transactionId);
+  const { amount } = invoiceMatchAmountSchema.parse(input);
+  return change(workspaceId, async (tx) => {
+    const rows = await load(tx, workspaceId);
+    const invoice = findInvoice(rows, id);
+    const payment = invoice.payments.find((row) => row.id === transactionId);
+    if (!payment) throw new Error("Payment not found or unauthorized");
+    const before = invoiceBooks(rows);
+    const without = {
+      ...before,
+      invoices: before.invoices.map((row) => (row.id === id ? withoutPayment(row, transactionId) : row)),
+    };
+    const most = matchPayments(without, id, [transactionId]).invoices.find((row) => row.id === id)!
+      .payments.find((row) => row.id === transactionId)?.amount ?? 0;
+    assertFits(toMinorUnits(amount), most, payment, invoice);
+    await tx.update(invoicePayments).set({ amount: String(amount) }).where(and(
+      eq(invoicePayments.workspaceId, workspaceId),
+      eq(invoicePayments.invoiceId, id),
+      eq(invoicePayments.transactionId, transactionId),
+    ));
+    await settleFrom(tx, workspaceId, before);
+  });
 }
 
 /** Give the payments on invoices their VAT again, after something about either changed. */
@@ -499,17 +576,32 @@ async function assertNumberIsFree(
   if (taken) throw new InvoiceError(`You have already recorded this ${isCredit ? "credit note" : "invoice"}`);
 }
 
-const creditsOn = (rows: readonly ApiInvoice[], id: string, except?: string) =>
-  rows
-    .filter((row) => row.credits_invoice_id === id && row.id !== except)
-    .reduce((sum, row) => sum + toMinorUnits(row.amount), 0);
+function assertCreditFits(
+  rows: readonly ApiInvoice[],
+  invoice: ApiInvoice,
+  { amount, vatAmount }: Pick<InvoiceInput, "amount" | "vatAmount">,
+  exceptId?: string,
+) {
+  const problem = creditProblem(
+    { amount: toMinorUnits(amount), vat: toMinorUnits(vatAmount) },
+    creditable(invoice, rows, exceptId),
+  );
+  if (problem) throw new InvoiceError(problem.text);
+}
 
-function assertCreditFits(rows: readonly ApiInvoice[], invoice: ApiInvoice, amount: number, except?: string) {
-  const most = toMinorUnits(invoice.amount) - creditsOn(rows, invoice.id, except);
-  if (toMinorUnits(amount) > most) {
-    throw new InvoiceError(most > 0
-      ? `Credit notes cannot come to more than the invoice. The most left to credit is ${pounds(most)}`
-      : "Credit notes already cover this invoice in full");
+/** An invoice still has to hold what its credit notes take off it. */
+function assertHoldsCredits(rows: readonly ApiInvoice[], invoice: ApiInvoice, { amount, vatAmount }: InvoiceInput) {
+  const now = creditable(invoice, rows);
+  const credited = { amount: toMinorUnits(invoice.amount) - now.amount, vat: toMinorUnits(invoice.vat_amount) - now.vat };
+  if (toMinorUnits(amount) < credited.amount) {
+    throw new InvoiceError(`Credit notes of ${pounds(credited.amount)} reduce it, so it cannot be lower than that`);
+  }
+  if (toMinorUnits(vatAmount) < credited.vat) {
+    throw new InvoiceError(`Credit notes take ${pounds(credited.vat)} of VAT off it, so its VAT cannot be lower than that`);
+  }
+  const beforeVat = credited.amount - credited.vat;
+  if (toMinorUnits(amount) - toMinorUnits(vatAmount) < beforeVat) {
+    throw new InvoiceError(`Credit notes take ${pounds(beforeVat)} before VAT off it, so it cannot be lower than that before VAT`);
   }
 }
 
@@ -532,7 +624,7 @@ export async function create(workspaceId: string, input: unknown) {
       const rows = await load(tx, workspaceId);
       const invoice = findInvoice(rows, creditsInvoiceId);
       if (invoice.credits_invoice_id) throw new InvoiceError("A credit note cannot reduce another credit note");
-      assertCreditFits(rows, invoice, values.amount);
+      assertCreditFits(rows, invoice, values);
       direction = invoice.direction;
       place = {
         projectId: invoice.project_id, projectCostId: invoice.cost_id, clientId: invoice.client_id, party: invoice.party,
@@ -545,7 +637,7 @@ export async function create(workspaceId: string, input: unknown) {
     });
     const id = crypto.randomUUID();
     await tx.insert(invoices).values({ id, workspaceId, direction, creditsInvoiceId, ...place, ...moneyValues(values) });
-    await attach(tx, workspaceId, id, values.paymentIds);
+    await attach(tx, workspaceId, id, values.paymentIds, { amounts: values.amounts });
     return id;
   });
 }
@@ -563,10 +655,8 @@ export async function update(workspaceId: string, id: string, input: unknown) {
     if (toMinorUnits(values.amount) < matched) {
       throw new InvoiceError(`${pounds(matched)} of payments are on it. Take one off first`);
     }
-    if (isCredit) assertCreditFits(rows, findInvoice(rows, existing.credits_invoice_id!), values.amount, id);
-    else if (toMinorUnits(values.amount) < creditsOn(rows, id)) {
-      throw new InvoiceError(`Credit notes of ${pounds(creditsOn(rows, id))} reduce it, so it cannot be lower than that`);
-    }
+    if (isCredit) assertCreditFits(rows, findInvoice(rows, existing.credits_invoice_id!), values, id);
+    else assertHoldsCredits(rows, existing, values);
     // A cost that was removed leaves the invoice on its project, where it can still be corrected.
     const place = isCredit
       ? { projectId: existing.project_id, projectCostId: existing.cost_id, clientId: existing.client_id, party: existing.party }
@@ -578,12 +668,14 @@ export async function update(workspaceId: string, id: string, input: unknown) {
     await tx.update(invoices).set({ ...place, ...moneyValues(values), updatedAt }).where(eq(invoices.id, id));
     if (!isCredit) await tx.update(invoices).set({ ...place, updatedAt }).where(eq(invoices.creditsInvoiceId, id));
     await settleFrom(tx, workspaceId, before);
-    if (place.projectId !== existing.project_id && existing.payments.length > 0) {
-      const now = findInvoice(await load(tx, workspaceId), id);
-      const ids = existing.payments.map((payment) => payment.id);
-      await placeOnProject(tx, workspaceId, now, await tx.select().from(transactions).where(inArray(transactions.id, ids)));
+    if (place.projectId !== existing.project_id) {
+      const moved = (await load(tx, workspaceId)).filter((row) => row.id === id || row.credits_invoice_id === id);
+      for (const row of moved.filter(({ payments }) => payments.length > 0)) {
+        const ids = row.payments.map((payment) => payment.id);
+        await placeOnProject(tx, workspaceId, row, await tx.select().from(transactions).where(inArray(transactions.id, ids)));
+      }
     }
-    await attach(tx, workspaceId, id, values.paymentIds);
+    await attach(tx, workspaceId, id, values.paymentIds, { amounts: values.amounts });
   });
 }
 
@@ -614,9 +706,9 @@ interface NextPayment {
 }
 
 /** Why a payment cannot become this while it is on invoices, or null when it can. */
-function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; vat: number }, numbers: string[]) {
-  const on = `on ${invoiceList(numbers)}`;
-  const off = `Take it off the invoice${numbers.length > 1 ? "s" : ""} first`;
+function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; vat: number }, onto: readonly InvoiceRef[]) {
+  const on = `on ${invoiceList(onto)}`;
+  const off = takeOffFirst(onto);
   if (next.vatSettlement) return `This payment is ${on}, so it cannot be a payment to or from HMRC. ${off}`;
   if (next.type !== payment.type) {
     return `This payment is ${on}, so it has to stay ${payment.type === "income" ? "income" : "an expense"}. ${off}`;
@@ -630,7 +722,7 @@ function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; 
   if (rest === 0) {
     return next.vatAmount !== null && toMinorUnits(next.vatAmount) === part.vat
       ? null
-      : `The VAT in this payment comes from ${invoiceList(numbers)}. Change it there, or take the payment off first`;
+      : `The VAT in this payment comes from ${invoiceList(onto)}. Change it there, or take the payment off first`;
   }
   if (next.vatAmount === null) return null;
   const vat = toMinorUnits(next.vatAmount);
@@ -660,13 +752,12 @@ export async function holdInvoices(
 
   const rows = await load(tx, workspaceId);
   const before = invoiceBooks(rows);
-  const numbers = numbersOn(rows, transactionId);
   const inUse = await usesInvoices(tx, workspaceId);
   const problem = next && misfit(
     inUse ? next : { ...next, vatAmount: undefined },
     before.payments.find(({ id }) => id === transactionId)!,
     invoicedParts(before).get(transactionId)!,
-    numbers,
+    invoicesOn(rows, transactionId),
   );
   if (problem && inUse) throw new InvoiceError(problem);
   if (problem) await tx.delete(invoicePayments).where(matches);
@@ -680,7 +771,7 @@ export async function holdInvoices(
 /** The invoices that keep each payment from being replaced by a transfer, by payment. */
 export async function invoicesHolding(executor: LedgerReader, workspaceId: string, transactionIds: string[]) {
   const rows = await executor
-    .select({ id: invoicePayments.transactionId, number: invoices.number })
+    .select({ id: invoicePayments.transactionId, number: invoices.number, credits_invoice_id: invoices.creditsInvoiceId })
     .from(invoicePayments)
     .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
     .innerJoin(workspaces, eq(workspaces.id, invoicePayments.workspaceId))

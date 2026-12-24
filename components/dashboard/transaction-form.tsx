@@ -37,7 +37,7 @@ import { useCountsByInvoice } from "@/hooks/use-invoices";
 import { useVatStartDate } from "@/hooks/use-vat";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
 import { currencySymbol } from "@/lib/foreign-payment";
-import { invoiceList } from "@/lib/invoices";
+import { invoiceList, type InvoiceRef } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import { NEW_COST, NO_PLACE, placeFields, type ProjectPlace, savedPlace } from "@/lib/project-place";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
@@ -172,7 +172,7 @@ export function TransactionForm({
   const vatDraft = formData.vat ??
     (transaction ? keptVatDraft(transaction, { amount: homeAmount, fee: foreign?.fee }) : UNCHECKED_VAT);
   const countsByInvoice = useCountsByInvoice();
-  const { data: invoiceData } = useApiQuery<{ invoices: { id: string; number: string; amount: number }[] }>(
+  const { data: invoiceData } = useApiQuery<{ invoices: (InvoiceRef & { id: string; amount: number })[] }>(
     open && transaction && countsByInvoice ? `/api/transactions/${transaction.id}/invoices` : null,
   );
   const onInvoices = transaction ? invoiceData?.invoices ?? [] : [];
@@ -584,8 +584,8 @@ export function TransactionForm({
             {onInvoices.length > 0 && (
               <p className="rounded-xl border border-border/60 bg-secondary/40 p-3 text-[13px] tabular-nums">
                 {covered ? "This is" : `${formatCurrency(invoiced, "GBP")} of this is`} on{" "}
-                {invoiceList(onInvoices.map(({ number }) => number))}, which sets its VAT. To change that, open the
-                invoice on the VAT page.
+                {invoiceList(onInvoices)}, which sets its VAT. To change that, open the{" "}
+                {onInvoices.every((row) => row.credits_invoice_id) ? "credit note" : "invoice"} on the VAT page.
               </p>
             )}
             {showVat && !covered && (

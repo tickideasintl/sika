@@ -6,7 +6,7 @@ import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { splitVat, STANDARD_VAT_BASIS_POINTS } from "@sika/core/vat";
 import { ChoiceChips } from "@/components/dashboard/choice-chips";
 import { FigureStrip } from "@/components/dashboard/figure-strip";
-import { PaymentPicker } from "@/components/dashboard/invoices/payment-picker";
+import { PaymentPicker, withoutAmount } from "@/components/dashboard/invoices/payment-picker";
 import {
   FieldError,
   FormDialog,
@@ -24,12 +24,15 @@ import { useDebounce } from "@/hooks/use-debounce";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
 import { localDateString } from "@/lib/civil-date";
 import {
+  amountProblem,
+  invoiceFigures,
   type InvoicePreview,
   invoicedSoFar,
   previewInvoice,
   projectWithPayments,
   quarterName,
   sameName,
+  typedAmounts,
 } from "@/lib/invoices";
 import { type DraftErrors, plannedInvoiceVat } from "@/lib/project-drafts";
 import { projectProfit } from "@/lib/project-profit";
@@ -55,9 +58,11 @@ interface InvoiceDraft {
   vatDate: string | null;
   /** Payments ticked or cleared by hand. */
   picks: Record<string, boolean>;
+  /** How much of each is for it, when someone has changed that. */
+  amounts: Record<string, string>;
 }
 
-const FOLLOW = { party: null, total: null, vat: null, picks: {} };
+const FOLLOW = { party: null, total: null, vat: null, picks: {}, amounts: {} };
 
 function savedDraft(invoice: ApiInvoice): InvoiceDraft {
   const vat = savedVatDraft({
@@ -74,6 +79,7 @@ function savedDraft(invoice: ApiInvoice): InvoiceDraft {
     vat: vat.choice === "all" ? { choice: "own", own: invoice.vat_amount.toFixed(2) } : vat,
     vatDate: invoice.vat_date === invoice.issue_date ? null : invoice.vat_date,
     picks: {},
+    amounts: {},
   };
 }
 
@@ -120,7 +126,7 @@ export function InvoicePreviewBox({
   preview: InvoicePreview | null;
   project: ApiProject | null;
   nextProject: ApiProject | null;
-  hints: { text: string; warn?: string }[];
+  hints: Hint[];
 }) {
   const change = (from: number, to: number) =>
     from === to ? `${money.plain(from)}, no change` : `${money.plain(from)} → ${money.plain(to)}`;
@@ -144,9 +150,64 @@ export function InvoicePreviewBox({
   );
 }
 
-/** The payments that could go on an invoice. */
+export interface Hint {
+  text: string;
+  warn?: string;
+}
+
+/** Warns when VAT counting on a day belongs to an earlier return, or to the opening amount. */
+export function earlierHint(date: string, { start_date: startDate, quarter_ends: ends }: InvoiceBooks["vat"]): Hint[] {
+  if (date < startDate) {
+    return [{
+      text: `It counts before ${formatDate(startDate)}, when Sika starts, so its VAT belongs in your opening amount.`,
+    }];
+  }
+  const quarter = vatQuarter(date, ends);
+  if (quarter.end >= vatQuarter(localDateString(), ends).start) return [];
+  return [{
+    text: `It falls in ${quarterName(quarter)}. If you have already sent that return to HMRC, ask your accountant how to correct it.`,
+  }];
+}
+
+/**
+ * Says when money received before the invoice counts. How much of it is for this invoice
+ * then decides the VAT in that quarter, so another unpaid invoice is worth a mention.
+ */
+export function earlyHint(
+  invoice: Pick<ApiInvoice, "id" | "direction" | "party" | "project_id" | "vat_date">,
+  picked: readonly ApiInvoicePayment[],
+  { matched, spare }: InvoicePreview,
+  invoices: readonly ApiInvoice[],
+): Hint[] {
+  if (invoice.direction !== "sent") return [];
+  if (!picked.some(({ id, date }) => matched.has(id) && date < invoice.vat_date)) return [];
+  const others = spare === 0 && invoices.some((other) => other.id !== invoice.id && other.direction === "sent"
+    && !other.credits_invoice_id && invoiceFigures(other, invoices).left > 0
+    && (sameName(other.party, invoice.party) || (invoice.project_id !== null && other.project_id === invoice.project_id)));
+  return [{
+    text: `Money received before the invoice date has its VAT counted on the day it came in.${
+      others ? " If some of it was for another invoice, change the amount above." : ""}`,
+  }];
+}
+
+/** Says what happens to the part of the ticked payments that does not go on it. */
+export function spareHint({ spare }: InvoicePreview, amounts: ReadonlyMap<string, number>, name = "invoice"): Hint[] {
+  if (spare <= 0) return [];
+  return [{
+    text: amounts.size > 0
+      ? `${money.plain(spare)} of what you ticked is on no invoice. If it was for another one, match it there too.`
+      : `${money.plain(spare)} of what you ticked is more than the ${name}, so it stays on no invoice.`,
+  }];
+}
+
+/** The amounts to send with a match. */
+export const amountsBody = (amounts: ReadonlyMap<string, number>) =>
+  Object.fromEntries([...amounts].map(([id, amount]) => [id, fromMinorUnits(amount)]));
+
+/** The payments that could go on an invoice, or the refunds that could go on a credit note. */
 export function useInvoicePayments(query: {
   direction: InvoiceDirection;
+  isCredit?: boolean;
   projectId: string | null;
   costId: string | null;
   party: string;
@@ -154,6 +215,7 @@ export function useInvoicePayments(query: {
 } | null) {
   const params = query && new URLSearchParams({
     direction: query.direction,
+    isCredit: String(query.isCredit ?? false),
     projectId: query.projectId ?? "",
     projectCostId: query.costId ?? "",
     party: query.party.trim(),
@@ -232,6 +294,7 @@ export function InvoiceForm({
     : [];
   const isPicked = (payment: ApiInvoicePayment) => draft.picks[payment.id] ?? (!invoice && isOwn(payment));
   const picked = candidates.filter(isPicked);
+  const amounts = typedAmounts(draft.amounts, picked);
 
   // ─── What saving would do ──────────────────────────────────────────────────
   const amount = Number(total);
@@ -249,7 +312,7 @@ export function InvoiceForm({
         vatDate,
         payments: (invoice?.payments ?? []).map((payment) => ({ id: payment.id, amount: toMinorUnits(payment.matched) })),
       }, picked.map(({ id }) => id), {
-        invoices: books.invoices, payments: candidates, startDate: books.vat.start_date,
+        invoices: books.invoices, payments: candidates, startDate: books.vat.start_date, amounts,
       })
     : null;
 
@@ -271,6 +334,9 @@ export function InvoiceForm({
       && other.direction === draft.direction && sameName(other.number, draft.number)
       && (sent || sameName(other.party, party)));
     if (taken) found.number = "You have already recorded this invoice.";
+    if (preview && picked.some(({ id }) => amountProblem(draft.amounts[id], preview.matched.get(id) ?? 0))) {
+      found.amounts = "Check how much of each payment is for it.";
+    }
     return found;
   };
 
@@ -289,6 +355,7 @@ export function InvoiceForm({
       amount,
       vatAmount,
       paymentIds: picked.map(({ id }) => id),
+      amounts: amountsBody(amounts),
     };
     void save(
       () => invoice
@@ -305,25 +372,17 @@ export function InvoiceForm({
     return true;
   };
 
-  const hints: { text: string; warn?: string }[] = [];
+  const hints: Hint[] = [];
   if (preview) {
-    const { start_date: startDate, quarter_ends: ends } = books.vat;
-    const quarter = vatQuarter(vatDate, ends);
-    if (vatDate < startDate) {
-      hints.push({
-        text: `It counts before ${formatDate(startDate)}, when Sika starts, so its VAT belongs in your opening amount.`,
-      });
-    } else if (quarter.end < vatQuarter(localDateString(), ends).start) {
-      hints.push({
-        text: `It falls in ${quarterName(quarter)}. If you have already sent that return to HMRC, ask your accountant how to correct it.`,
-      });
-    }
+    hints.push(...earlierHint(vatDate, books.vat));
+    hints.push(...earlyHint(
+      { id: invoice?.id ?? "draft", direction: draft.direction, party, project_id: draft.projectId, vat_date: vatDate },
+      picked, preview, books.invoices,
+    ));
     if (preview.left > 0 && candidates.some((payment) => isOwn(payment) && !isPicked(payment) && payment.vat_amount)) {
       hints.push({ warn: "Tick the payment if it was for this invoice.", text: "Otherwise its VAT counts twice." });
     }
-    if (preview.spare > 0) {
-      hints.push({ text: `${money.plain(preview.spare)} of what you ticked is more than the invoice, so it stays on no invoice.` });
-    }
+    hints.push(...spareHint(preview, amounts));
     const { planned } = suggested;
     if (planned && toMinorUnits(amount.toFixed(2)) > planned.gross) {
       hints.push({
@@ -364,6 +423,7 @@ export function InvoiceForm({
               projectId: value === NO_PROJECT ? null : value,
               costId: null,
               picks: {},
+              amounts: {},
               // What an invoice already says stays as it is.
               ...(!invoice && FOLLOW),
             })}
@@ -390,7 +450,7 @@ export function InvoiceForm({
           <Label htmlFor="invoice-cost">What it is for</Label>
           <Select
             value={costId ?? ""}
-            onValueChange={(value) => change({ costId: value, picks: {}, ...(!invoice && FOLLOW) })}
+            onValueChange={(value) => change({ costId: value, picks: {}, amounts: {}, ...(!invoice && FOLLOW) })}
           >
             <SelectTrigger id="invoice-cost" aria-invalid={errors.cost ? true : undefined}>
               <SelectValue placeholder="Choose one" />
@@ -504,7 +564,14 @@ export function InvoiceForm({
               invoices={books.invoices}
               projectId={draft.projectId}
               isPicked={isPicked}
-              onToggle={(payment) => change({ picks: { ...draft.picks, [payment.id]: !isPicked(payment) } })}
+              onToggle={(payment) => change({
+                picks: { ...draft.picks, [payment.id]: !isPicked(payment) },
+                amounts: withoutAmount(draft.amounts, payment.id),
+              })}
+              matched={preview?.matched}
+              amounts={draft.amounts}
+              onAmount={({ id }, value) => change({ amounts: { ...draft.amounts, [id]: value } })}
+              showProblems={errors.amounts !== undefined}
             />
           )}
           <p className="text-xs text-muted-foreground">

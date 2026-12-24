@@ -117,6 +117,7 @@ export async function PATCH(
       ...("project_cost_id" in body && { projectCostId: body.project_cost_id }),
       ...("newProjectCost" in body && { newProjectCost: body.newProjectCost }),
       ...("invoiceId" in body && { invoiceId: body.invoiceId }),
+      ...("invoiceMatches" in body && { invoiceMatches: body.invoiceMatches }),
       ...("givingRecipientId" in body && { givingRecipientId: body.givingRecipientId }),
       ...("giving_recipient_id" in body && { givingRecipientId: body.giving_recipient_id }),
       ...("givingDesignationId" in body && {
