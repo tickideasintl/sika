@@ -219,7 +219,10 @@ export interface ApiProject {
 
 /** What the forms on a project start with, from the last payments like it. */
 export interface ApiProjectDefaults {
+  /** Where the last cost was paid from. */
   account_id: string | null
+  /** Where a client last paid into. Suppliers are often paid from another account. */
+  sale_account_id?: string
   categories: Partial<Record<ProjectCostGroup | 'sale', string>>
 }
 

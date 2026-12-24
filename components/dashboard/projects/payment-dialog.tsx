@@ -119,8 +119,9 @@ export function PaymentDialog({
   const lastPaid = project.payments.find((payment) => payment.cost_id === costId && payment.type === type);
   const payee = draft.payee ??
     (income ? project.client_name : lastPaid?.payee ?? (partner ? cost?.name ?? draft.newName : null)) ?? "";
+  const suggestedAccountId = income ? defaults.sale_account_id : defaults.account_id;
   const accountId = draft.accountId ??
-    (accounts.some((account) => account.id === defaults.account_id) ? defaults.account_id! : NO_ACCOUNT);
+    accounts.find((account) => account.id === suggestedAccountId)?.id ?? NO_ACCOUNT;
   const { picked } = draft;
   const pickedVat = picked && (picked.vat_amount !== null
     ? savedVatDraft({ ...picked, vat_settlement: false })
