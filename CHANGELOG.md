@@ -2,7 +2,110 @@
 
 All notable changes to Sika will be documented in this file.
 
-## [Unreleased]
+## [1.1.0] - Unreleased
+
+Sika 1.1.0 installs from a published image without building anything, lets you
+share a workspace with other people, and adds accounts, bank imports, recurring
+money, giving records, and debt statement import.
+
+> ### ⚠️ Read before upgrading from 1.0.0
+>
+> Back up the database first. Migrations run on startup, and existing sign-ins,
+> records, and totals carry over.
+>
+> **1. Check the interest rate on loans you have given.** Rates are now charged
+> **monthly**. 1.0.0 stored the number without saying what period it covered, so
+> if you typed a yearly rate, edit the loan and enter the monthly one.
+>
+> **2. Local AI servers need permission.** Receipt scanning no longer calls
+> `http://` or private-network addresses such as a local Ollama unless you set
+> `SIKA_ALLOW_PRIVATE_AI_ENDPOINTS=true`. `OPENAI_API_KEY` is now only sent to
+> OpenAI; every other provider needs the user's own key.
+>
+> **3. Receipts attached before this release need attaching again.** Their files
+> are not deleted, but Sika cannot prove which workspace owns them. A ZIP export
+> fails while a workspace still refers to one. See `docs/RECEIPT_OWNERSHIP.md`.
+>
+> **4. Logged bill payments become transactions.** Each payment you logged against
+> an outgoing now appears in Transactions. Expense totals do not change, because
+> 1.0.0 already counted those payments.
+>
+> **5. Moving to the published image?** Keep the same Compose project name,
+> database password, and `BETTER_AUTH_SECRET`, and rename
+> `NEXT_PUBLIC_SITE_URL` to `PUBLIC_URL`. See *Updating an existing install* in
+> `docs/SETUP.md`.
+
+### Installing and running Sika
+
+- Added `docker-compose.prod.yml`, which runs the published image with a private
+  database, and `scripts/bootstrap.sh`, which generates the secrets
+- `PUBLIC_URL` is read when the container starts, so one image works on any
+  domain. `NEXT_PUBLIC_SITE_URL` still works as a fallback
+- Added commands to create, validate, and restore database backups
+- The home page is now the sign-in page
+
+### Sharing a workspace
+
+- Owners can invite people to a workspace as editors or viewers with an expiring,
+  single-use link, then change their role or remove them. Registration stays
+  closed to anyone without an invitation
+- Transactions can be assigned to a member for review, with a history of who
+  reviewed what
+- Reminders and read state are kept separately for each member
+- Each new workspace gets its own default categories and first-time setup
+
+### Budgets, goals and allocations
+
+- Budgets can be copied into the next period, optionally carrying over what is left
+- Added optional monthly envelope budgeting
+- Goals can have a target date with the monthly amount needed, and a history of
+  money added and spent
+- Added stewardship allocations on the Giving page: rules that set aside a tithe
+  and other shares of income, with reserves that giving draws down
+
+### Reports and exports
+
+- Reports can compare against the same period last year
+- Added weekly, monthly, and quarterly transaction statements as CSV or a
+  printable page
+- Added JSON and ZIP exports of a whole workspace
+- Added a PDF statement for each client or person
+
+### Debts and recurring payments
+
+- Debt statements can be imported from a text-based PDF, CSV, or text file and
+  checked before saving, including Barclaycard Commercial statements
+- Payments printed on a statement can be recorded with it, without counting a
+  payment twice when you later enter it by hand
+- A debt can be linked to a liability account so net worth counts it once
+- Recurring payments can have start and end dates, and amount changes that take
+  effect from a chosen date
+- Logging a recurring payment now uses its due date rather than today
+- Loans given are grouped into active, repaid, and written off
+
+### Everyday use
+
+- Adding a transaction is now one short form, with a button on every page on phones
+- Every page can be reached from the phone navigation, and the ledger, settings,
+  calendar, and investments fit tablets
+
+### Fixed
+
+- Reports showed the default workspace's figures when another was active
+- Transaction dates could appear a day early west of UTC
+- Clearing a transaction's note did not save
+- Long dialogs could not be scrolled on short screens
+- The overview showed £0.00 when figures failed to load
+- Money recovered from a client was under-counted for directly tagged expenses
+
+### Security
+
+- Every record is now checked against its workspace, so a member of one workspace
+  cannot read or change another's records or files
+- Users can no longer redirect the operator's AI key to another address, and
+  saved AI keys are encrypted with `BETTER_AUTH_SECRET`
+- Reconciled money can no longer be changed by a second edit at the same moment
+- Updated Node.js, Next.js, Better Auth, and other dependencies to patched releases
 
 ### Loan interest
 

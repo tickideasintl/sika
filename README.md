@@ -25,9 +25,9 @@ cd sika
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and enter the
-`SIKA_SETUP_TOKEN` from `.env` on the setup page to claim the first account.
-There is no open registration. Workspace owners can invite other people from
+Open [http://localhost:3000](http://localhost:3000), choose **Set up Sika** under
+the sign-in form, and enter the `SIKA_SETUP_TOKEN` from `.env` to claim the first
+account. There is no open registration. Workspace owners can invite other people from
 **Settings → Workspace members** and share the invitation links directly.
 SMTP is not needed for invitations.
 
@@ -96,7 +96,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 
 **Authentication & Security**
 - ✅ One-time, setup-token-protected account creation with Better Auth
-- ✅ Invite-only workspace membership
+- ✅ Invite-only workspace membership with owner, editor, and viewer roles
 - ✅ Login and logout with secure session management
 - ✅ Email/password authentication
 
@@ -124,18 +124,30 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Monthly, quarterly, and yearly budget periods
 - ✅ Real-time budget vs actual spending tracking
 - ✅ Budget progress indicators with color coding
+- ✅ Copy a budget forward, optionally carrying over what is left
+- ✅ Optional monthly envelope budgeting
+- ✅ Tithe and other allocation rules applied to income
 
 **Projected Income**
 - ✅ Set expected income by category and period, per workspace
 - ✅ Compare received income with the month's projection
 - ✅ Copy a projection forward without treating extra receipts as over-budget
 
+**Recurring Money, Debts & Loans**
+- ✅ Recurring income, bills, and giving with a financial calendar
+- ✅ Debt statements, payments, and cost of borrowing, with PDF, CSV, or text statement import
+- ✅ Loans to other people with repayments and monthly interest
+- ✅ Costs carried for clients or people, with a PDF statement for each
+- ✅ Savings goals and dated sinking funds
+- ✅ Investments and net worth
+
 **Analytics & Reports**
 - 📊 Interactive analytics dashboard with charts
 - 📈 Spending trends visualization (line charts)
 - 🥧 Category breakdown (pie charts)
 - 📅 Period-based filtering (weekly, monthly, quarterly, yearly, custom)
-- 💾 CSV data export
+- 🔮 Spending and income predictions on the Reports page
+- 💾 CSV export, plus JSON or ZIP export of a whole workspace
 - 💰 Financial account balances included in net worth
 
 **Category Management**
@@ -162,9 +174,10 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ In-app, Web Push, and SMTP reminders for due money, import review, budget limits, and stale backups
 
 ### Upcoming Features
-- 📱 Advanced filtering options
 - 🏦 Bank integration
-- 🔮 Spending predictions
+
+The `mobile/` folder holds an early, separate phone app. It keeps its own data on
+the device, does not sync with a Sika server, and has not been released.
 
 ## Tech Stack
 
@@ -252,7 +265,7 @@ Sika/
 │   │   ├── categories/
 │   │   ├── budgets/
 │   │   ├── analytics/
-│   │   ├── recurring-outgoings/
+│   │   ├── recurring-money/
 │   │   ├── debts-credits/
 │   │   ├── loans-given/
 │   │   ├── investments/
@@ -356,11 +369,10 @@ After changing `drizzle-kit`, re-run `npm audit`, `npm run lint`, and `npm run b
 - PostgreSQL migration (Convex → Postgres + Drizzle)
 - Recurring outgoings, debts/credits, loans given, investments tracking
 - **Finance workspaces (Personal & Business) with data isolation**
+- Multi-user and household support through workspace invitations
 
 ### Next Up
 - Bank integration
-- Spending predictions
-- Multi-user / household support
 
 ## Contributing
 
