@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api-errors";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import { getById } from "@/lib/db/debts-credits";
+import { getImportCurrency } from "@/lib/db/workspace-currency";
 import { DebtStatementUploadError, MAX_STATEMENT_FILE_SIZE, previewDebtStatementFile } from "@/lib/debt-statement-upload";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -26,7 +27,7 @@ export async function POST(
     const data = await request.formData().catch(() => {
       throw new DebtStatementUploadError("Choose a statement file to import.");
     });
-    const preview = await previewDebtStatementFile(data.get("file"));
+    const preview = await previewDebtStatementFile(data.get("file"), await getImportCurrency(workspaceId, null));
     return NextResponse.json(preview, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof DebtStatementUploadError) {

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { INTEREST_BUCKET_TYPES, MAX_INTEREST_BUCKETS } from "@/lib/debt-interest";
-import { DEFAULT_CURRENCY } from "@sika/core/money";
+import { DEFAULT_CURRENCY, isSupportedCurrency, SUPPORTED_CURRENCIES } from "@sika/core/money";
 import {
   accountClassSchema as financialAccountClassSchema,
   currencySchema,
@@ -17,6 +17,11 @@ import {
 export { currencySchema, financialAccountClassSchema, transactionStatusSchema, transactionTypeSchema };
 
 // ─── Shared primitives ───────────────────────────────────────────────────────
+
+/** A currency a workspace can be given. Existing workspaces may hold another. */
+export const homeCurrencySchema = z.string().trim().refine(isSupportedCurrency, {
+  message: `Choose a supported currency: ${SUPPORTED_CURRENCIES.map(({ code }) => code).join(", ")}`,
+});
 
 /** Non-empty user ID (UUID or provider-issued). */
 export const userIdSchema = z.string().min(1, "userId is required");
@@ -172,7 +177,7 @@ export const givingCommitmentUpdateSchema = z
 export const workspaceCreateSchema = z.object({
   name: z.string().min(1, "name is required").max(100),
   type: workspaceTypeSchema,
-  currency: currencySchema.optional().default(DEFAULT_CURRENCY),
+  currency: homeCurrencySchema.optional().default(DEFAULT_CURRENCY),
 });
 
 export const workspaceUpdateSchema = z

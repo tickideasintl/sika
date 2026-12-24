@@ -15,12 +15,14 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { apiFetch, useApiQuery } from "@/hooks/use-api";
+import { apiFetch, useApiQuery, useWorkspaceCurrency } from "@/hooks/use-api";
+import { currencyLabel } from "@/lib/currency";
 import { formatCurrency } from "@/lib/utils";
 import type { ApiFinancialAccount, ApiTransactionImportProfile } from "@/types";
 import {
   analyzeTransactionImport,
   detectTransactionImportFormat,
+  foreignCurrencyMessage,
   type TransactionImportField,
   type TransactionImportFormat,
   type TransactionImportMapping,
@@ -76,6 +78,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
   const [savingProfile, setSavingProfile] = useState(false);
   const [review, setReview] = useState<ImportReview | null>(null);
   const { toast } = useToast();
+  const currency = useWorkspaceCurrency();
   const { data: accountData } = useApiQuery<{ accounts: ApiFinancialAccount[] }>(
     "/api/financial-accounts",
   );
@@ -94,12 +97,12 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
 
     try {
       return format === "csv"
-        ? analyzeTransactionImport(fileText, mapping)
-        : analyzeStructuredTransactionImport(fileText, format);
+        ? analyzeTransactionImport(fileText, mapping, currency)
+        : analyzeStructuredTransactionImport(fileText, format, currency);
     } catch {
       return null;
     }
-  }, [fileText, format, mapping]);
+  }, [currency, fileText, format, mapping]);
 
   const handleImport = async () => {
     if (!selectedFile || !analysis) return;
@@ -109,6 +112,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("action", review ? "commit" : "preview");
+      formData.append("currency", currency);
       if (accountId !== NO_ACCOUNT) formData.append("accountId", accountId);
       for (const field of format === "csv" ? FIELD_OPTIONS : []) {
         const value = mapping[field.value];
@@ -175,8 +179,8 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
       const text = await file.text();
       const detectedFormat = detectTransactionImportFormat(file.name, text);
       const initialAnalysis = detectedFormat === "csv"
-        ? analyzeTransactionImport(text)
-        : analyzeStructuredTransactionImport(text, detectedFormat);
+        ? analyzeTransactionImport(text, undefined, currency)
+        : analyzeStructuredTransactionImport(text, detectedFormat, currency);
       setSelectedFile(file);
       setFileText(text);
       setFormat(detectedFormat);
@@ -276,6 +280,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
   const previewRows = analysis?.previewRows.slice(0, 6) ?? [];
   const invalidPreviewRows = previewRows.filter((row) => !row.valid);
   const missingRequiredMappings = analysis?.missingRequiredMappings ?? [];
+  const foreignCurrencies = analysis && foreignCurrencyMessage(analysis, currency);
   const canImport = !!analysis && missingRequiredMappings.length === 0 && analysis.validRowCount > 0 && !uploading;
 
   const downloadSample = () => {
@@ -325,6 +330,19 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
 
           {analysis && (
             <div className="space-y-6">
+              {foreignCurrencies && (
+                <p role="alert" className="rounded-xl border border-expense/30 bg-expense-surface/60 p-4 text-sm text-expense">
+                  {foreignCurrencies}
+                </p>
+              )}
+              {analysis.unstatedCurrencyRows > 0 && (
+                <p className="rounded-xl border border-border/60 bg-muted/40 p-4 text-sm">
+                  {analysis.unstatedCurrencyRows === analysis.validRowCount
+                    ? "This file does not say which currency it uses. Its amounts"
+                    : `${analysis.unstatedCurrencyRows} row${analysis.unstatedCurrencyRows === 1 ? " does" : "s do"} not say which currency they use. Their amounts`}
+                  {" "}will be read as <strong className="font-semibold">{currencyLabel(currency)}</strong>.
+                </p>
+              )}
               <div className="grid gap-3 rounded-xl border border-border/60 p-4 sm:grid-cols-5">
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Rows found</p>

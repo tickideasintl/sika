@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { apiFetch } from "@/hooks/use-api";
-import { SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { currencyChoices } from "@/lib/currency";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -113,7 +113,7 @@ export function OnboardingCard({ onCompleted }: OnboardingCardProps) {
                 <SelectValue placeholder="Select currency" />
               </SelectTrigger>
               <SelectContent>
-                {SUPPORTED_CURRENCIES.map((item) => (
+                {currencyChoices(activeWorkspace.currency).map((item) => (
                   <SelectItem key={item.code} value={item.code}>
                     {item.code} · {item.label}
                   </SelectItem>

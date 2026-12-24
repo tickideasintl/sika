@@ -1,4 +1,6 @@
 import { MAX_INTEREST_BUCKETS, sumInterestBreakdown, type InterestBucket } from "@/lib/debt-interest";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { checkCurrencies, currencyBesideAmount, currencyDeclared, type CurrencyCheck } from "@/lib/file-currency";
 import { parseCsvLine } from "@/lib/transaction-import";
 
 const dateLabels = {
@@ -46,6 +48,7 @@ export type DebtStatementImportPreview = {
   missing: DebtStatementImportField[];
   confidence: "high" | "partial" | "none";
   multiplePeriods: boolean;
+  currency: CurrencyCheck;
 };
 
 const months = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
@@ -95,7 +98,22 @@ function readRange(value: string, year?: number) {
   if (start && end && start.iso <= end.iso) return [start.iso, end.iso] as const;
 }
 
+const summaryAmount = new RegExp(`^(?:${Object.values(amountLabels).flat().join("|")})(?![\\p{L}\\d])(.*)$`, "iu");
+
+/** Currencies named by the statement itself, leaving out purchases made in another one. */
+function statedCurrencies(lines: string[]) {
+  return lines.flatMap((line, index) => {
+    const amount = summaryAmount.exec(line)?.[1];
+    return [
+      currencyDeclared(line),
+      amount === undefined ? null : currencyBesideAmount(amount.trim() || (lines[index + 1] ?? "")),
+    ];
+  });
+}
+
 function readMoney(value: string) {
+  // "1 234.56" and "1'234.56" would otherwise be read as 1.
+  if (/^\D*\d{1,3}(?:[ '’]\d{3})+(?:[.,]\d{2})?(?![\d.,])/.test(value)) return;
   const date = fullDate.exec(value.trimStart())?.[1];
   if (date && !/^\d{1,2}\.\d{1,2}$/.test(date) && parseDate(date, 2000)) return;
   const match = new RegExp(`^${signedMoneyToken}`, "i").exec(value);
@@ -217,7 +235,7 @@ function readAprs(lines: string[]) {
   return { aprs: [...aprs], interestBreakdown, interestCredits, interestForecast };
 }
 
-export function parseDebtStatement(text: string): DebtStatementImportPreview {
+export function parseDebtStatement(text: string, currency: string = DEFAULT_CURRENCY): DebtStatementImportPreview {
   const { lines, multipleRecords } = normalizeLines(text);
   const fields: DebtStatementImportPreview["fields"] = {};
   const ends = new Set<string>();
@@ -286,5 +304,5 @@ export function parseDebtStatement(text: string): DebtStatementImportPreview {
   const confidence = fields.periodStart && fields.periodEnd && fields.openingBalance != null &&
     fields.closingBalance != null ? "high" : Object.keys(fields).length || aprs.length ? "partial" : "none";
 
-  return { fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1 };
+  return { fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1, currency: checkCurrencies(statedCurrencies(lines), currency) };
 }

@@ -16,6 +16,14 @@ export interface Transaction {
   updatedAt: number
 }
 
+export interface ApiCurrencyStatus {
+  currency: string
+  /** True once the workspace holds money records. */
+  locked: boolean
+  /** Other currencies still on its accounts or giving reserves. */
+  mismatched: string[]
+}
+
 export type FinancialAccountClass = 'asset' | 'liability'
 export type FinancialAccountType =
   | 'checking'

@@ -2,6 +2,7 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { workspaceMemberships, workspaces } from "@/db/schema";
 import { userIdSchema, idSchema, workspaceCreateSchema, workspaceIdSchema, workspaceUpdateSchema } from "./validation";
+import { assertCurrencyCanChange, lockOwnedWorkspace } from "./workspace-currency";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -212,34 +213,36 @@ export async function create(userId: string, input: CreateInput) {
   });
 }
 
-/** Update a workspace. */
+/** Update a workspace. Its currency can only change while it holds no money records. */
 export async function update(userId: string, id: string, input: UpdateInput) {
   userIdSchema.parse(userId);
   idSchema.parse(id);
   const validInput = workspaceUpdateSchema.parse(input);
 
-  const [existing] = await db
-    .select()
-    .from(workspaces)
-    .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    if (validInput.currency !== undefined) {
+      const existing = await lockOwnedWorkspace(tx, userId, id);
+      if (validInput.currency !== existing.currency) {
+        await assertCurrencyCanChange(tx, id, validInput.currency);
+      }
+    }
 
-  if (!existing) throw new Error("Workspace not found or unauthorized");
-
-  const [row] = await db
-    .update(workspaces)
-    .set({
-      ...(validInput.name !== undefined && { name: validInput.name }),
-      ...(validInput.type !== undefined && { type: validInput.type }),
-      ...(validInput.currency !== undefined && { currency: validInput.currency }),
-      ...(validInput.envelopeBudgetingEnabled !== undefined && {
-        envelopeBudgetingEnabled: validInput.envelopeBudgetingEnabled,
-      }),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
-    .returning();
-  return row;
+    const [row] = await tx
+      .update(workspaces)
+      .set({
+        ...(validInput.name !== undefined && { name: validInput.name }),
+        ...(validInput.type !== undefined && { type: validInput.type }),
+        ...(validInput.currency !== undefined && { currency: validInput.currency }),
+        ...(validInput.envelopeBudgetingEnabled !== undefined && {
+          envelopeBudgetingEnabled: validInput.envelopeBudgetingEnabled,
+        }),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
+      .returning();
+    if (!row) throw new Error("Workspace not found or unauthorized");
+    return row;
+  });
 }
 
 /** Delete a workspace. Cannot delete the default workspace. */

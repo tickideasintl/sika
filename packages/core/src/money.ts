@@ -15,6 +15,10 @@ export const SUPPORTED_CURRENCIES = [
 
 export type CurrencyCode = (typeof SUPPORTED_CURRENCIES)[number]["code"];
 
+export function isSupportedCurrency(code: string): code is CurrencyCode {
+  return SUPPORTED_CURRENCIES.some((currency) => currency.code === code);
+}
+
 // Sika's ledger stores two decimal places, regardless of display currency.
 export function toMinorUnits(amount: string | number): number {
   const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(String(amount));

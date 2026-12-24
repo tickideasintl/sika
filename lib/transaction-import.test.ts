@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyzeTransactionImport, inferMappings, parseCsvLine } from "./transaction-import";
+import { analyzeTransactionImport, foreignCurrencyMessage, inferMappings, parseCsvLine } from "./transaction-import";
 
 describe("parseCsvLine", () => {
   it("handles quoted commas", () => {
@@ -100,5 +100,73 @@ not-a-date,-3,expense,Food,Bad row,
       ],
     );
     assert.match(result.previewRows[2]?.errors[0] ?? "", /both debit and credit/);
+  });
+});
+
+describe("CSV currencies and amounts", () => {
+  it("refuses rows whose column, amount or heading states another currency", () => {
+    const files = {
+      column: 'Date,Amount,Currency,Notes\n2026-06-12,-500.00,USD,Supplier',
+      code: 'Date,Amount\n2026-06-13,"-US$1,250.50"',
+      symbol: "Date,Amount\n2026-06-13,€20.00",
+      heading: "Date,Debit (USD),Credit (USD)\n2026-06-13,20.00,",
+      pair: "Date,Source amount (after fees),Source currency,Target currency\n2026-06-13,20.00,USD,GBP",
+    };
+    for (const [name, text] of Object.entries(files)) {
+      const mapping = {
+        heading: { debit: "Debit (USD)", credit: "Credit (USD)" },
+        pair: { amount: "Source amount (after fees)" },
+      }[name];
+      const result = analyzeTransactionImport(text, mapping, "GBP");
+      assert.equal(result.validRowCount, 0, name);
+      assert.match(result.previewRows[0].errors[0], /^In (USD|EUR|“US\$”), not GBP$/, name);
+      assert.match(foreignCurrencyMessage(result, "GBP") ?? "", /^This file is in .+ cannot be imported here/, name);
+    }
+  });
+
+  it("keeps the rows that match when a file holds several currencies", () => {
+    const result = analyzeTransactionImport(`Date,Amount,Currency
+2026-06-12,-500.00,USD
+2026-06-13,-20.00,GBP
+2026-06-14,-30.00,`, undefined, "GBP");
+    assert.deepEqual(result.validRows.map((row) => row.amount), [20, 30]);
+    assert.deepEqual(result.foreignCurrencies, [{ currency: "USD", rows: 1 }]);
+    assert.equal(result.unstatedCurrencyRows, 1);
+    assert.match(foreignCurrencyMessage(result, "GBP") ?? "", /^1 of 3 rows is in USD.+that row will not be imported/);
+  });
+
+  it("imports the same file into a workspace in its currency", () => {
+    const result = analyzeTransactionImport("Date,Amount,Currency\n2026-06-12,-$500.00,USD", undefined, "USD");
+    assert.deepEqual(result.validRows.map(({ amount, type }) => ({ amount, type })), [{ amount: 500, type: "expense" }]);
+    assert.equal(result.unstatedCurrencyRows, 0);
+    assert.equal(foreignCurrencyMessage(result, "USD"), null);
+  });
+
+  it("ignores columns about the original purchase, and reports a file that names no currency", () => {
+    const result = analyzeTransactionImport(`Date,Amount,Local amount,Local currency
+2026-06-12,-394.21,-500.00,USD`, undefined, "GBP");
+    assert.equal(result.validRows[0].amount, 394.21);
+    assert.equal(result.unstatedCurrencyRows, 1);
+  });
+
+  it("refuses amounts that could mean something else", () => {
+    const result = analyzeTransactionImport(`Date,Amount,Notes
+2026-06-14,"-1.234,56",Decimal comma
+2026-06-14,1234,56,Decimal comma without quotes
+2026-06-14,1,234.56,Thousands without quotes
+2026-06-14,1.234,Thousands or thousandths
+2026-06-14,12.50 DR,Money out
+2026-06-14,12.50-,Money out`, undefined, "GBP");
+    assert.deepEqual(result.validRows.map(({ amount, type }) => ({ amount, type })), [
+      { amount: 12.5, type: "expense" },
+      { amount: 12.5, type: "expense" },
+    ]);
+    for (const row of result.previewRows.slice(0, 4)) assert.match(row.errors[0], /could not be read safely/);
+    assert.match(result.previewRows[1].errors[0], /“1234,56”/);
+  });
+
+  it("still accepts a dash for the unused debit or credit", () => {
+    const result = analyzeTransactionImport("date,debit,credit\n2026-03-01,-,500.00", undefined, "GBP");
+    assert.deepEqual(result.validRows.map(({ amount, type }) => ({ amount, type })), [{ amount: 500, type: "income" }]);
   });
 });
