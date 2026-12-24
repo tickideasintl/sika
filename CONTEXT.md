@@ -48,6 +48,10 @@ _Avoid_: negative invoice, refund (which is the Transaction)
 Three months of VAT that one return covers. Its figure is worked out again each time and is never locked.
 _Avoid_: calendar quarter, period
 
+**Net worth**:
+What a Workspace has less what it owes today: account balances, investments, and loans given, less debts and VAT owed to HMRC. A VAT refund due counts as something it has. VAT comes from cleared payments, never invoices.
+_Avoid_: net position, balance, equity
+
 **Project**:
 A job with a price: what is sold, what it is expected to cost, and the Transactions attached to it. It holds a plan, never money of its own. A Transaction on a Project has no Client; the Project names the Client.
 _Avoid_: job, order, deal, stock

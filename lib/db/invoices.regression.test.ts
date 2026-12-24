@@ -378,6 +378,32 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       assert.deepEqual([(await getAnalytics(w, "custom", range)).totalIncome, await reserved()], [3600, 36000]);
     });
 
+    it("moves net worth only when it fills in a payment's VAT", async () => {
+      const { w, bank, hdmi, deposit, testing } = await example("invoices");
+      const open = await ledger.create(w, { ...received, amount: 2400, date: "2026-12-22", accountId: bank.id });
+      const read = async () => {
+        const { netWorth, vat } = await getNetWorthSummary(w);
+        return { netWorth, owed: vat!.owed };
+      };
+      const before = await read();
+      assert.equal(before.owed, 598.4, "by payment");
+
+      const id = await invoices.create(w, { ...sent, projectId: hdmi.id });
+      await invoices.create(w, { ...bill, projectId: hdmi.id, projectCostId: testing.id });
+      const extra = await invoices.create(w, { ...sent, number: "1043" });
+      assert.deepEqual(await read(), before, "recording invoices");
+      await invoices.match(w, id, { paymentIds: [deposit.id] });
+      assert.deepEqual(await read(), before, "matching a payment whose VAT was already checked");
+      await invoices.update(w, extra, { ...sent, number: "1043", amount: 1200, vatAmount: 200 });
+      await invoices.remove(w, extra);
+      assert.deepEqual(await read(), before, "changing and deleting an unpaid invoice");
+
+      await invoices.match(w, id, { paymentIds: [open.id] });
+      assert.deepEqual(await read(), { netWorth: before.netWorth - 400, owed: 998.4 }, "filling in £400 nobody had checked");
+      await updateVatSettings(owner, w, { startDate: "2026-07-01", basis: "payments" });
+      assert.deepEqual(await read(), { netWorth: before.netWorth - 400, owed: 998.4 }, "the choice itself changes nothing");
+    });
+
     it("lets only one of two people match the same payment", async () => {
       const w = await books();
       const one = await invoices.create(w, { ...sent, amount: 1200, vatAmount: 200 });

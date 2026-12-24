@@ -21,9 +21,9 @@ All notable changes to Sika will be documented in this file.
   they look alike, and every form shows what saving does to your VAT
 - **Record any invoice that was unpaid on the day VAT starts counting.** Its VAT is
   already in your opening amount, and would count again when it is paid
-- An invoice is never income or spending. Reports, budgets, safe to spend, tithing, and
-  project profit still follow payments. Matching a payment that nobody had checked fills
-  in its VAT, which then comes out of those figures as if you had checked it
+- An invoice is never income or spending. Reports, budgets, safe to spend, tithing, net
+  worth, and project profit still follow payments. Matching a payment that nobody had
+  checked fills in its VAT, which then changes those figures as if you had checked it
 - The VAT page is split into VAT quarters, with what counts in each and when the return
   is normally due. Sika works out which months they end in from your start date, and VAT
   settings lets you change it. It is still a guide, not a VAT return
@@ -32,6 +32,18 @@ All notable changes to Sika will be documented in this file.
 - In Reports, the safe to spend row for a VAT refund is now called **VAT still to come
   back to you**, because a client can owe it as well as HMRC
 - Workspace exports are now version 9, with invoices, their payments, and both settings
+
+### VAT in net worth
+
+- **With VAT on, net worth now takes off the VAT you owe HMRC,** so it is usually lower
+  than before. A refund due is added instead. The new row on Overview opens the VAT page.
+  Workspaces with VAT off keep the same figure
+- The row is worked out from payments, not invoices, and counts only payments your
+  account balances already include. It leaves out pending payments and most payments with
+  no account, and says how many, so it can differ from the VAT page. Put those payments
+  in an account to count them
+- **If you already recorded your VAT bill as a debt or a liability account, take it out.**
+  Net worth would otherwise count it twice
 
 ## [1.2.0] - 2026-12-24
 
