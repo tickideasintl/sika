@@ -17,11 +17,11 @@ colors:
   brand: "hsl(157 72% 26%)"
   income: "#1447e6"
   income-surface: "#eff6ff"
-  expense: "#c20039"
+  expense: "#c70036"
   expense-surface: "#fff1f2"
-  giving: "#007956"
+  giving: "#007a55"
   giving-surface: "#ecfdf5"
-  obligation: "#b75000"
+  obligation: "#bb4d00"
   obligation-surface: "#fffbeb"
   dark-income: "#8ab4ff"
   dark-expense: "#ff8a9b"
@@ -37,25 +37,32 @@ colors:
   dark-muted-foreground: "#96959d"
   dark-border: "hsl(240 6% 16%)"
   dark-brand: "#7ee0a8"
-  hero: "#10291d"
-  hero-ink: "#f1fbf5"
-  hero-accent: "#7ee0a8"
-  hero-muted: "#9bc0ab"
-  hero-debt: "#2a1f10"
-  hero-debt-ink: "#ffe0b0"
-  hero-debt-muted: "#b79a70"
+  hero: "hsl(157 45% 11%)"
+  hero-ink: "hsl(150 55% 96%)"
+  hero-accent: "hsl(150 63% 68%)"
+  hero-muted: "hsl(146 22% 68%)"
+  hero-debt: "hsl(33 46% 12%)"
+  hero-debt-ink: "hsl(35 100% 85%)"
+  hero-debt-muted: "hsl(33 32% 58%)"
+  dark-hero: "#10291d"
+  dark-hero-ink: "#f1fbf5"
+  dark-hero-accent: "#7ee0a8"
+  dark-hero-muted: "#9bc0ab"
+  dark-hero-debt: "#2a1f10"
+  dark-hero-debt-ink: "#ffe0b0"
+  dark-hero-debt-muted: "#b79a70"
 typography:
   display:
     fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
-    fontSize: "clamp(2.25rem, 5vw, 3.75rem)"
+    fontSize: "2rem"
     fontWeight: 600
-    lineHeight: 1.05
-    letterSpacing: "-0.025em"
+    lineHeight: 1.1
+    letterSpacing: "-0.03em"
   headline:
     fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
-    fontSize: "clamp(1.5rem, 3vw, 1.875rem)"
+    fontSize: "1.9375rem"
     fontWeight: 600
-    lineHeight: 1.2
+    lineHeight: 1.1
     letterSpacing: "-0.025em"
   title:
     fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
@@ -79,18 +86,26 @@ typography:
     fontWeight: 500
     lineHeight: 1
   amount:
-    fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
-    fontSize: "clamp(1.125rem, 2vw, 1.5rem)"
+    fontFamily: "Geist, system-ui, -apple-system, sans-serif"
+    fontSize: "0.875rem"
     fontWeight: 600
-    lineHeight: 1.2
+    lineHeight: 1.43
+    fontFeature: "tnum"
+  figure:
+    fontFamily: "Bricolage Grotesque, Geist, system-ui, sans-serif"
+    fontSize: "1.625rem"
+    fontWeight: 600
+    lineHeight: 1.5
+    letterSpacing: "-0.02em"
     fontFeature: "tnum"
 rounded:
   control: "0.6875rem"
   control-compact: "0.625rem"
+  tab-slot: "0.8125rem"
+  overlay: "0.75rem"
   tile: "1rem"
   surface: "1.125rem"
   hero: "1.25rem"
-  marketing: "0.8125rem"
   placeholder: "0.375rem"
   pill: "9999px"
 spacing:
@@ -139,6 +154,13 @@ components:
     rounded: "{rounded.control}"
     height: "2.75rem"
     padding: "0.5rem 0.875rem"
+  select-trigger:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.foreground}"
+    typography: "{typography.body}"
+    rounded: "0.5rem"
+    height: "2.5rem"
+    padding: "0.5rem 0.75rem"
   card-surface:
     backgroundColor: "{colors.card}"
     textColor: "{colors.foreground}"
@@ -148,8 +170,14 @@ components:
     backgroundColor: "{colors.muted}"
     textColor: "{colors.foreground}"
     typography: "{typography.control}"
-    rounded: "{rounded.control}"
-    padding: "0.5rem 0.75rem"
+    rounded: "{rounded.control-compact}"
+    height: "2.5rem"
+    padding: "0 0.625rem"
+  stat-tile:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.foreground}"
+    rounded: "{rounded.tile}"
+    padding: "1.125rem"
   type-tile-income:
     backgroundColor: "{colors.income-surface}"
     textColor: "{colors.income}"
@@ -174,31 +202,33 @@ components:
 **Creative North Star: "The Quiet Ledger"**
 
 Sika looks like a well-kept book of accounts, not a trading terminal. The page is a
-near-black canvas by default, with a warm paper counterpart in light mode. Structure
-comes from hairline borders, not from shadows or filled panels. Chrome recedes — the navigation is a translucent blur, cards are almost
-borderless, buttons are modest — so that the only things with real presence on screen
-are the numbers and the four colors that tell you what kind of money you are looking at.
+near-black canvas by default, with a warm paper counterpart in light mode. Structure comes
+from hairline borders, not from shadows or filled panels. Chrome recedes — the sidebar is
+a single hairline rail, cards are almost borderless, buttons are modest — so that the only
+things with real presence on screen are the numbers and the four colors that tell you what
+kind of money you are looking at.
 
 The system's discipline is restraint with one licensed exception. Everything neutral is
-genuinely neutral: greys at 4–6% saturation, type at two weights, surfaces flat at rest.
-Against that, four saturated hues carry the entire semantic load — inflow, outflow,
-giving, obligation — and they appear nowhere else. A colored pixel in Sika means money
-changed meaning. That is what makes the ledger quiet: not that it is grey, but that its
-color is never spent on decoration.
+genuinely neutral: low-saturation greys, a narrow range of type weights, surfaces flat at
+rest. Against that, four saturated hues carry the entire semantic load — inflow, outflow,
+giving, obligation — and they are meant to appear nowhere else. A colored pixel in Sika
+means money changed meaning. That is what makes the ledger quiet: not that it is grey, but
+that its color is never spent on decoration.
 
-Density is comfortable rather than compressed. Cards breathe at 24px, sections at 24px,
-and entry controls grow to 44px on the paths where a thumb does the work. Nothing is
-crowded, nothing is precious. The register is *trustworthy and unhurried* — a record you
-can sit with for three years — and it explicitly rejects both the dark glassmorphic
-crypto-terminal look and the gamified budgeting app with streaks, confetti, mascots, and
-emoji-as-interface.
+Density is comfortable rather than compressed. Cards breathe at 24px (20px on a phone),
+dashboard sections at 26px, and entry inputs and buttons grow to 44px on the paths where a
+thumb does the work. Nothing is crowded, nothing is precious. The register is *trustworthy
+and unhurried* — a record you can sit with for three years — and it explicitly rejects
+both the dark glassmorphic crypto-terminal look and the gamified budgeting app with
+streaks, confetti, mascots, and emoji-as-interface.
 
 **Key Characteristics:**
 - Near-black ground (`{colors.dark-background}`) with cards a shade lighter above it, and wells a shade darker below; light mode is the warm-paper counterpart
 - Hairline borders at fractional opacity doing all the separation work
-- Four semantic finance hues, used exclusively for financial meaning
+- Four semantic finance hues, reserved for financial meaning
 - Tabular figures on every comparable number
-- Radius that scales with surface size: 11px controls → 16px tiles → 18px surfaces → 20px heroes
+- Radius that scales with surface size: 11px controls → 16px tiles → 18px cards → 20px
+  heroes
 - Shadows reserved for things that genuinely float; flat everywhere else
 - Full light/dark parity via a single class-scoped token override
 
@@ -210,18 +240,21 @@ piece of text, and a small saturated set that exists only to classify money.
 ### Primary
 
 - **Contrast Slab** (`{colors.primary}`): the primary action is a neutral, not a hue —
-  cream on near-black in dark, ink on paper in light. At 17.7:1 it is the highest
-  contrast pairing in the system, and because it carries no hue, pressing a button can
-  never be mistaken for reading a money figure. Filled primary buttons and nothing else.
-- **Sika Mint** (`{colors.brand}` / `{colors.dark-brand}`): interface accent and
-  non-money chrome — the workspace chip, focus rings, the selection highlight, and
-  marketing kickers. Darkens to a forest step in light mode so it clears AA on paper.
-  Bound by the Mint-Is-Chrome Rule below; the logo palette lives in `docs/BRAND.md`.
+  cream on near-black in dark, ink on paper in light. At 17.7:1 in dark and 18.1:1 in
+  light it is the highest contrast pairing in the system, and because it carries no hue,
+  pressing a button can never be mistaken for reading a money figure. Filled primary
+  buttons first; it also marks the selected state of small controls, such as a switch that
+  is on, and today's date in the calendar.
+- **Sika Mint** (`{colors.brand}` / `{colors.dark-brand}`): interface accent and non-money
+  chrome — the workspace chip, focus rings, the selection highlight, links on the sign-in
+  screens, and a review assignee's name. Darkens to a forest step in light mode so it
+  clears AA on paper. Bound by the Mint-Is-Chrome Rule below; the logo palette lives in
+  `docs/BRAND.md`.
 
 ### Secondary
 
-The semantic finance set. These are the only saturated colors in the product, and each
-one is bound to a single financial meaning across every screen, chart, and export.
+The semantic finance set. These are the only saturated colors in the product, and each one
+is bound to a single financial meaning across every screen and chart of the web app.
 
 - **Inflow Blue** (`{colors.income}`): income. Money arriving.
 - **Outflow Rose** (`{colors.expense}`): expenses. Money leaving. Also carries negative
@@ -230,6 +263,9 @@ one is bound to a single financial meaning across every screen, chart, and expor
   of the two above, never a shade of expense.
 - **Obligation Amber** (`{colors.obligation}`): liabilities, debts, and bills falling
   due. Caution, not alarm.
+
+The mobile app in `mobile/` does not share this set. Its palette is its own, in
+`mobile/src/theme.ts`, and there income is green and giving is amber.
 
 Each is a **token, not a palette step**: `text-income`, `bg-giving-surface`,
 `text-obligation-foreground`. The token carries its own dark-mode value, so a money type
@@ -244,10 +280,10 @@ own surface tint, in both themes.
 
 ### Chart ramps
 
-A chart that breaks down one money type stays within that type's hue. The expense pie,
-for example, uses six `--color-expense-chart-*` tones rather than borrowing Income Blue,
-Giving Green, or Obligation Amber to distinguish expense categories. Multi-series charts
-use the semantic token for each series.
+A chart that breaks down one money type stays within that type's hue. The expense
+breakdown on Reports, for example, uses six `--color-expense-chart-*` tones rather than
+borrowing Income Blue, Giving Green, or Obligation Amber to distinguish expense
+categories. Multi-series charts use the semantic token for each series.
 
 ### Neutral
 
@@ -255,7 +291,7 @@ use the semantic token for each series.
   card surfaces can sit above it without a border.
 - **Card White** (`{colors.card}`): raised surfaces — cards, dialogs, popovers, dropdowns.
 - **Sunken** (`{colors.sunken}`): surfaces that sit *below* the card — inputs, table
-  zebra bands, nested wells. Cards rise, wells drop; that difference is what tells you a
+  header bands, nested wells. Cards rise, wells drop; that difference is what tells you a
   field is a hole you can type into rather than a tile you can click.
 - **Track** (`{colors.track}`): progress and meter rails. Never a money colour — the fill
   carries the meaning, the rail is chrome.
@@ -264,17 +300,21 @@ use the semantic token for each series.
   navigation, and every icon that is not carrying semantic color.
 - **Wash** (`{colors.muted}`): filled quiet surfaces — secondary buttons, active
   navigation, hover states, skeletons.
-- **Hairline** (`{colors.border}`): all borders and input strokes. Used at 40–60% opacity
+- **Hairline** (`{colors.border}`): all borders and input strokes. Used at 60–70% opacity
   in most places, which is the system's actual signature separator.
 
 ### Hero surfaces
 
-Two tinted grounds carry the app's two biggest figures, and nothing else:
+Two tinted grounds carry the app's two biggest figures and the sign-in panel, and nothing
+else:
 
 - **Forest** (`{colors.hero}` with `hero-ink`, `hero-accent`, `hero-muted`): the dashboard
-  net-position slab, the auth marketing panel, the landing showcase.
+  net-position slab and the panel beside the sign-in form.
 - **Ember** (`{colors.hero-debt}` with `hero-debt-ink`, `hero-debt-muted`): the debts page
-  total-owed slab.
+  total-owed slab, and the net-position slab when the period runs a deficit.
+
+Both grounds are dark in both themes, so money drawn on one always takes its dark-mode
+value.
 
 A hero is a surface in its own right, not a card with a background colour: it brings its
 own ink and muted step because neutral Ink would not clear contrast on the tint. Do not
@@ -294,6 +334,11 @@ and a card.
 **The Earned Ink Rule.** Saturated color appears only where money changes meaning. If a
 colored element is not classifying an amount, a category, or a financial state, it should
 be Ink, Graphite, or Hairline. Decoration does not earn color in this system.
+
+> **Current exceptions.** A few states that are not money borrow a money token: unread
+> notifications and the *Review* tag on a transaction (amber), and the matched, duplicate
+> and invalid counts in an import (blue, amber and rose). Categories also carry a colour
+> the user picks, shown only as a swatch in Settings.
 
 **The Chrome-and-Amount Rule.** Chrome is for things you click; a money token is for an
 amount. Never colour a figure with a chrome token, and never apply Inflow Blue to a
@@ -324,21 +369,23 @@ exists to make.
 > repayments, paid outgoings, valid import rows and under-budget states are all things a
 > designer will reach for green to express. All of them are neutral ink here. The tick
 > glyph and the words *Paid*, *Repaid*, *under budget* already carry the meaning; the
-> colour would only duplicate it, and the duplicate costs the giving distinction. The
-> 2026 redesign arrived colouring every one of these `#6FE3B0` and each was reverted to
-> ink on import.
+> colour would only duplicate it, and the duplicate costs the giving distinction. The 2026
+> redesign arrived colouring every one of these `#6FE3B0` and each was reverted to ink on
+> import. One marker still departs from this: the settled tick in the financial calendar
+> is Inflow Blue whatever the event's type.
 
 **The Mint-Is-Chrome Rule.** Sika Mint (`{colors.brand}` / `{colors.dark-brand}`) is
-non-money chrome: the workspace chip, the focus ring, the selection highlight, and a
-marketing kicker. It is adjacent in hue to Giving Green, so the line has to be absolute
-— Mint never colours a figure, a badge on an amount, a chart series, or a table cell. If
-a mint pixel sits next to a number, it is a bug.
+non-money chrome: the workspace chip, the focus ring, the selection highlight, and links
+on the sign-in screens. It is adjacent in hue to Giving Green, so the line has to be
+absolute — Mint never colours a figure, a badge on an amount, a chart series, or a table
+cell. If a mint pixel sits next to a number, it is a bug.
 
 > **Tension, acknowledged.** Mint and Giving Green are closer to each other than Signal
 > Blue and Inflow Blue ever were. They are kept apart by *role* rather than by hue: money
-> lives in the content column, Mint lives in the chrome around it, and the two never
-> appear in the same row. A full resolution means moving Mint off green — worth doing if
-> the two are ever seen to collide.
+> lives in the content column and Mint mostly lives in the chrome around it. One place in
+> the current UI breaks that separation: a transaction's review assignee is a Mint pill on
+> the same row as its amount. A full resolution means moving Mint off green — worth doing
+> if the two are ever seen to collide.
 
 ## Typography
 
@@ -347,16 +394,16 @@ exposed as `--font-sans` and applied by `font-sans` on `<body>`.
 
 **Display Font:** Bricolage Grotesque, exposed as `--font-display` and applied with the
 `font-display` utility. It is reserved for **figures and headings** — the net-position
-number, page `<h1>`s, `CardTitle`, stat values, the landing headline. It never sets
-prose, labels, controls, or table body text.
+number, page `<h1>`s, `CardTitle`, stat values, the sign-in headings. It never sets prose,
+labels, controls, or table body text, so an amount inside a row is Geist.
 
 **Character:** Geist is a neutral grotesque that stays crisp at 11px label sizes and gets
 out of the way, which is what a ledger's UI strings need. Bricolage Grotesque carries the
 personality: slightly condensed, high contrast at large sizes, with tight negative
-tracking (-0.02em to -0.04em) that lets a £-figure sit large without shouting. The
-pairing is the point — the money is in the display face and everything else is not, so
-the eye finds the figure before it finds the label. Weight range stays narrow: 400 for
-prose, 500 for controls, 600 for headings and figures.
+tracking (-0.015em to -0.035em) that lets a £-figure sit large without shouting. The
+pairing is the point — the figure a surface exists to show is in the display face and its
+label is not, so the eye finds the figure before it finds the label. Weight range stays
+narrow: 400 for prose, 500 for controls, 600 for headings and figures.
 
 > **Why two families now.** The system ran on one family (Plus Jakarta Sans) until the
 > 2026 redesign, on the principle that a ledger does not need a display face. The
@@ -377,23 +424,25 @@ prose, 500 for controls, 600 for headings and figures.
 
 ### Hierarchy
 
-- **Display** (600, fluid to 3.75rem, tight leading, -0.025em): the landing headline.
-  Appears once per page, on marketing surfaces only.
-- **Headline** (600, fluid to 1.875rem, -0.025em): the page `h1` inside the dashboard.
-  One per screen, top-left, no exceptions.
+- **Display** (600, 2rem, leading 1.1, -0.03em): the `h1` on the sign-in and signup
+  screens; *Sign in* drops to 1.75rem below `sm`. The sentence on the Forest panel beside
+  it is 2.125rem.
+- **Headline** (600, 1.9375rem, 1.5625rem below `sm`, leading 1.1, -0.025em): the page
+  `h1` inside the dashboard. One per screen, top-left. A debt's own page uses
+  1.6875rem and a loan's 1.5rem.
 - **Title** (display face, 600, 1rem, leading-none, -0.015em): card titles and section
   headings. Dropped from 1.125rem when the display face arrived — Bricolage carries more
   presence per pixel than the old single family did.
-  Drops to 1rem on compact cards.
-- **Body** (400, 0.875rem, 1.5): the default text size across the entire application.
-  The app is built at 14px, not 16px; marketing surfaces step up to 1rem/1.125rem.
-- **Control** (500, 0.8125rem): navigation items, input values, table cells, and the
-  outline/ghost/secondary buttons. Filled primary and destructive buttons step to 600 —
-  the only weight bump in the system, and it is what makes a filled action read as the
-  one thing on the row you are meant to press.
+- **Body** (400, 0.875rem, 1.5): the default text size across the entire application. The
+  app is built at 14px, not 16px. Input values are set at this size too.
+- **Control** (500, 0.8125rem): buttons, and at 0.84375rem navigation items and the
+  leading text of a row. This is the weight of outline, ghost and secondary buttons.
+  Filled primary and destructive buttons step to 600 — the only weight bump in the system,
+  and it is what makes a filled action read as the one thing on the row you are meant to
+  press.
 - **Label** (500, 0.75rem, Graphite): field labels, stat-card captions, metadata.
-- **Amount** (600, fluid 1.125rem → 1.5rem, tabular): every currency figure in a row,
-  table cell, or list.
+- **Amount** (Geist, 600, 0.875rem, tabular): the currency figure in a row, table cell, or
+  list.
 - **Figure** (display face, 600, 1.4375rem → 3.75rem, tabular, -0.02em to -0.035em): the
   one number a surface exists to show — the net-position hero, a stat tile, a page's
   total-owed or total-invested. One per surface; if a card has two, neither is a Figure.
@@ -401,34 +450,37 @@ prose, 500 for controls, 600 for headings and figures.
 ### Named Rules
 
 **The Tabular Rule.** Any number a user could compare against another number vertically
-uses tabular figures (`tabular-nums`). Currency amounts, balances, percentages, and
-totals are never proportional. This is already true in 19 components; it is not optional
-in new ones.
+uses tabular figures (`tabular-nums`). Currency amounts, balances, percentages, and totals
+are never proportional. This is already true in 37 files; it is not optional in new ones.
 
-**The Two-Weight Rule.** Hierarchy comes from size and color, not from weight variety.
-400 for prose, 500 for interactive and label text, 600 for headings and figures. Reaching
-for 300 or 700 means the size scale is being under-used.
+**The Two-Weight Rule.** Hierarchy comes from size and color, not from weight variety. 400
+for prose, 500 for interactive and label text, 600 for headings and figures. Reaching for
+300 or 700 means the size scale is being under-used. The mobile count circles, at 9–9.5px,
+are the only 700 in the app.
 
 ## Layout
 
 A sidebar-plus-column system, not a centered container: the rail is a fixed 15.5rem and
-the content column caps at 77.5rem beside it, so the measure never outruns the rail.
-Marketing caps at 67.5rem. Gutters run 1rem rising to 2rem at `lg`. Nothing goes
-edge-to-edge.
+the content column caps at 77.5rem beside it, so the measure never outruns the rail. The
+sign-in screens split in two at `lg`: a 22.5rem form column on the left and the Forest
+panel on the right, which disappears below that. Gutters run 1rem rising to 2rem at `lg`.
+Nothing goes edge-to-edge.
 
 Vertical rhythm runs on a 4px base with a strong preference for three steps: 0.5rem
-between related controls, 1rem between grouped blocks, 1.5rem between sections. Card
-interiors are a uniform 1.5rem, compressing to 1rem on the compact stat row at mobile
-widths.
+between related controls, 1rem between grouped blocks, 1.5rem or slightly more between
+sections. Card interiors are a uniform 1.5rem, compressing to 1.25rem below `sm`.
 
 The dashboard is a stacked sequence of bands rather than a true grid: the net-position
-hero and its three stat tiles, a two-up row pairing what is late with what is next, then
-full-width activity, budgets, net worth and goals. Breakpoints are Tailwind defaults
-(640 / 768 / 1024 / 1280 / 1536); the meaningful shifts are `sm` (padding and type step
-up) and `lg` (the tab bar becomes the sidebar and the two-up rows split).
+hero and its three stat tiles, the first-run setup card until it is completed, a two-up
+row pairing what is late with what is next, then full-width recent activity, projected
+income, budgets, net worth, clients and goals. Breakpoints are Tailwind defaults (640 /
+768 / 1024 / 1280 / 1536); the meaningful shifts are `sm` (padding and type step up) and
+`lg` (the tab bar becomes the sidebar and the two-up rows split). The page header has one
+of its own, moving its controls beside the title at 860px.
 
-Control heights encode intent: 2.25rem compact, 2.375rem default, **2.75rem on
-transaction entry**, 3rem for marketing calls to action.
+Control heights encode intent: 2.25rem compact, 2.375rem default, **2.75rem for inputs and
+entry buttons**, 3rem for the amount field in the transaction form. Select triggers are
+2.5rem.
 
 ### Named Rules
 
@@ -436,13 +488,18 @@ transaction entry**, 3rem for marketing calls to action.
 transaction form, onboarding — is 2.75rem tall, not the 2.375rem default. Entry happens
 one-handed on a phone, and the record's accuracy depends on entry never being fiddly.
 
+> **Not there yet.** Inputs, submit buttons and the amount field meet this. In the
+> transaction form and onboarding, select triggers and the type control are 2.5rem, and
+> the category shortcuts are 2rem.
+
 **The Two-Up Ceiling Rule.** Dashboard *panels* go at most two across — a panel being
 anything with a heading and its own internal structure. A third column shrinks financial
 figures below comfortable reading size and has never earned its place.
 
 Stat *tiles* are not panels and go up to three: a label and one figure survive a narrow
-column where a table or a list does not. The hero's three tiles and the budget row are
-the sanctioned cases.
+column where a table or a list does not. On the dashboard that covers the hero's tiles and
+the projected-income, budget and goal rows. Net worth, and the stat rows on detail pages
+and the calendar, run to four.
 
 ## Elevation & Depth
 
@@ -450,20 +507,26 @@ This system is flat by conviction. Cards carry **no shadow at all** and rely on 
 70%-opacity hairline border plus the value step against the ground to read as raised —
 lighter than the page in dark, white against paper in light. Depth is tonal, not cast.
 
-Real shadow is reserved for the two things that genuinely float above the page, and it
-arrives together with a scrim or a blur, never alone.
+Real shadow is reserved for things that genuinely float above the page. Dialogs bring a
+scrim with them and the tab bar a blur; menus, toasts and the mobile Add button rely on
+the shadow and their own edge.
 
 ### Shadow Vocabulary
 
-- **Control** (`box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05)`): filled primary and
-  destructive buttons only. Outline and ghost buttons stay flat.
-- **Transient** (`box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.05)`):
-  toasts and dropdown menus.
+- **Toast** (`box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 /
+  0.05)`): toasts. The workspace menu and the confirm dialog use the same shape at `0.1`.
+- **Menu** (`box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.05), 0 8px 10px -6px rgb(0 0 0 /
+  0.05)`): dropdown menus and select lists.
 - **Modal** (`box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.1)`): dialogs, paired with a
-  60%-black overlay and a 4px backdrop blur.
+  60%-black overlay and an 8px backdrop blur. The confirm dialog's overlay is 80% black
+  with no blur.
 - **Floating bar** (`box-shadow: 0 14px 34px rgb(0 0 0 / 0.2)`, deepening to `0.55` in
   dark): the mobile tab bar, which genuinely floats over scrolling content. The only
   tier that changes value between themes — it has to read against both grounds.
+- **Add button** (`box-shadow: 0 10px 24px rgb(0 0 0 / 0.35)`): the round mobile Add
+  button above the tab bar.
+
+Buttons elsewhere carry no shadow in any variant.
 
 ### Named Rules
 
@@ -477,27 +540,32 @@ hover does not promote a surface between the two.
 ## Shapes
 
 Rectangles with softened corners, and the softening scales with the surface. Small
-interactive things are crisp; large containers are generous. Nothing is a perfect circle
-except avatars and progress tracks.
+interactive things are crisp; large containers are generous. Full circles are kept for
+small round things: avatars, status dots, count badges, switches, and the mobile Add
+button.
 
-- **Controls** (`0.625rem`–`0.6875rem`, rising to `0.8125rem` at the 3rem marketing size
-  — buttons, inputs, select triggers, menu items;
-  nav items sit at `0.625rem`)
-- **Tiles** (`0.5625rem`–`1rem` — the app mark, semantic type tiles, toasts, icon
-  containers, stat tiles inside a card)
-- **Surfaces** (`1.125rem` — cards, dialogs at `sm` and up, feature panels)
+- **Controls** (`0.625rem`–`0.6875rem` — buttons and inputs; nav items and compact buttons
+  sit at `0.625rem`, mobile tab slots at `0.8125rem`)
+- **Overlays** (`0.75rem` — menus, select lists, toasts; `1rem` for dialogs, which sit at
+  the bottom of the screen with only their top corners rounded below `sm`)
+- **Tiles** (`0.5625rem`–`1rem` — semantic type tiles, icon containers, stat tiles)
+- **Surfaces** (`1.125rem` — cards and the mobile tab bar)
 - **Heroes** (`1.25rem` — the net-position and total-owed slabs)
 - **Placeholders** (`0.375rem` — skeletons)
-- **Pills** (`9999px` — progress bars and their fills, avatars)
+- **Pills** (`9999px` — progress bars and their fills, status tags, category shortcuts)
+
+Select triggers, text areas, menu items and the confirm dialog are at `0.5rem`, a scaffold
+default that is on no step of this scale.
 
 The scale grew a step in the 2026 redesign: with a hero slab above the cards, cards had
 to sit between the hero and the tiles inside them, so surfaces moved 16px → 18px and the
 hero took 20px.
 
-Borders are uniformly 1px and almost always translucent: `/60` on the rows inside a
-surface, `/70` on cards, dialogs and the sidebar rail. Full-opacity `border-input` is
-reserved for form fields, where the stroke has to be findable. There are no double
-borders, no dashed strokes, and no decorative dividers where whitespace would do.
+Borders are 1px and mostly translucent: `/60` on the rows inside a surface and on dialogs,
+`/70` on cards and the sidebar rail. Full-opacity strokes mark things you operate — form
+fields, outline buttons, the workspace switcher — where the edge has to be findable. A
+dashed stroke marks the receipt drop zone (at 2px) and a few empty lists. There are no
+double borders and no decorative dividers where whitespace would do.
 
 ### Named Rules
 
@@ -507,9 +575,10 @@ for things that hold content, 20px for a hero slab. A hero-radius button or a
 control-radius card is out of system. The exact steps are in Shapes; this rule is the
 ordering they must keep.
 
-> **Inert token.** `--radius: 0.75rem` is declared in `@theme` but consumed by nothing;
-> the `rounded-*` utilities resolve to Tailwind's own defaults. The values above are what
-> actually renders. Do not "fix" a component by pointing it at `--radius`.
+> **Stray token.** `--radius: 0.75rem` is declared in `@theme`. The stepped `rounded-*`
+> utilities ignore it and resolve to Tailwind's own defaults, but the bare `rounded` class
+> reads it, so the few places that use `rounded` get 0.75rem rather than Tailwind's
+> 0.25rem. Do not "fix" a component by pointing it at `--radius`.
 
 ## Components
 
@@ -522,17 +591,19 @@ Modest, confident, and physically responsive — a 200ms transition on everythin
   horizontal padding, 0.8125rem text. Weight follows Hierarchy: 500, stepping to 600 on
   filled primary and destructive only.
 - **Primary:** Contrast Slab fill (cream on near-black, ink on paper), no shadow; hover
-  drops to 90% opacity of the fill.
+  drops the button to 90% opacity.
 - **Outline:** Card White fill with a full-opacity hairline; hover darkens the border and
   fills with Wash. The default choice for secondary actions across the dashboard.
 - **Ghost:** no border, no fill; hover fills with Wash. Icon buttons and navigation
   actions.
-- **Destructive:** Rose fill, white text — used for irreversible actions only. Financial
-  *outflow* uses Outflow Rose as a tint, which is a different thing; do not conflate them.
+- **Secondary and link:** a Wash fill, and underlined-on-hover Ink text. Both are rare.
+- **Destructive:** a red fill (`{colors.destructive}`), white text — used for irreversible
+  actions only. Financial *outflow* uses Outflow Rose as a tint, which is a different
+  thing; do not conflate them.
 - **Focus:** a 2px Mint ring with a 2px background-colored offset, so the ring floats
   clear of the button edge.
-- **Sizes:** 2.25rem compact, 2.375rem default, 2.75rem large / entry paths, 3rem
-  marketing.
+- **Sizes:** 2.25rem compact, 2.375rem default, 2.75rem large / entry paths. A 3rem size
+  is defined and unused.
 
 ### Cards / Containers
 
@@ -541,8 +612,8 @@ Modest, confident, and physically responsive — a 200ms transition on everythin
   than the page.
 - **Shadow Strategy:** flat at rest — the card carries no shadow at all. See Elevation.
 - **Border:** 1px hairline at 70% opacity. This, not a shadow, is what defines the card.
-- **Internal Padding:** 1.5rem uniform, 1.25rem below `sm`. Stat tiles and table rows
-  sit tighter at 1.125rem, since they hold one line rather than a composition.
+- **Internal Padding:** 1.5rem uniform, 1.25rem below `sm`. Stat tiles sit tighter, around
+  1.125rem, since they hold one figure rather than a composition.
 - **Header:** title and an optional semantic icon on one row, 0.375rem gap to the
   description beneath.
 
@@ -559,56 +630,83 @@ the field is live.
   soft halo rather than the hard offset ring buttons use.
 - **Disabled:** 50% opacity, `not-allowed` cursor.
 - **Labels:** 0.75rem, weight 500, Graphite, 0.375rem above the field.
-- **Select triggers** match inputs exactly, plus a Graphite chevron at the right edge.
+- **Select triggers** share the stroke and hover but not the shape: 2.5rem tall, 0.5rem
+  radius, on the page ground rather than Sunken, with a 20% focus ring and a Graphite
+  chevron at the right edge. **Text areas** sit on the page ground at 0.5rem too.
+
+### Panel Primitives
+
+Shapes that repeat across pages live in `components/dashboard/panel.tsx`, extracted after
+seven files carried their own copies.
+
+- **Stat tile:** a label over one figure, at the tile radius. The figure is 1.625rem in
+  the display face, in a money token when it is classified and Ink when it is not, with an
+  optional note beneath.
+- **Section heading:** a heading outside a card, set exactly like a card title, with an
+  optional Graphite aside on the right.
+- **Empty state:** a 2.75rem Wash square holding a Graphite icon, a weight-500 title, and
+  an optional line and action.
+- **Navigable figure:** a figure that opens the page it summarises. It adds nothing at
+  rest; hover brings a Wash fill and focus the Mint ring.
 
 ### Navigation
 
-A grouped left sidebar at `lg` and up, a floating tab bar below it. Eight destinations in
-one flat bar gave every page equal weight and read as clutter; two named groups turn it
-into two short lists.
+A grouped left sidebar at `lg` and up, a floating tab bar below it. A flat bar gave every
+page equal weight and read as clutter; two named groups turn twelve destinations into two
+short lists.
 
 - **Sidebar:** 15.5rem wide, sticky full-height, closed by a 70%-opacity hairline on the
-  right. Stacks logo → workspace switcher → grouped nav → settings + account footer.
-- **Groups:** *Money in & out* (Transactions, Outgoings, Reports) and *Balance sheet*
-  (Debts, Loans given, Investments). Overview sits above both, ungrouped; Settings sits in
-  the footer. Group headings are 0.65625rem weight-600 uppercase at 0.09em tracking,
-  Graphite.
-- **Items:** 2.375rem tall, 0.84375rem weight-500 with a 1rem leading icon; Graphite at
+  right. Stacks logo → workspace switcher → grouped nav → settings + account footer, and
+  scrolls as one piece when the window is short.
+- **Groups:** *Money in & out* (Transactions, Outgoings, Calendar, Notifications, Clients,
+  Giving, Reports) and *Balance sheet* (Accounts, Debts, Loans given, Investments).
+  Clients reads *People* in a personal workspace. Overview sits above both, ungrouped;
+  Settings sits in the footer. Group headings are 0.65625rem weight-600 uppercase at
+  0.09em tracking, Graphite.
+- **Items:** 2.5rem tall, 0.84375rem weight-500 with a 1rem leading icon; Graphite at
   rest, Ink over a Wash fill when active. Active state is a filled pill, never an
-  underline, and carries `aria-current="page"`.
-- **Mobile:** the sidebar is replaced by a compact top row (logo, workspace, theme,
-  account) and a floating five-slot tab bar pinned to the bottom — Overview, Activity,
-  Outgoings, Reports, Settings. The three balance-sheet pages are reachable from Overview
-  rather than the bar, because five is the most a thumb row holds legibly.
-- **Page header:** every page opens with a kicker (the sidebar group, uppercase Graphite)
-  above the `<h1>`. The kicker answers "where am I", which is what lets the title stay
-  short and large.
+  underline, and carries `aria-current="page"` on the page itself.
+- **Counts:** Outgoings shows how many payments are due or overdue and Notifications how
+  many are unread, each a small Obligation Amber badge at the right of the item.
+- **Mobile:** the sidebar is replaced by a compact top row (logo, workspace,
+  notifications, search, theme, account), a round Add button above the bottom right
+  corner, and a floating five-slot tab bar pinned to the bottom — Overview, Activity,
+  Outgoings, Reports, and **More**. More opens a menu upward with every other destination,
+  under the sidebar's own group headings, then Settings. The slot takes the active fill
+  when the open page lives inside it. It is four links and a menu because five is the most
+  a thumb row holds legibly.
+- **Page header:** each main page opens with a kicker (uppercase Graphite) above the
+  `<h1>`: the sidebar group on most pages, the workspace name on Overview, *Giving* on
+  Giving and *Account* on Settings. The kicker answers "where am I", which is what lets
+  the title stay short and large.
 
 ### Transaction Type Tile *(signature)*
 
 The system's most characteristic element and its semantic backbone: a rounded square
-holding a directional arrow, tinted by money type. Income gets an up-right arrow on
+holding a directional arrow, tinted by money type. Income gets a rising trend line on
 `bg-income-surface`; expense a down-right arrow on `bg-expense-surface`; giving an
-up-right arrow on `bg-giving-surface`. The glyph is the matching `text-*` token. Surfaces
-are translucent tints of whatever sits beneath, so the tile works on Paper, on a card, and
-on the Sunken ground without a second value.
+up-right arrow on `bg-giving-surface`. The glyph is the matching `text-*` token. In dark
+the surfaces are 12% tints of whatever sits beneath; in light they are solid pale fills.
 
-It appears in transaction rows and summary cards. Budget tiles dropped it in the 2026
-redesign — a budget is a category, not a movement, so the directional arrow was claiming
-a direction it did not have. The quick-add segmented control now shares the job of being
-where a user learns the colour language. It always pairs color with a distinct glyph — that
-pairing is the accessibility contract, not a nicety.
+It appears in the rows of the transaction list. Recent activity on the dashboard uses a
+small dot in the money colour instead, with the type named in words beneath. Budget tiles
+dropped it in the 2026 redesign — a budget is a category, not a movement, so the
+directional arrow was claiming a direction it did not have. The type control in the
+transaction form now shares the job of being where a user learns the colour language, with
+words rather than glyphs. The tile always pairs color with a distinct glyph — that pairing
+is the accessibility contract, not a nicety.
 
 ### Overlay Motion
 
-Everything that floats enters and leaves the same way: a fade paired with a 95% scale and
-a short directional slide, at the system's 200ms. Nothing slides more than a couple of
-pixels except toasts, which travel the full edge distance because they arrive unrequested
-and need to be noticed.
+Most things that float enter and leave the same way: a fade paired with a 95% scale and a
+directional slide. Dialogs take 200ms; menus and toasts run at the 150ms default. Toasts
+do not scale, and travel the full edge distance because they arrive unrequested and need
+to be noticed.
 
-- **Dialogs:** fade with `zoom-in-95`, sliding 48% from the top on the way in and back out
-  the way they came. The overlay fades independently behind them.
-- **Dropdowns and selects:** fade with `zoom-in-95` plus a 2px slide from whichever side
+- **Dialogs:** at `sm` and up, fade with `zoom-in-95` while sliding in from above and to
+  the left by about half their own size, and leave the same way. Below `sm` they sit at
+  the bottom of the screen and only fade. The overlay fades independently behind them.
+- **Dropdowns and selects:** fade with `zoom-in-95` plus an 8px slide from whichever side
   the menu is anchored to, so the panel appears to grow out of its trigger.
 - **Toasts:** slide the full distance from the top on mobile and from the bottom at `sm`
   and up, exit to the right, and fade to 80% rather than to zero — a swipe-dismissed toast
@@ -622,11 +720,13 @@ global `prefers-reduced-motion` block flattens all of it to 0.01ms.
 
 ### Net Position Hero *(signature)*
 
-The dashboard opens on one figure, not a row of four. A `{rounded.hero}` slab in Forest
-carries the net position at up to 3.75rem in the display face, a single sentence naming
-the surplus or deficit, and an in/out/kept bar splitting income three ways. Three stat
-tiles sit beside it — Income, Expenses, Giving — each a Graphite 0.75rem label over a
-weight-600 tabular figure in the token of what it measures.
+The dashboard opens on one figure, not a row of four. A `{rounded.hero}` slab in Forest,
+or Ember with a *Deficit* tag when more went out than came in, carries the net position at
+up to 3.75rem in the display face, a single sentence naming the surplus or deficit, and a
+spent/given/kept bar splitting income three ways. Three stat tiles sit beside it — Income,
+Expenses, Giving — each a Graphite 0.75rem label over a weight-600 tabular figure in the
+token of what it measures. Income and Expenses open the matching transactions; Giving
+opens the giving page. When totals fail to load the hero says so rather than showing zero.
 
 The hero is what replaced the old four-across stat row: ten equal-weight cards gave
 nothing priority, and one large figure with three supporting tiles sets the colour
@@ -635,13 +735,16 @@ language for everything below while answering "how did I do" before anything is 
 ### Budget Progress Bar *(signature)*
 
 A `9999px`-radius track in `{colors.track}` with a fill that animates over 500ms — the
-slowest motion in the system, and the only place duration is used expressively. Fill
-colour shifts by utilisation: Outflow Rose over the limit, Obligation Amber near it, and
-**neutral ink on track** — never green, because staying under budget is not giving.
+slowest transition in the system, shared by almost every progress bar. Fill colour shifts
+by utilisation: Outflow Rose at 100% of the limit, Obligation Amber from 80%, and
+**neutral ink on track** — never green, because staying under budget is not giving. A
+giving budget on the dashboard is the exception that proves it: its fill is Giving Green
+at any level, because there the bar is measuring giving.
 
 That colour shift makes it the one component at genuine risk of communicating by colour
 alone, so two things are required rather than decorative: the percentage label beside it,
-and the remaining-or-over figure named in words beneath. The track carries
+and the remaining-or-over figure named in words beneath. The budget cards in Settings
+leave the percentage out and add an *Over* or *Near limit* tag instead. The track carries
 `role="progressbar"` with `aria-valuenow` so the value is available without sight of it.
 
 ## Do's and Don'ts
@@ -661,6 +764,8 @@ and the remaining-or-over figure named in words beneath. The track carries
   figure states its condition in words as well as colour.
 - **Do** use `tabular-nums` on every currency figure, percentage, and total.
 - **Do** size transaction-entry controls at 2.75rem, per the Thumb Row Rule.
+- **Do** reach for the shapes in `components/dashboard/panel.tsx` before writing another
+  stat tile, section heading or empty state.
 - **Do** separate surfaces with a translucent hairline (`border-border/50`) before
   considering a shadow.
 - **Do** keep the semantic four bound to their meanings in charts and exports, not just in
@@ -673,8 +778,8 @@ and the remaining-or-over figure named in words beneath. The track carries
   v4: there is no `@config` directive, so a JS config would never load. The previous one
   was deleted for exactly this reason — it had been silently inert, and its
   `hsl(var(--border))` values pointed at variables that never existed.
-- **Don't** reference `--radius`. It is declared and unused; corner values come from the
-  Shapes scale above.
+- **Don't** reference `--radius`, or use the bare `rounded` class that reads it; corner
+  values come from the Shapes scale above.
 - **Don't** apply Sika Mint to a number, badge, or chart series. See the Mint-Is-Chrome
   Rule and the tension recorded beneath it.
 - **Don't** write `text-rose-600 dark:text-rose-400` for a money type. That pair is what
