@@ -40,7 +40,8 @@ docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-Optionally pin a published GHCR tag with `SIKA_IMAGE_TAG` in `.env`. Check the
+Optionally pin a published GHCR tag with `SIKA_IMAGE_TAG` in `.env`. If yours is
+pinned, change it to the new version before you pull. Check the
 startup logs for migrations and schema verification. See
 [migration repair](./MIGRATION_GUIDE.md#production-migration-repair) if startup
 is blocked.

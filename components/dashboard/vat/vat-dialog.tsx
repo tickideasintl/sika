@@ -84,7 +84,7 @@ export function VatDialog({
             type={payment.type}
             allowHmrc={!payment.client_id && !payment.project_id && !payment.original_currency}
           />
-          <DialogFooter className="-bottom-4 sm:-bottom-6">
+          <DialogFooter>
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
               Cancel
             </Button>

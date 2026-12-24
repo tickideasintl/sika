@@ -132,7 +132,24 @@ pg_restore --dbname "$RESTORE_DATABASE_URL" --no-owner --no-privileges \
   --exit-on-error --single-transaction /secure/off-host/sika-2026-08-14.dump
 ```
 
-It has no destructive override. To replace an installation, restore into a new
+With the bundled production Compose file, do it from your Sika checkout. This keeps the
+newer database as `sika_newer` and puts the backup in its place:
+
+```bash
+docker compose -f docker-compose.prod.yml stop sika
+docker compose -f docker-compose.prod.yml exec -T db psql -U sika -d postgres \
+  -c 'ALTER DATABASE sika RENAME TO sika_newer' -c 'CREATE DATABASE sika'
+docker compose -f docker-compose.prod.yml exec -T db pg_restore -U sika -d sika \
+  --no-owner --no-privileges --exit-on-error --single-transaction \
+  < /secure/off-host/sika-2026-08-14.dump
+```
+
+Then set `SIKA_IMAGE_TAG` in `.env` to the version that made the backup, such as
+`1.1.0`, and run `docker compose -f docker-compose.prod.yml up -d`. Anything recorded
+since the backup is only in `sika_newer`. An older image must not be started on a
+database that a newer one has upgraded.
+
+`backup:restore` has no destructive override. To replace an installation, restore into a new
 database, verify the application and object-storage backup against it, then switch the
 deployment's `DATABASE_URL` during a controlled maintenance window. Keep the old
 database until that verification is complete.

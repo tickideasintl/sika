@@ -149,7 +149,7 @@ export function VatSettingsDialog({
               </p>
             </>
           )}
-          <DialogFooter className="-bottom-4 sm:-bottom-6">
+          <DialogFooter>
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
               Cancel
             </Button>

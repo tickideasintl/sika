@@ -181,7 +181,7 @@ export function HmrcPaymentDialog({
               Reports, budgets and giving leave this out, because it is not {type === "income" ? "income" : "spending"}.
             </p>
           </div>
-          <DialogFooter className="-bottom-4 sm:-bottom-6">
+          <DialogFooter>
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
