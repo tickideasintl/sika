@@ -72,10 +72,22 @@ async function main() {
     ],
     { env: connection.env },
   );
-  await runCommand(process.execPath, [resolve("scripts/verify-db-schema.mjs")], {
-    env: { ...process.env, DATABASE_URL: process.env.RESTORE_DATABASE_URL },
-  });
-  console.log(`[restore] Restore and schema verification passed for ${connection.databaseName}.`);
+  const env = {
+    ...process.env,
+    DATABASE_URL: process.env.RESTORE_DATABASE_URL,
+    SKIP_DB_AUTO_MIGRATE: "false",
+    SKIP_DB_SCHEMA_CHECK: "false",
+  };
+  try {
+    await runCommand(process.execPath, [resolve("scripts/auto-migrate.mjs")], { env });
+    await runCommand(process.execPath, [resolve("scripts/verify-db-schema.mjs")], { env });
+  } catch (error) {
+    throw new Error(
+      `The backup was loaded into ${connection.databaseName}, but bringing it up to this version failed. Do not use that database; fix the cause and restore into a new empty one.`,
+      { cause: error },
+    );
+  }
+  console.log(`[restore] Restore, migrations, and schema verification passed for ${connection.databaseName}.`);
 }
 
 main().catch((error) => {

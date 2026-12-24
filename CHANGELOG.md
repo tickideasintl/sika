@@ -10,8 +10,8 @@ money, giving records, and debt statement import.
 
 > ### ⚠️ Read before upgrading from 1.0.0
 >
-> Back up the database first. Migrations run on startup, and existing sign-ins,
-> records, and totals carry over.
+> Back up the database first (see `docs/BACKUP_AND_RESTORE.md`). Migrations run
+> on startup, and existing sign-ins, records, and totals carry over.
 >
 > **1. Check the interest rate on loans you have given.** Rates are now charged
 > **monthly**. 1.0.0 stored the number without saying what period it covered, so
@@ -41,7 +41,8 @@ money, giving records, and debt statement import.
   database, and `scripts/bootstrap.sh`, which generates the secrets
 - `PUBLIC_URL` is read when the container starts, so one image works on any
   domain. `NEXT_PUBLIC_SITE_URL` still works as a fallback
-- Added commands to create, validate, and restore database backups
+- Added commands to create, validate, and restore database backups. They accept
+  1.0.0 backups and upgrade them while restoring
 - The home page is now the sign-in page
 
 ### Sharing a workspace

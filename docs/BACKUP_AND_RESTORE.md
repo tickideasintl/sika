@@ -16,6 +16,8 @@ is a useful portable copy of one workspace, but is not a database restore image.
 
 ## Requirements
 
+- Node.js 24 and a checkout of the Sika version you are running or upgrading to, with
+  `npm ci` run in it
 - PostgreSQL 16 `pg_dump` and `pg_restore` available on `PATH`
 - `DATABASE_URL` set to the source database
 - A destination outside the application host for retained copies
@@ -32,10 +34,10 @@ npm run backup:create -- --output backups/sika-$(date -u +%F).dump
 ```
 
 The command writes to a temporary file, creates a PostgreSQL custom-format dump,
-checks that all current Sika tables and the migration journal are present, reads the
-entire archive through `pg_restore`, and only then atomically moves it to the requested
-path with owner-only file permissions. It refuses to replace an existing file unless
-`--force` is supplied.
+checks for the migration journal and every table of the Sika version that wrote the
+database, reads the entire archive through `pg_restore`, and only then atomically moves
+it to the requested path with owner-only file permissions. It refuses to replace an
+existing file unless `--force` is supplied.
 
 Validate any retained copy again without connecting to a database:
 
@@ -62,6 +64,10 @@ docker compose -f docker-compose.prod.yml exec -T db \
   npm run backup:validate -- "$archive"
 ```
 
+When upgrading from 1.0.0, take this dump while the old stack is still running and
+leave out `-f docker-compose.prod.yml`. The current commands accept backups from
+1.0.0 and later.
+
 Keep and copy off-host only a successfully validated archive. If using backup
 monitoring with this manual path, report success only after validation.
 
@@ -85,8 +91,24 @@ The restore command:
 1. validates the complete archive before connecting to the target;
 2. confirms the typed database name matches the URL;
 3. refuses any target containing non-system tables or sequences;
-4. restores in one transaction with ownership and grants omitted; and
-5. runs Sika's schema verification against the restored database.
+4. restores in one transaction with ownership and grants omitted;
+5. applies any migrations the backup is missing, so a backup from an earlier release
+   ends up on the schema of your checkout; and
+6. runs Sika's schema verification against the restored database.
+
+A backup that is damaged, incomplete, from another application, or from a newer Sika
+version is refused, and the target stays empty. If a migration or the final check fails
+after loading, the command says so: fix the cause, then restore into another new, empty
+database.
+
+To go back to an older Sika version, do not use this command, because it upgrades the
+data. Load the backup into a new, empty database with PostgreSQL's own tool, then point
+the older image at it:
+
+```bash
+pg_restore --dbname "$RESTORE_DATABASE_URL" --no-owner --no-privileges \
+  --exit-on-error --single-transaction /secure/off-host/sika-2026-08-14.dump
+```
 
 It has no destructive override. To replace an installation, restore into a new
 database, verify the application and object-storage backup against it, then switch the

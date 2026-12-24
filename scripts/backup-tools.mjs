@@ -1,54 +1,41 @@
 /* global process, URL */
 
 import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { devNull } from "node:os";
 
-export const REQUIRED_BACKUP_TABLES = [
-  "users",
-  "sessions",
-  "accounts",
-  "verifications",
-  "workspaces",
-  "workspace_memberships",
-  "workspace_invitations",
-  "onboarding_status",
-  "notification_states",
-  "push_notification_preferences",
-  "email_notification_preferences",
-  "push_subscriptions",
-  "notification_deliveries",
-  "backup_status",
-  "ai_provider_settings",
-  "goals",
-  "goal_activities",
-  "clients",
-  "giving_recipients",
-  "giving_designations",
-  "giving_commitments",
-  "financial_accounts",
-  "transaction_import_profiles",
-  "transaction_rules",
-  "account_transfers",
-  "transactions",
-  "transaction_review_events",
-  "transaction_documents",
-  "stored_objects",
-  "categories",
-  "budgets",
-  "recurring_outgoings",
-  "recurring_money_amount_changes",
-  "recurring_money_drafts",
-  "recurring_money_draft_settlements",
-  "debts_credits",
-  "debt_balance_logs",
-  "debt_payments",
-  "debt_statements",
-  "loans_given",
-  "loan_repayments",
-  "investments",
-  "investment_events",
-];
+const migrationsMeta = new URL("../db/migrations/meta/", import.meta.url);
+const readMeta = (file) => JSON.parse(readFileSync(new URL(file, migrationsMeta), "utf8"));
+const migrations = readMeta("_journal.json").entries;
+
+function tablesAfterMigration(index) {
+  for (let current = index; current >= 0; current -= 1) {
+    const snapshot = `${String(current).padStart(4, "0")}_snapshot.json`;
+    if (existsSync(new URL(snapshot, migrationsMeta))) {
+      return Object.values(readMeta(snapshot).tables).map((table) => table.name);
+    }
+  }
+  throw new Error(`No schema snapshot covers migration ${index}`);
+}
+
+export const REQUIRED_BACKUP_TABLES = tablesAfterMigration(migrations.length - 1);
+
+export function requiredTablesForJournal(journalSql) {
+  const rows = journalSql.match(/^COPY [^\n]*__drizzle_migrations [^\n]*\n([\s\S]*?)^\\\.$/m)?.[1] ?? "";
+  const applied = rows.split("\n").filter(Boolean).map((row) => Number(row.split("\t")[2]));
+  if (applied.length === 0) {
+    throw new Error("Backup has no applied migrations, so it is not a complete Sika backup");
+  }
+  const newest = Math.max(...applied);
+  const index = migrations.findIndex((migration) => migration.when === newest);
+  if (index < 0) {
+    throw new Error(
+      "Backup was not made by this version of Sika or an earlier one. If it came from a newer version, use that version's commands.",
+    );
+  }
+  return tablesAfterMigration(index);
+}
 
 function decodeUrlPart(value) {
   try {
@@ -99,8 +86,8 @@ export function postgresConnection(databaseUrl) {
   return { databaseName, env };
 }
 
-export function assertArchiveToc(toc) {
-  const missing = REQUIRED_BACKUP_TABLES.filter((table) => {
+export function assertArchiveToc(toc, requiredTables = REQUIRED_BACKUP_TABLES) {
+  const missing = requiredTables.filter((table) => {
     const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return !new RegExp(`\\bTABLE\\s+public\\s+${escaped}\\b`).test(toc);
   });
@@ -137,7 +124,7 @@ export function runCommand(command, args, options = {}) {
           : error,
       );
     });
-    child.on("exit", (code) => {
+    child.on("close", (code) => {
       if (code === 0) {
         resolve({ stdout, stderr });
       } else {
@@ -157,7 +144,13 @@ export async function validateBackupArchive(archivePath) {
   const { stdout: toc } = await runCommand(pgRestore, ["--list", archivePath], {
     capture: true,
   });
-  assertArchiveToc(toc);
+  assertArchiveToc(toc, []);
+  const { stdout: journal } = await runCommand(
+    pgRestore,
+    ["--data-only", "--table=__drizzle_migrations", "--file=-", archivePath],
+    { capture: true },
+  );
+  assertArchiveToc(toc, requiredTablesForJournal(journal));
   await runCommand(pgRestore, ["--file", devNull, archivePath]);
   return { sizeBytes: archive.size };
 }
