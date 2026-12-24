@@ -170,7 +170,7 @@ export function summarise(project: ApiProject): ApiProjectSummary {
   };
 }
 
-/** The account and categories used last on any project, so the forms can start with them. */
+/** The accounts and categories used last on any project, so the forms can start with them. */
 export async function formDefaults(workspaceId: string): Promise<ApiProjectDefaults> {
   workspaceIdSchema.parse(workspaceId);
   const kind = sql<ProjectCostGroup | "sale">`coalesce(${projectCosts.costGroup}::text, 'sale')`;
@@ -179,11 +179,15 @@ export async function formDefaults(workspaceId: string): Promise<ApiProjectDefau
     db
       .select({ accountId: transactions.accountId })
       .from(transactions)
-      .where(and(eq(transactions.workspaceId, workspaceId), isNotNull(transactions.projectId)))
+      .where(and(
+        eq(transactions.workspaceId, workspaceId),
+        isNotNull(transactions.projectId),
+        eq(transactions.type, "expense"),
+      ))
       .orderBy(...newest)
       .limit(1),
     db
-      .selectDistinctOn([kind], { kind, category: transactions.category })
+      .selectDistinctOn([kind], { kind, category: transactions.category, accountId: transactions.accountId })
       .from(transactions)
       .leftJoin(projectCosts, eq(projectCosts.id, transactions.projectCostId))
       .where(and(
@@ -197,8 +201,10 @@ export async function formDefaults(workspaceId: string): Promise<ApiProjectDefau
       ))
       .orderBy(kind, ...newest),
   ]);
+  const saleAccountId = used.find((row) => row.kind === "sale")?.accountId;
   return {
     account_id: last?.accountId ?? null,
+    ...(saleAccountId && { sale_account_id: saleAccountId }),
     categories: Object.fromEntries(used.map((row) => [row.kind, row.category])),
   };
 }

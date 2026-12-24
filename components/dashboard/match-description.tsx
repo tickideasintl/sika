@@ -20,5 +20,6 @@ export function describeMatch(option: MatchOption) {
     formatDay(option.date),
     `${formatCurrency(option.amount)} ${option.type === "income" ? "in" : "out"}`,
     text || option.category,
+    option.kind === "unassigned" ? "No account yet" : null,
   ].filter(Boolean).join(" · ");
 }

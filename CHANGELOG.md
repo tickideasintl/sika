@@ -2,7 +2,37 @@
 
 All notable changes to Sika will be documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-24
+
+Sika 1.2.0 works out the profit on client projects, keeps track of UK VAT, records
+payments in other currencies, and stops money moved between your own accounts from
+counting as income and spending.
+
+> ### ⚠️ Read before upgrading from 1.1.0
+>
+> Back up the database first (see `docs/BACKUP_AND_RESTORE.md`). Migrations run on
+> startup. **No amount or date you have recorded changes, and no figure moves until
+> you use something new.** Coming from 1.0.0, read the 1.1.0 warnings below as well.
+>
+> These are worth checking, because 1.1.0 could record them wrongly and Sika cannot
+> always tell which records are affected:
+>
+> **1. Dates from QIF files.** They were read month first, so 7 December could be
+> saved as 12 July. Import the same file again and Sika offers to correct them.
+>
+> **2. Imported amounts.** Files in another currency, amounts with decimal commas, and
+> amounts written `12.50-` or `12.50 DR` could be recorded wrongly. Compare them with
+> the original files.
+>
+> **3. Workspaces whose currency was changed.** Some accounts or giving reserves may
+> still carry the old currency, and Sika refuses transfers and imports for them until
+> it is put right. **Settings → Currency** tells you, and corrects it.
+>
+> **4. Transfers imported as spending and income,** such as a Wise or Revolut top-up.
+> Open the transaction and choose **Change to a transfer**.
+>
+> **5. Anything that reads Sika's files.** Transaction statements in CSV have new
+> columns after the existing ones, and workspace exports are now version 8.
 
 ### Projects for client work
 
@@ -32,7 +62,7 @@ All notable changes to Sika will be documented in this file.
 - A payment on a project cannot be changed to a transfer until it is taken off the
   project. A transfer cannot be deleted while its fee is on one. Matching a
   file row to a payment already on a project keeps it there
-- Workspace exports include projects and are now version 8
+- Workspace exports include projects
 
 ### Importing transfers
 
@@ -40,24 +70,26 @@ All notable changes to Sika will be documented in this file.
   spending.** When you check a file, each row can be marked as a transfer to or from
   another of your accounts. If the other side is already in Sika, it asks whether
   they are the same transfer and records it once, whichever file you import first
-- Sika also asks when a row looks like a payment you typed in: same account, same
-  amount, same direction, within five days. Saying yes keeps your entry, with its
-  category and VAT. Nothing is matched until you say so, and the import waits until
-  every question is answered
+- Sika also asks when a row looks like a payment you typed in: same amount, same
+  direction, within five days, and either in the same account or with no account yet.
+  Saying yes keeps your entry, with its category, VAT, project, and client. If it had no
+  account, it is put in the one you are importing into. Nothing is matched until you say
+  so, and the import waits until every question is answered
 - **Change to a transfer** on a transaction puts right a top-up that was imported as
   spending and income. Sika says why when a transaction has to stay as it is, for
   example because it has VAT recorded or belongs to a client. A balance you have
   reconciled never changes
-- **Dates in QIF files were always read month first**, so 7 December could be saved as
-  12 July. Sika now works out the order from the file, and when either reading is
+- **Dates in QIF files were always read month first.** Sika now works out the order from the file, and when either reading is
   possible it shows you how the dates will be read and lets you switch. Importing the
   same QIF file again offers to correct dates that were saved the wrong way round
 - CSV files can use dates such as 07/12/2026 as well as 2026-12-07
 - CSV columns for the original currency, original amount, and fee can be matched. Say
   whether the fee is already in the amount or charged on top. When a row with a fee is
-  a transfer, the other account gets what arrived and the fee is kept as spending. Deleting that transfer removes its fee
+  a transfer, the other account gets what arrived and the fee is kept as spending.
+  Deleting that transfer removes its fee
 - Sika recognises Wise balance statements and Revolut statements and matches their
-  columns for you to check. Revolut payments that were reverted or are still pending
+  columns for you to check. These layouts come from published descriptions and have
+  not been tried on real files yet, so look over the first import. Revolut payments that were reverted or are still pending
   are left out. Wise's transaction history does not show what each payment did to your
   balance, so Sika asks for the balance statement instead
 - The review lists every row in the file, not only the first six
@@ -72,8 +104,10 @@ All notable changes to Sika will be documented in this file.
   payment nobody has looked at yet says **VAT not checked**, which is different from
   **No VAT**
 - The new **VAT** page shows roughly what to set aside, how it is worked out, and
-  which payments still need checking. It is a guide, not a VAT return. It is based on
-  payments rather than invoices, so your return can be higher or lower
+  which payments still need checking. It is a guide, not a VAT return
+- **The VAT page can show less than you owe.** Unless you use HMRC's Cash Accounting
+  Scheme, you normally owe VAT from when you invoice, and Sika counts it only when the
+  money moves. Work out your return from your invoices
 - Payments to and from HMRC have their own mark, so paying your VAT bill lowers what
   you owe. You can add one on the VAT page, or mark one that is already in
   Transactions
@@ -88,17 +122,17 @@ All notable changes to Sika will be documented in this file.
 - Safe to spend also takes off a VAT refund HMRC still owes you, because you cannot
   spend it until it arrives
 - Payments from before the day VAT starts count in full until you add their VAT in
-  Transactions. Until then, safe to spend can include VAT you owed for earlier quarters
-- Changing the VAT or the HMRC mark on income corrects what it set aside for giving. If
-  you recorded VAT before this update, upgrading corrects those set-asides once. Gifts
-  you have recorded do not change, so if you gave more than the corrected amount, the
+  Transactions. Until then, safe to spend can be too high by up to the amount you owed
+  HMRC on that day
+- Changing the VAT or the HMRC mark on income corrects what it set aside for giving.
+  Gifts you have recorded do not change, so if you gave more than the corrected amount, the
   difference counts towards your next one
 - Account balances, days of runway, imports, statements, client totals, and what is
   still to pay keep the full amount
 - VAT cannot be turned off once a payment has VAT recorded, because past figures
   would change without warning. The Flat Rate Scheme is not covered yet
-- Transaction statements for a workspace with VAT on have new VAT columns. Workspace
-  exports include VAT and are now version 7
+- Transaction statements for a workspace with VAT on have VAT columns, and workspace
+  exports include VAT
 
 ### Payments in other currencies
 
@@ -152,6 +186,8 @@ All notable changes to Sika will be documented in this file.
 - Amounts in currencies usually written without two decimal places, such as yen and
   dinars, now show the same two decimals everywhere. Some screens hid part of the
   amount
+- In long dialogs, such as **Add transaction**, the form showed through beneath the
+  Save button
 - Messages shown while a dialog is open, such as why an import failed, now appear in
   front of it. They were blurred behind it
 

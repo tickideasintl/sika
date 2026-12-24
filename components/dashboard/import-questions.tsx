@@ -15,6 +15,12 @@ const QUESTIONS: Record<MatchKind, { ask: string; yes: string; no: string; effec
     no: "No, a different one",
     effect: "Yes keeps your entry and adds nothing.",
   },
+  unassigned: {
+    ask: "Is this the one you already entered?",
+    yes: "Yes, the same one",
+    no: "No, a different one",
+    effect: "Your entry has no account yet. Yes keeps it, puts it in this account, and adds nothing.",
+  },
   transfer: {
     ask: "Is this the transfer you already recorded?",
     yes: "Yes, the same one",

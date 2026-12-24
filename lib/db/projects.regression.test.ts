@@ -24,6 +24,7 @@ import { settle } from "@/lib/recurring-money-occurrences";
 import type { ApiAttachablePayment, ApiProject, ApiProjectSummary, ApiTransaction } from "@/types";
 import { getAnalytics } from "./analytics";
 import * as clients from "./clients";
+import * as financialAccounts from "./financial-accounts";
 import * as projectsService from "./projects";
 import * as recurring from "./recurring-outgoings";
 import { lockWorkspaceLedger } from "./ledger-lock";
@@ -354,6 +355,24 @@ describe("projects", { skip: !process.env.DATABASE_URL }, () => {
     await api.pay({ type: "income", amount: 5, category: "Refunds", projectId: project, projectCostId: samples });
     await api.pay({ type: "income", amount: 5, category: "Sales", projectId: project });
     assert.deepEqual((await api.defaults(await newProject())).categories, { samples: "Samples", sale: "Sales" });
+  });
+
+  it("does not suggest that a client paid into the account suppliers are paid from", async () => {
+    await books();
+    const account = (name: string) => financialAccounts.create(workspaceId, {
+      name, accountClass: "asset", accountType: "checking", currency: "GBP", openingBalance: 0, openingDate: "2026-10-01",
+    });
+    const bank = await account("Business account");
+    const wise = await account("Wise pounds");
+    const project = await newProject();
+    const place = { projectId: project, projectCostId: await newCost(project) };
+    await api.pay({ amount: 5, accountId: wise.id, ...place });
+    let defaults = await api.defaults(project);
+    assert.deepEqual([defaults.account_id, defaults.sale_account_id], [wise.id, undefined]);
+    await api.pay({ type: "income", amount: 5, category: "Sales", projectId: project, accountId: bank.id });
+    await api.pay({ type: "income", amount: 1, category: "Refunds", accountId: wise.id, ...place });
+    defaults = await api.defaults(project);
+    assert.deepEqual([defaults.account_id, defaults.sale_account_id], [wise.id, bank.id]);
   });
 
   it("checks names, prices, shares and currencies", async () => {

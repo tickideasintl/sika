@@ -119,7 +119,8 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Date range filtering with database-level optimization
 - ✅ Optional financial account assignment with pending/cleared/reconciled status
 - ✅ Asset and liability balances, transfers, and statement reconciliation
-- ✅ CSV, OFX/QFX, QIF, and CAMT.053 imports with payees and duplicate review
+- ✅ Payments sent or received in another currency, with the original amount, fee, and rate
+- ✅ CSV, OFX/QFX, QIF, and CAMT.053 imports with payees, duplicate review, and transfers between your own accounts
 - ✅ Imported-transaction review inbox with safe bulk classification
 - ✅ Prioritized transaction rules for automatic import classification
 - 🤖 AI-powered receipt scanning with OpenAI Vision
@@ -145,7 +146,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Loans to other people with repayments and monthly interest
 - ✅ Costs carried for clients or people, with a PDF statement for each
 - ✅ Projects for client work, with expected profit, dollar supplier prices, and partner shares
-- ✅ VAT for UK businesses on the standard scheme, with a guide to what to set aside. Reports, budgets, and giving leave it out
+- ✅ VAT for UK businesses on the standard scheme, with a guide to what to set aside. It counts payments, not invoices, so it is not a VAT return. Reports, budgets, and giving leave it out
 - ✅ Savings goals and dated sinking funds
 - ✅ Investments and net worth
 
@@ -167,7 +168,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 
 **Workspaces**
 - ✅ Switch between Personal and Business finance workspaces
-- ✅ All features available in both workspaces with separate data
+- ✅ Separate data in each workspace. Projects and VAT are for business workspaces
 - ✅ Create additional workspaces (personal or business type)
 - ✅ Workspace switcher dropdown in dashboard navigation
 - ✅ Automatic data isolation — transactions, budgets, categories, debts, loans, investments, and analytics are workspace-scoped

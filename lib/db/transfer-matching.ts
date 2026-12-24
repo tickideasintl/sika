@@ -128,6 +128,18 @@ function transferDate(from: TransferSide, to: TransferSide) {
   throw new TransferMatchError(`${problem(from, dates[0]) ?? problem(to, dates[0])}.`);
 }
 
+/** Why a payment typed in without an account cannot join the one its file row is from, if it cannot. */
+function joinReason(account: Account, paymentDate: string, rowDate: string) {
+  const fix = `Change its date to ${formatCalendarDate(rowDate)} in Transactions, then check the file again.`;
+  if (account.reconciledAt && paymentDate <= account.reconciledAt) {
+    return `${account.name} is reconciled through ${formatCalendarDate(account.reconciledAt)}, so a payment on ${formatCalendarDate(paymentDate)} cannot be added to it. ${fix}`;
+  }
+  if ((paymentDate >= account.openingDate) !== (rowDate >= account.openingDate)) {
+    return `${account.name} opened on ${formatCalendarDate(account.openingDate)}, between the two dates, so its balance would be wrong. ${fix}`;
+  }
+  return null;
+}
+
 /**
  * Why each transaction must stay a transaction, by id. Turning one into a
  * transfer removes it, so anything that relies on it has to be let go first.
@@ -244,7 +256,7 @@ async function findOptions(
   accountId: string | null,
   movements: ImportMovement[] | Movement[],
   { payments, onlyOtherAccountId, ignoreId, recorded = false, includeImportedTransfers = false, recordsPurchases = false }: {
-    /** Whether to look for the same payment typed into this account. */
+    /** Whether to look for the same payment typed into this account, or without one. */
     payments: boolean;
     onlyOtherAccountId?: string;
     ignoreId?: string;
@@ -367,9 +379,14 @@ async function findOptions(
 
     for (const candidate of payments ? nearbyByAmount.get(toMinorUnits(row.amount)) ?? [] : []) {
       // Giving is compared by direction: a bank file cannot tell a gift from any other payment.
-      const same = candidate.accountId === accountId && isIncoming(candidate.type) === incoming && near(candidate.date)
-        && (!candidate.importFingerprint || candidate.importFingerprint === unreferenced);
-      if (same) add("payment", candidate, { transaction: candidate }, undefined);
+      if (isIncoming(candidate.type) !== incoming || !near(candidate.date)) continue;
+      if (candidate.accountId === accountId) {
+        if (!candidate.importFingerprint || candidate.importFingerprint === unreferenced) {
+          add("payment", candidate, { transaction: candidate }, undefined);
+        }
+      } else if (account && !candidate.accountId && !candidate.importFingerprint) {
+        add("unassigned", candidate, { transaction: candidate }, undefined, joinReason(account, candidate.date, row.date));
+      }
     }
 
     for (const candidate of moved > 0 ? nearbyByAmount.get(toMinorUnits(moved)) ?? [] : []) {
@@ -406,12 +423,14 @@ function toQuestions({ byLine }: Found): MatchQuestion[] {
   }));
 }
 
-/** Only rows that stay as spending count as purchases on the account. */
+/** Rows that stay as spending count as purchases on the account, and so does a payment that joins it. */
 function importOptions(rows: ImportMovement[], answers: ImportAnswers = {}) {
   return {
     payments: true,
-    recordsPurchases: rows.some(({ type, lineNumber }) =>
-      !isIncoming(type) && !answers[lineNumber]?.match && !answers[lineNumber]?.transferAccountId),
+    recordsPurchases: rows.some(({ type, lineNumber }) => {
+      const { match, transferAccountId } = answers[lineNumber] ?? {};
+      return !isIncoming(type) && (match ? match.startsWith("unassigned:") : !transferAccountId);
+    }),
   };
 }
 
@@ -658,6 +677,7 @@ async function applyMatch(
   const [updated] = await tx.update(transactions).set({
     importFingerprint: row.fingerprint,
     date,
+    ...(option.kind === "unassigned" && { accountId }),
     ...(clears && { status: "cleared" as const }),
     updatedAt: new Date(),
   }).where(eq(transactions.id, transaction.id)).returning();

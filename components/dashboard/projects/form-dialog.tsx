@@ -87,7 +87,7 @@ export function FormDialog({
               Not saved. {failure}{/[.!?]$/.test(failure) ? "" : "."} Nothing you typed was lost.
             </p>
           )}
-          <DialogFooter className="-bottom-4 sm:-bottom-6">
+          <DialogFooter>
             {extraAction && <div className="sm:mr-auto">{extraAction}</div>}
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
               Cancel
