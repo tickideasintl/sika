@@ -161,8 +161,8 @@ function currencyColumnFor(headers: string[], amountHeader: string) {
   const base = normalizeHeader(amountHeader);
   const paired = base.replace(/\b(?:amount|value|total)\b.*$/, "currency");
   const names = [...(paired === base ? [] : [paired]), ...CURRENCY_COLUMNS];
-  // "Billing amount" is what the account paid, so the transaction's currency is the shop's.
-  if (paired === base || paired === "currency") names.push("transaction currency");
+  // Beside a billed amount, the transaction's currency is only what the shop charged in.
+  if (!/\b(?:billing|billed|settlement|settled|converted)\b/.test(base)) names.push("transaction currency");
   const name = names.find((item) => columns.has(item));
   return name === undefined ? undefined : columns.get(name);
 }

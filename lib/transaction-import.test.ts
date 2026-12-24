@@ -165,6 +165,10 @@ describe("CSV currencies and amounts", () => {
     for (const heading of ["Amount", "Transaction amount"]) {
       assert.deepEqual(read(heading).previewRows[0].errors, ["In USD, not CAD"], heading);
     }
+    const debit = analyzeTransactionImport(
+      "Date,Debit amount,Transaction currency\n2026-06-12,27.00,USD", { debit: "Debit amount" }, "GBP",
+    );
+    assert.deepEqual(debit.previewRows[0].errors, ["In USD, not GBP"]);
   });
 
   it("refuses amounts that could mean something else", () => {
