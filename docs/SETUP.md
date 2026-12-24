@@ -55,13 +55,36 @@ for local evaluation or [deploy the Dockerfile in Dokploy](#dokploy-deployment).
   you want receipt images or supporting files stored.
 - **AI/OCR:** Set `OPENAI_API_KEY` for OpenAI, or configure an OpenAI-compatible
   provider and its key in Settings. Receipt scanning is optional.
-- **SMTP:** Set `SMTP_URL` and `SMTP_FROM` for reminder emails. SMTP is not
-  required for registration or workspace invitations.
+- **SMTP:** Set `SMTP_URL` and `SMTP_FROM` for reminder emails and for password
+  reset links on the sign-in page. SMTP is not required for registration or
+  workspace invitations. Without it, [reset passwords from the server](#reset-a-forgotten-password).
 - **Web Push:** Generate a VAPID pair with `npx web-push generate-vapid-keys --json`,
   then set the keys and contact subject. For either reminder channel, configure
   `NOTIFICATION_DISPATCH_TOKEN` and [schedule the dispatcher](../README.md#optional-integrations).
 
 See [`.env.example`](../.env.example) for the optional variable names.
+
+### Reset a forgotten password
+
+Anyone who is signed in can change their own password in **Settings → Password**.
+If SMTP is configured, someone who is locked out can choose **Forgot your password?**
+on the sign-in page.
+
+Without SMTP, the person hosting the server resets it. From the folder that holds
+the Compose file, run this with the account's email address:
+
+```bash
+docker compose -f docker-compose.prod.yml exec sika node reset-password.mjs you@example.com
+```
+
+The command prints a temporary password, signs that account out on every device,
+and cancels any reset links already emailed. Financial records are not touched.
+Share the temporary password privately, then choose a new one in
+**Settings → Password**.
+
+For Dokploy or another container platform, open a terminal in the running Sika
+container and run `node reset-password.mjs you@example.com`. From a source
+checkout, set `DATABASE_URL` and run `npm run password:reset -- you@example.com`.
 
 ## Quick Start (Local Development)
 
@@ -254,6 +277,7 @@ For exact production command order, use:
 - Ensure `PUBLIC_URL` matches your actual domain (including protocol).
 - Verify `BETTER_AUTH_SECRET` is unchanged from the existing deployment.
 - On an empty database, ensure `SIKA_SETUP_TOKEN` is configured and matches the token entered on the setup page.
+- If someone has forgotten their password, [reset it](#reset-a-forgotten-password).
 
 ### Receipt upload fails
 - Verify S3 credentials and bucket exist.

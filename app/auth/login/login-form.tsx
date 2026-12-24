@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,13 @@ import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
 import { useToast } from "@/hooks/use-toast";
 
-export function LoginForm({ callbackUrl = "/dashboard" }: { callbackUrl?: string }) {
+export function LoginForm({
+  callbackUrl = "/dashboard",
+  canEmailReset,
+}: {
+  callbackUrl?: string;
+  canEmailReset: boolean;
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -100,6 +107,36 @@ export function LoginForm({ callbackUrl = "/dashboard" }: { callbackUrl?: string
           Sign in
         </Button>
       </form>
+
+      {canEmailReset ? (
+        <p className="mt-5 text-[13.5px]">
+          <Link
+            href="/auth/forgot-password"
+            className="font-medium text-brand transition-colors hover:text-foreground"
+          >
+            Forgot your password?
+          </Link>
+        </p>
+      ) : (
+        <div className="mt-5 space-y-1.5 text-[13.5px] leading-relaxed text-muted-foreground">
+          <p>
+            <span className="font-medium text-foreground">Forgot your password?</span>{" "}
+            This server can&apos;t send email, so ask the person who hosts it to reset your password.
+          </p>
+          <p>
+            If that&apos;s you, follow{" "}
+            <a
+              href="https://github.com/tickideasintl/sika/blob/main/docs/SETUP.md#reset-a-forgotten-password"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-brand transition-colors hover:text-foreground"
+            >
+              the reset steps
+            </a>
+            .
+          </p>
+        </div>
+      )}
     </>
   );
 }
