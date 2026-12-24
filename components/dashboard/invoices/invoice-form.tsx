@@ -31,7 +31,7 @@ import {
   quarterName,
   sameName,
 } from "@/lib/invoices";
-import type { DraftErrors } from "@/lib/project-drafts";
+import { type DraftErrors, plannedInvoiceVat } from "@/lib/project-drafts";
 import { projectProfit } from "@/lib/project-profit";
 import { PROJECT_STATUS_LABELS, projectMoney } from "@/lib/project-text";
 import { formatDate } from "@/lib/utils";
@@ -79,7 +79,7 @@ function savedDraft(invoice: ApiInvoice): InvoiceDraft {
 
 /** What a project says its next invoice will be. */
 function suggest(project: ApiProject | null, books: InvoiceBooks, { direction, costId }: InvoiceDraft) {
-  const nothing = { party: "", total: "", hasVat: true, planned: null };
+  const nothing = { party: "", total: "", hasPrice: false, planned: null };
   if (!project) return nothing;
   const profit = projectProfit(project);
   const before = invoicedSoFar(books.invoices, { projectId: project.id, direction, costId });
@@ -89,7 +89,7 @@ function suggest(project: ApiProject | null, books: InvoiceBooks, { direction, c
       ...nothing,
       party: project.client_name ?? "",
       total: profit.priced ? rest(profit.agreed.gross) : "",
-      hasVat: !profit.priced || profit.agreed.vat > 0,
+      hasPrice: profit.priced,
     };
   }
   const partner = profit.partners.find(({ cost }) => cost.id === costId);
@@ -102,7 +102,7 @@ function suggest(project: ApiProject | null, books: InvoiceBooks, { direction, c
   return {
     party: lastPaid?.payee ?? (partner ? row.cost.name : ""),
     total: row.cost.planned_currency ? "" : rest(all.gross),
-    hasVat: all.gross === 0 || all.vat > 0,
+    hasPrice: all.gross > 0,
     planned: !row.cost.planned_currency && all.gross > 0 ? { name: row.cost.name, gross: all.gross } : null,
   };
 }
@@ -210,7 +210,9 @@ export function InvoiceForm({
   const suggested = suggest(project, books, { ...draft, costId });
   const party = draft.party ?? suggested.party;
   const total = draft.total ?? suggested.total;
-  const vat = draft.vat ?? { choice: suggested.hasVat ? "standard" as const : "none" as const, own: "" };
+  const vat = draft.vat ?? (project && suggested.hasPrice
+    ? plannedInvoiceVat(project, projectProfit(project), costId, total)
+    : { choice: "standard" as const, own: "" });
   const client = sent && project?.client_name && (draft.party === null || sameName(draft.party, project.client_name))
     ? project.client_name
     : null;
@@ -444,7 +446,7 @@ export function InvoiceForm({
             <ChoiceChips
               label="VAT on it"
               options={[
-                { value: "standard", label: `${STANDARD_VAT_BASIS_POINTS / 100}% included` },
+                { value: "standard", label: `${(vat.basisPoints ?? STANDARD_VAT_BASIS_POINTS) / 100}% included` },
                 { value: "none", label: "No VAT" },
                 { value: "own", label: "Another amount" },
               ]}

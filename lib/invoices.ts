@@ -103,6 +103,8 @@ export interface InvoicePreview {
   left: number;
   /** The part of the chosen payments that no invoice covers. */
   spare: number;
+  /** The payments on the invoice afterwards. One chosen once it is full does not get on it. */
+  matched: ReadonlySet<string>;
   /** The VAT in each payment afterwards, by payment. */
   vat: ReadonlyMap<string, number | null>;
 }
@@ -123,7 +125,9 @@ export function previewInvoice(
   const after = matchPayments({ ...saved, payments: settleVat(before, saved) }, invoice.id, paymentIds);
   const parts = invoicedParts(after);
   const chosen = after.payments.filter(({ id }) => paymentIds.includes(id));
+  const { payments: onIt } = after.invoices.find(({ id }) => id === invoice.id)!;
   return {
+    matched: new Set(onIt.map(({ id }) => id)),
     owed: vatCounted(after, "invoices", startDate) - vatCounted(before, "invoices", startDate),
     left: invoiceLeft(after.invoices.find(({ id }) => id === invoice.id)!, after.invoices),
     spare: chosen.reduce((sum, payment) => sum + uninvoiced(payment, parts.get(payment.id)).amount, 0),
@@ -134,11 +138,11 @@ export function previewInvoice(
 /** A project's payments once an invoice has put these on it and given them their VAT. */
 export function projectWithPayments(
   project: ApiProject,
-  { vat }: Pick<InvoicePreview, "vat">,
+  { matched, vat }: Pick<InvoicePreview, "matched" | "vat">,
   joining: readonly ApiInvoicePayment[],
   costId: string | null,
 ): ApiProject {
-  const joined = joining.filter((payment) => payment.project_id === null).map((payment): ApiProjectPayment => ({
+  const joined = joining.filter(({ id, project_id }) => project_id === null && matched.has(id)).map((payment): ApiProjectPayment => ({
     ...payment, cost_id: costId, original_currency: null, original_amount: null, vat_settlement: false, notes: null,
     status: "cleared",
   }));

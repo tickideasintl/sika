@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ApiInvoice, ApiInvoicePayment } from "@/types";
-import { invoiceBooks, previewInvoice, quarterName, unpaidInvoices, vatInvoice } from "./invoices";
+import type { ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
+import { invoiceBooks, previewInvoice, projectWithPayments, quarterName, unpaidInvoices, vatInvoice } from "./invoices";
+import { exampleProjects } from "./project-examples.fixture";
 
 const payment = (id: string, amount: number, vat_amount: number | null, date: string): ApiInvoicePayment => ({
   id, type: "income", amount, vat_amount, date, fee_amount: null, payee: "Client", category: "Sales", client_name: null,
@@ -41,6 +42,17 @@ describe("what a form is about to do", () => {
       invoices: [], payments: [big], startDate,
     });
     assert.deepEqual([preview.left, preview.spare, preview.vat.get("big")], [0, 240000, null]);
+  });
+
+  it("adds only the payments that fit on the invoice to its project", () => {
+    const loose = (id: string, date: string) => ({ ...payment(id, 120, null, date), project_id: null });
+    const payments = [loose("later", "2026-12-02"), loose("earlier", "2026-12-01")];
+    const preview = previewInvoice(vatInvoice(invoice({ amount: 120, vat_amount: 20 })), ["later", "earlier"], {
+      invoices: [], payments, startDate,
+    });
+    const project = { ...exampleProjects().tablets, payments: [] } as unknown as ApiProject;
+    const joined = projectWithPayments(project, preview, payments, null).payments;
+    assert.deepEqual(joined.map(({ id, vat_amount }) => [id, vat_amount]), [["earlier", 20]]);
   });
 
   it("offers a payment the unpaid invoices of its own project and cost, oldest first", () => {

@@ -418,6 +418,14 @@ async function settleFrom(tx: LedgerTransaction, workspaceId: string, before: Va
   await saveVat(tx, after.payments, settleVat(before, after));
 }
 
+/**
+ * Call when invoices come into use, with the workspace ledger locked. While they were
+ * hidden, someone could have changed the VAT in a payment that is still on one.
+ */
+export async function settleInvoices(tx: LedgerTransaction, workspaceId: string) {
+  await settleFrom(tx, workspaceId, invoiceBooks(await load(tx, workspaceId)));
+}
+
 /** Take a payment off an invoice. Its VAT stays recorded, and counts on the day it moved. */
 export async function unmatch(workspaceId: string, id: string, transactionId: string) {
   idSchema.parse(id);

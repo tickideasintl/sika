@@ -5,6 +5,7 @@ import { vatOwed, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
 import { financialAccounts, invoices, projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
 import { canUseVat, VatError } from "@/lib/vat";
+import { settleInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatBasisSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
 
@@ -212,6 +213,7 @@ export async function updateVatSettings(
       })
       .where(eq(workspaces.id, workspaceId))
       .returning();
+    if (row.vatBasis === "invoices" && existing.vatBasis !== "invoices") await settleInvoices(tx, workspaceId);
     return row;
   });
 }
@@ -229,6 +231,7 @@ export async function chooseVatBasis(userId: string, workspaceId: string, input:
       .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, userId), isNotNull(workspaces.vatStartDate)))
       .returning();
     if (!row) throw new Error("Workspace not found or unauthorized");
+    if (basis === "invoices") await settleInvoices(tx, workspaceId);
     return row;
   });
 }

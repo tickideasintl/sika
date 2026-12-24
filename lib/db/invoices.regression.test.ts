@@ -32,7 +32,7 @@ import * as recurring from "./recurring-outgoings";
 import { applyChristianStewardshipPreset, getReserveSummary } from "./stewardship-allocations";
 import * as ledger from "./transactions";
 import { changeToTransfer, getTransferOptions } from "./transfer-matching";
-import { getVatPosition, updateVatSettings } from "./vat";
+import { chooseVatBasis, getVatPosition, updateVatSettings } from "./vat";
 import { getVatByQuarter, listCounted } from "./vat-by-quarter";
 import { createWorkspaceExport } from "./workspace-export";
 import * as workspaces from "./workspaces";
@@ -744,6 +744,41 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       assert.equal((await db.select().from(invoicePayments).where(eq(invoicePayments.invoiceId, id))).length, 0);
       await updateVatSettings(owner, w, { startDate: "2026-07-01", basis: "invoices" });
       assert.equal(await owed(w), 300, "the invoice, and a payment on none");
+    });
+
+    it("gives payments their invoices' VAT again when invoices come back into use", async () => {
+      const w = await books();
+      await applyChristianStewardshipPreset(w, "2026-07-01");
+      const range = { startDate: "2026-12-01", endDate: "2026-12-31" };
+      const read = async () => [
+        (await getAnalytics(w, "custom", range)).totalIncome,
+        (await getReserveSummary(w)).find(({ bucket }) => bucket.key === "tithe")!.reservedMinor,
+        (await getNetWorthSummary(w)).vat!.owed,
+        await owed(w),
+      ];
+      const whole = await ledger.create(w, { ...received, amount: 1200, date: "2026-12-01" });
+      const partly = await ledger.create(w, { ...received, amount: 3600, vatAmount: 600, date: "2026-12-02" });
+      await invoices.create(w, { ...sent, amount: 1200, vatAmount: 200, paymentIds: [whole.id] });
+      await invoices.create(w, { ...sent, number: "1043", amount: 1200, vatAmount: 200, paymentIds: [partly.id] });
+      const before = await read();
+      assert.deepEqual(before, [4000, 40000, 800, 800]);
+
+      const again = [
+        () => updateVatSettings(owner, w, { startDate: "2026-07-01", basis: "invoices" }),
+        () => chooseVatBasis(owner, w, "invoices"),
+      ];
+      for (const back of again) {
+        await updateVatSettings(owner, w, { startDate: "2026-07-01", basis: "payments" });
+        await ledger.update(w, whole.id, { vatAmount: 100 });
+        assert.deepEqual(await read(), [4100, 41000, 700, 700]);
+        await back();
+        assert.deepEqual(await read(), before);
+      }
+
+      await chooseVatBasis(owner, w, "payments");
+      await ledger.update(w, partly.id, { vatAmount: 500 });
+      await chooseVatBasis(owner, w, "invoices");
+      assert.equal(await vatOf(w, partly.id), 500, "the part on no invoice can still be corrected");
     });
   });
 
