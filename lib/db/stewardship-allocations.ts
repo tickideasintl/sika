@@ -132,6 +132,22 @@ export function previewIncomeAllocations(income: Income, versions: PlanVersion[]
   return plan ? calculated(income, plan, true) : null;
 }
 
+/**
+ * Whether a plan already covers this income: it has entries, or was recorded after opt-in.
+ * Checking the VAT on earlier income must not start setting money aside from it.
+ */
+export async function isIncomeSinceOptIn(tx: AllocationWriter, income: Transaction) {
+  const [entry] = await tx.select({ id: incomeAllocations.id }).from(incomeAllocations).where(and(
+    eq(incomeAllocations.workspaceId, income.workspaceId),
+    eq(incomeAllocations.sourceTransactionId, income.id),
+  )).limit(1);
+  if (entry) return true;
+  const [first] = await tx.select({ createdAt: allocationPlanVersions.createdAt }).from(allocationPlanVersions)
+    .where(and(eq(allocationPlanVersions.workspaceId, income.workspaceId), eq(allocationPlanVersions.isActive, true)))
+    .orderBy(asc(allocationPlanVersions.createdAt)).limit(1);
+  return first !== undefined && income.createdAt >= first.createdAt;
+}
+
 export async function syncIncomeAllocation(
   tx: AllocationWriter,
   income: Transaction,

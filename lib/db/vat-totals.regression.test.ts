@@ -219,6 +219,17 @@ describe("totals without VAT", { skip: process.env.DATABASE_URL ? false : "requi
       assert.deepEqual(await safe(b, { startDate: "2026-09-01", endDate: "2026-09-30" }), [1000, 0, 1000]);
     });
 
+    it("counts a payment from before VAT started in full until its VAT is added", async () => {
+      const b = await books({ opening: 200 });
+      const earlier = await b.add({ ...received, date: "2026-09-15", amount: 1200 });
+      await b.add({ ...paid, amount: 200, vatSettlement: true });
+      const year = { startDate: "2026-01-01", endDate: "2026-12-31" };
+      assert.deepEqual(await safe(b, year), [1200, 0, 1200]);
+      await ledger.update(b.id, earlier.id, { vatAmount: 200 });
+      assert.deepEqual(await safe(b, year), [1000, 0, 1000]);
+      assert.equal((await getVatPosition(b.id))?.owed, 0, "the opening amount already covered it");
+    });
+
     it("leaves pending payments out of the refund, as it does from what is available", async () => {
       const b = await books();
       await b.add({ ...received, amount: 2000, vatAmount: 0 });
@@ -257,6 +268,20 @@ describe("totals without VAT", { skip: process.env.DATABASE_URL ? false : "requi
       const before = await entries(id);
       await ledger.update(b.id, id, { vatAmount: 200, notes: "Nothing new" });
       assert.deepEqual(await entries(id), before);
+    });
+
+    it("sets nothing aside from income recorded before opting in when its VAT is checked", async () => {
+      const b = await books();
+      const earlier = await b.add({ ...received, amount: 120 });
+      await applyChristianStewardshipPreset(b.id, START);
+      await ledger.update(b.id, earlier.id, { vatAmount: 20 });
+      await ledger.update(b.id, earlier.id, { vatSettlement: true });
+      await ledger.update(b.id, earlier.id, { vatSettlement: false });
+      assert.deepEqual(await entries(earlier.id), []);
+      const wronglyMarked = await b.add({ ...received, amount: 1200, vatSettlement: true });
+      assert.equal(await b.setAside(), 0);
+      await ledger.update(b.id, wronglyMarked.id, { vatAmount: 200, vatSettlement: false });
+      assert.equal(await b.setAside(), 100);
     });
 
     it("can be corrected after the payment is reconciled", async () => {

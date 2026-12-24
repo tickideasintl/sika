@@ -87,6 +87,8 @@ All notable changes to Sika will be documented in this file.
   projection. Change the amount of any budget that allowed for VAT
 - Safe to spend also takes off a VAT refund HMRC still owes you, because you cannot
   spend it until it arrives
+- Payments from before the day VAT starts count in full until you add their VAT in
+  Transactions. Until then, safe to spend can include VAT you owed for earlier quarters
 - Changing the VAT or the HMRC mark on income corrects what it set aside for giving. If
   you recorded VAT before this update, upgrading corrects those set-asides once. Gifts
   you have recorded do not change, so if you gave more than the corrected amount, the

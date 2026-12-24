@@ -22,7 +22,7 @@ import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
 import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
-import { listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
+import { isIncomeSinceOptIn, listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
 import { amountWithoutVat, resolvePaymentVat, vatResponse, type VatInput } from "./vat";
 import {
   idSchema,
@@ -882,13 +882,14 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       })
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)))
       .returning();
-    if (changesAllocation && (existing.type === "income" || row.type === "income") && (
-      row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||
-      row.vatAmount !== existing.vatAmount || row.vatSettlement !== existing.vatSettlement ||
-      row.date !== existing.date || row.type !== existing.type || row.status !== existing.status ||
-      row.category !== existing.category || JSON.stringify(row.tags) !== JSON.stringify(existing.tags)
-    )) {
-      await syncIncomeAllocation(tx, row, "adjustment", "Income changed");
+    if (changesAllocation && (existing.type === "income" || row.type === "income")) {
+      const vatChanged = row.vatAmount !== existing.vatAmount || row.vatSettlement !== existing.vatSettlement;
+      const incomeChanged = row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||
+        row.date !== existing.date || row.type !== existing.type || row.status !== existing.status ||
+        row.category !== existing.category || JSON.stringify(row.tags) !== JSON.stringify(existing.tags);
+      if (incomeChanged || (vatChanged && await isIncomeSinceOptIn(tx, row))) {
+        await syncIncomeAllocation(tx, row, "adjustment", "Income changed");
+      }
     }
     if ((changesLedger || changesGiftAttribution) && existing.type === "giving" && (
       row.type !== "giving" || row.status === "pending" || Number(row.amount) < Number(existing.amount) ||

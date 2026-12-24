@@ -137,7 +137,8 @@ export function VatSettingsDialog({
                 <p className="font-semibold">Your other figures leave VAT out</p>
                 <p>
                   Reports, budgets, safe to spend and tithing use each payment without the VAT recorded in it, and
-                  payments to and from HMRC count as nothing. A payment you have not checked counts in full. Account
+                  payments to and from HMRC count as nothing. A payment you have not checked counts in full. That
+                  includes payments from before the date above, until you add their VAT in Transactions. Account
                   balances and amounts still to pay keep the VAT in.
                 </p>
               </div>
