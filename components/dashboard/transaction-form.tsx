@@ -120,6 +120,7 @@ export function TransactionForm({
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
   const [imageNotKept, setImageNotKept] = useState<ReceiptImageNotKept | null>(null);
+  const [hasScannedReceipt, setHasScannedReceipt] = useState(false);
   const [formData, setFormData] = useState({
     amount: "",
     grossIncomeAmount: "",
@@ -145,6 +146,7 @@ export function TransactionForm({
 
     setCategoryValidationAttempted(false);
     setImageNotKept(null);
+    setHasScannedReceipt(false);
     if (transaction) {
       setFormData({
         amount: transaction.amount.toString(),
@@ -202,15 +204,22 @@ export function TransactionForm({
   const handleScanComplete = (data: ReceiptScanResult) => {
     const expenseCategories = categories?.filter((cat) => cat.type === "expense") ?? [];
     const scannedCategory = expenseCategories.find((cat) => cat.name === data.category);
-    setFormData((prev) => ({
-      ...prev,
-      amount: data.amount ? data.amount.toString() : prev.amount,
-      date: data.date || prev.date,
-      type: "expense",
-      category: scannedCategory?.name ??
-        (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
-      payee: data.vendor || prev.payee,
-    }));
+    setFormData((current) => {
+      // A second scan replaces the first, so its gaps must not inherit the first receipt's details.
+      const prev = hasScannedReceipt
+        ? { ...current, amount: "", date: localDateString(), category: "", payee: "" }
+        : current;
+      return {
+        ...prev,
+        amount: data.amount ? data.amount.toString() : prev.amount,
+        date: data.date || prev.date,
+        type: "expense",
+        category: scannedCategory?.name ??
+          (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
+        payee: data.vendor || prev.payee,
+      };
+    });
+    setHasScannedReceipt(true);
 
     const storageId = data.storageId ?? data.receiptUrl;
     setReceiptStorageId(storageId ?? null);
@@ -300,6 +309,7 @@ export function TransactionForm({
         setCategoryValidationAttempted(false);
         setReceiptStorageId(null);
         setImageNotKept(null);
+        setHasScannedReceipt(false);
         setFormData((prev) => ({
           ...prev,
           amount: "",

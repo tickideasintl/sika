@@ -90,8 +90,8 @@ export function AIProviderSettings() {
         isEnabled: settings.isEnabled,
       };
 
-      // Only include API key if it was modified
-      if (hasModifiedKey && apiKeyInput) {
+      // Only include API key if it was modified; an empty value removes the saved key
+      if (hasModifiedKey) {
         body.apiKey = apiKeyInput;
       }
 
@@ -247,7 +247,7 @@ export function AIProviderSettings() {
                 setHasModifiedKey(true);
               }}
               placeholder={
-                settings.hasApiKey
+                settings.hasApiKey && !hasModifiedKey
                   ? "••••••••••••••••"
                   : settings.provider === "ollama" || settings.provider === "custom"
                     ? "Optional"
@@ -271,10 +271,12 @@ export function AIProviderSettings() {
           </div>
           <p className="text-xs text-muted-foreground">
             {settings.hasApiKey && !hasModifiedKey
-              ? "API key is saved. Enter a new one to replace it."
-              : settings.provider === "ollama" || settings.provider === "custom"
-                ? "Leave this blank if your provider needs no key. A key you enter is encrypted."
-                : "Your API key is encrypted and stored securely."}
+              ? "API key is saved. Enter a new one to replace it, or clear it to remove it."
+              : settings.hasApiKey && !apiKeyInput
+                ? "Saving will remove the saved API key."
+                : settings.provider === "ollama" || settings.provider === "custom"
+                  ? "Leave this blank if your provider needs no key. A key you enter is encrypted."
+                  : "Your API key is encrypted and stored securely."}
           </p>
         </div>
 
