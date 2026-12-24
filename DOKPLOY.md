@@ -147,6 +147,9 @@ When monitoring is configured, Sika alerts through the default workspace after
 - Verify `PUBLIC_URL` matches your actual HTTPS origin.
 - Ensure `BETTER_AUTH_SECRET` is set.
 - If setup is unavailable on an empty database, ensure `SIKA_SETUP_TOKEN` is set.
+- If someone has forgotten their password, open a terminal in the application
+  container and run `node reset-password.mjs you@example.com`. See
+  [Reset a forgotten password](./docs/SETUP.md#reset-a-forgotten-password).
 
 ### Health check failing
 The app may take 30-60 seconds to start. Increase the health check `start_period` if needed.

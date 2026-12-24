@@ -102,7 +102,7 @@ export async function listMissingForGiving(
     .leftJoin(givingRecipients, eq(transactions.givingRecipientId, givingRecipients.id))
     .leftJoin(givingDesignations, eq(transactions.givingDesignationId, givingDesignations.id))
     .where(conditions)
-    .orderBy(desc(transactions.date), desc(transactions.createdAt))
+    .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
     .limit(pageSize)
     .offset(page * pageSize);
 

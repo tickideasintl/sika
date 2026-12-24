@@ -6,6 +6,7 @@ import { Upload, Loader2, Camera, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { apiFetch } from "@/hooks/use-api";
+import type { ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { cn } from "@/lib/utils";
 
 interface ReceiptData {
@@ -14,8 +15,9 @@ interface ReceiptData {
   vendor: string;
   category: string;
   items?: string[];
-  receiptUrl: string;
-  storageId: string;
+  receiptUrl: string | null;
+  storageId: string | null;
+  imageNotKept?: ReceiptImageNotKept;
   fileName: string;
 }
 
@@ -55,7 +57,12 @@ export function ReceiptScanner({ onScanComplete, onCancel }: ReceiptScannerProps
         body: formData,
       });
 
-      toast({ title: "Receipt scanned", description: "Details extracted successfully" });
+      toast({
+        title: "Receipt scanned",
+        description: data.imageNotKept
+          ? "Details extracted. The image was not kept."
+          : "Details extracted successfully",
+      });
       onScanComplete(data);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Failed to scan receipt";

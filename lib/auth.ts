@@ -11,6 +11,12 @@ import {
   SETUP_TOKEN_HEADER,
 } from "@/lib/registration";
 import * as workspaceMembers from "@/lib/db/workspace-members";
+import { emailNotificationsConfigured } from "@/lib/email-notifications";
+import {
+  RESET_LINK_LIFETIME_SECONDS,
+  revokePasswordResetLinks,
+  sendPasswordResetEmail,
+} from "@/lib/password-reset";
 import { getPublicUrl } from "@/lib/public-url";
 
 const publicUrl = getPublicUrl();
@@ -30,6 +36,17 @@ export const auth = betterAuth({
     enabled: true,
     requireEmailVerification: false,
     minPasswordLength: 8,
+    sendResetPassword: emailNotificationsConfigured() ? sendPasswordResetEmail : undefined,
+    resetPasswordTokenExpiresIn: RESET_LINK_LIFETIME_SECONDS,
+    revokeSessionsOnPasswordReset: true,
+    onPasswordReset: ({ user }) => revokePasswordResetLinks(user.id),
+  },
+  advanced: {
+    backgroundTasks: {
+      // Awaiting the reset email would make requests for real accounts slower
+      // than requests for unknown addresses. Better Auth logs any failure.
+      handler: (promise) => void promise,
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
@@ -79,6 +96,13 @@ export const auth = betterAuth({
       }
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/change-password") {
+        const userId = ctx.context.session?.user.id;
+        if (userId && !(ctx.context.returned instanceof APIError)) {
+          await revokePasswordResetLinks(userId);
+        }
+        return;
+      }
       if (ctx.path !== "/sign-up/email") return;
       const invitationToken = ctx.headers?.get(INVITATION_TOKEN_HEADER);
       const user = ctx.context.newSession?.user;

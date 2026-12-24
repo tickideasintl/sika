@@ -14,6 +14,7 @@
     "backup:create": "node scripts/create-backup.mjs",
     "backup:validate": "node scripts/validate-backup.mjs",
     "backup:restore": "node scripts/restore-backup.mjs",
+    "password:reset": "node scripts/reset-password.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio"

@@ -13,6 +13,7 @@ import { SectionHeading } from "@/components/dashboard/panel";
 import {
   budgetApiPeriod,
   budgetBandTitle,
+  currentBudgetsPath,
   dashboardDateRange,
   registerHref,
   type DashboardPeriod,
@@ -35,7 +36,7 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
   const grain = budgetApiPeriod(period);
   const range = dashboardDateRange(period);
   const { data, loading } = useApiQuery<{ budgets: ApiBudget[] }>(
-    `/api/budgets?period=${grain}`,
+    currentBudgetsPath(period),
   );
   const budgets = data?.budgets;
 
@@ -101,9 +102,9 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
             <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-2xl bg-secondary">
               <TrendingDown className="size-5 text-muted-foreground" />
             </div>
-            <p className="font-medium">No budgets set</p>
+            <p className="font-medium">No {budgetBandTitle(period, "budgets").toLowerCase()}</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Create your first budget to track progress.
+              Create one, or copy an earlier budget to the next period in Settings.
             </p>
             <Button asChild size="sm" className="mt-4">
               <Link href="/dashboard/settings#budgets">

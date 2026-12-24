@@ -48,6 +48,12 @@ export function sanitizeCallbackUrl(callbackUrl?: string | null): string {
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
+/** Carries a sanitized post-login destination between auth pages. */
+export function withCallbackUrl(path: string, callbackUrl: string): string {
+  if (callbackUrl === DEFAULT_AUTH_REDIRECT) return path;
+  return `${path}?${new URLSearchParams({ callbackUrl })}`;
+}
+
 /**
  * Sends unauthenticated visitors to `/` (the primary sign-in screen), keeping
  * deep-linked dashboard destinations in `callbackUrl` so bookmarks and

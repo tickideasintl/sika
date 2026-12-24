@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
 import { moneyTypeTone } from "@/lib/money-type";
+import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn } from "@/lib/utils";
 import type {
@@ -70,8 +71,9 @@ interface ReceiptScanResult {
   date?: string;
   vendor?: string;
   category?: string;
-  receiptUrl?: string;
-  storageId?: string;
+  receiptUrl?: string | null;
+  storageId?: string | null;
+  imageNotKept?: ReceiptImageNotKept;
 }
 
 interface TransactionFormProps {
@@ -117,6 +119,8 @@ export function TransactionForm({
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
+  const [imageNotKept, setImageNotKept] = useState<ReceiptImageNotKept | null>(null);
+  const [hasScannedReceipt, setHasScannedReceipt] = useState(false);
   const [formData, setFormData] = useState({
     amount: "",
     grossIncomeAmount: "",
@@ -141,6 +145,8 @@ export function TransactionForm({
     if (!open) return;
 
     setCategoryValidationAttempted(false);
+    setImageNotKept(null);
+    setHasScannedReceipt(false);
     if (transaction) {
       setFormData({
         amount: transaction.amount.toString(),
@@ -198,18 +204,26 @@ export function TransactionForm({
   const handleScanComplete = (data: ReceiptScanResult) => {
     const expenseCategories = categories?.filter((cat) => cat.type === "expense") ?? [];
     const scannedCategory = expenseCategories.find((cat) => cat.name === data.category);
-    setFormData((prev) => ({
-      ...prev,
-      amount: data.amount ? data.amount.toString() : prev.amount,
-      date: data.date || prev.date,
-      type: "expense",
-      category: scannedCategory?.name ??
-        (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
-      payee: data.vendor || prev.payee,
-    }));
+    setFormData((current) => {
+      // A second scan replaces the first, so its gaps must not inherit the first receipt's details.
+      const prev = hasScannedReceipt
+        ? { ...current, amount: "", date: localDateString(), category: "", payee: "" }
+        : current;
+      return {
+        ...prev,
+        amount: data.amount ? data.amount.toString() : prev.amount,
+        date: data.date || prev.date,
+        type: "expense",
+        category: scannedCategory?.name ??
+          (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
+        payee: data.vendor || prev.payee,
+      };
+    });
+    setHasScannedReceipt(true);
 
     const storageId = data.storageId ?? data.receiptUrl;
     setReceiptStorageId(storageId ?? null);
+    setImageNotKept(data.imageNotKept ?? null);
     setMode("manual");
   };
 
@@ -294,6 +308,8 @@ export function TransactionForm({
       if (keepOpenForAnother && !transaction) {
         setCategoryValidationAttempted(false);
         setReceiptStorageId(null);
+        setImageNotKept(null);
+        setHasScannedReceipt(false);
         setFormData((prev) => ({
           ...prev,
           amount: "",
@@ -333,6 +349,12 @@ export function TransactionForm({
           <ReceiptScanner onScanComplete={handleScanComplete} onCancel={() => setMode("manual")} />
         ) : (
           <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
+            {imageNotKept && (
+              <p role="status" className="rounded-xl bg-secondary p-3 text-sm">
+                {RECEIPT_IMAGE_NOT_KEPT_NOTICE[imageNotKept]}
+              </p>
+            )}
+
             <div className="space-y-1.5">
               <Label id="transaction-type-label">Type</Label>
               <div

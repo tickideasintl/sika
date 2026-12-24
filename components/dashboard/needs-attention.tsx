@@ -20,7 +20,7 @@ import { getOccurrenceDueDay } from "@/lib/recurring-schedule";
 import { useDebtDueDates } from "@/hooks/use-debt-due-dates";
 import { attentionRowLink, EmptyState } from "@/components/dashboard/panel";
 import {
-  budgetApiPeriod,
+  currentBudgetsPath,
   dashboardDateRange,
   registerHref,
   type DashboardPeriod,
@@ -90,14 +90,13 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
     error: outgoingsError,
     refresh: refreshOutgoings,
   } = useApiQuery<OutgoingsResponse>("/api/recurring-money?type=expense");
-  const budgetPeriod = budgetApiPeriod(period);
   const range = dashboardDateRange(period);
   const {
     data: budgetsData,
     loading: budgetsLoading,
     error: budgetsError,
     refresh: refreshBudgets,
-  } = useApiQuery<{ budgets: ApiBudget[] }>(`/api/budgets?period=${budgetPeriod}`);
+  } = useApiQuery<{ budgets: ApiBudget[] }>(currentBudgetsPath(period));
   const { items: debtDues } = useDebtDueDates();
 
   const items = useMemo<AttentionItem[]>(() => {
@@ -160,7 +159,7 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
     for (const budget of budgetsData?.budgets ?? []) {
       // Giving near its target is progress, not arrears. Expense warnings
       // already live on the budgets band — only an overrun needs this list.
-      if (!budget.is_active || budget.type !== "expense") continue;
+      if (budget.type !== "expense") continue;
       if (budget.status !== "exceeded") continue;
 
       result.push({

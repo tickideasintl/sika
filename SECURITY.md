@@ -51,7 +51,7 @@ sent to those providers under their terms:
 
 - The configured AI provider receives receipt images you choose to scan.
 - The configured S3-compatible bucket stores uploaded receipt files.
-- The configured SMTP server receives reminder email content; browser push uses
+- The configured SMTP server receives reminder emails and password reset links; browser push uses
   the push service associated with the user's browser.
 
 Leave these integrations unconfigured to keep data local.

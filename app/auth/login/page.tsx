@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isAuthenticated } from "@/lib/auth-server";
 import { sanitizeCallbackUrl } from "@/lib/auth-redirect";
+import { emailNotificationsConfigured } from "@/lib/email-notifications";
 import { getRegistrationState } from "@/lib/registration";
 import { LoginForm } from "./login-form";
 
@@ -26,7 +27,7 @@ export default async function LoginPage({
 
   return (
     <>
-      <LoginForm callbackUrl={safeCallbackUrl} />
+      <LoginForm callbackUrl={safeCallbackUrl} canEmailReset={emailNotificationsConfigured()} />
 
       {registrationState === "available" && (
         <p className="mt-7 text-[13.5px] text-muted-foreground">

@@ -47,10 +47,13 @@ upgrades; do not use `--force` to upgrade an existing installation.
 
 Everything else is optional. **Receipt scanning and file storage are off unless
 you configure them**, so Sika runs fully offline with no third-party API keys.
-Set `OPENAI_API_KEY` to enable receipt scanning, and the `S3_*` variables to store
-receipt images. The AI provider is configurable per user in Settings and works
-with any OpenAI-compatible HTTPS endpoint. `OPENAI_API_KEY` is only used for
-OpenAI itself; other providers need the user's own key. To use a local Ollama
+Set `OPENAI_API_KEY` to enable receipt scanning. Scanning works without S3: the
+details are extracted for you to review and save, but the image is not kept. To
+store receipt images, set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and
+`S3_SECRET_ACCESS_KEY`. The AI provider is configurable per user in Settings and
+works with any OpenAI-compatible HTTPS endpoint. `OPENAI_API_KEY` is only used for
+OpenAI itself; for other providers, users enter their own key, or leave it blank
+if the provider needs none, such as a local Ollama. To use a local Ollama
 instance, set `SIKA_ALLOW_PRIVATE_AI_ENDPOINTS=true`, which lets any signed-in
 user point the server at internal hosts, so only enable it on trusted installs.
 
@@ -199,8 +202,8 @@ the device, does not sync with a Sika server, and has not been released.
 
 - Node.js 24.x (24.13.0 or newer; Node 25+ is not supported) and npm
 - PostgreSQL 16+ (local, Neon, Supabase, or Dokploy-managed)
-- An OpenAI-compatible API key — optional, only for receipt scanning
-- S3-compatible storage for receipt images — optional
+- An OpenAI-compatible AI provider — optional, only for receipt scanning
+- S3-compatible storage — optional, only for keeping receipt images and supporting files
 
 ### Installation
 

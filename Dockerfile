@@ -67,6 +67,9 @@ COPY --from=migrator --chown=nextjs:nodejs /app/drizzle.config.ts ./drizzle.conf
 COPY --from=migrator --chown=nextjs:nodejs /app/scripts/auto-migrate.mjs ./auto-migrate.mjs
 COPY --from=migrator --chown=nextjs:nodejs /app/scripts/verify-db-schema.mjs ./verify-db-schema.mjs
 
+# Operator command: node reset-password.mjs <email>
+COPY --from=migrator --chown=nextjs:nodejs /app/scripts/reset-password.mjs ./reset-password.mjs
+
 USER nextjs
 
 EXPOSE 3000
