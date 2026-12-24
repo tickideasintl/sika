@@ -364,6 +364,12 @@ const vatFields = {
   vatSettlement: z.boolean().optional(),
 };
 
+export const possibleHmrcPaymentSchema = z.object({
+  type: z.enum(["income", "expense"]),
+  amount: amountSchema,
+  date: dateStringSchema,
+});
+
 export const vatSettingsSchema = z.object({
   startDate: boundedDateSchema.nullable(),
   openingBalance: z

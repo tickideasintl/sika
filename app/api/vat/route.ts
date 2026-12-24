@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api-errors";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
-import { foreignPaymentResponse } from "@/lib/db/transactions";
-import { getVatPosition, vatResponse } from "@/lib/db/vat";
+import { vatPaymentResponse } from "@/lib/db/transactions";
+import { getVatPosition } from "@/lib/db/vat";
 import type { ApiVatPosition } from "@/types";
 
 export async function GET() {
@@ -18,17 +18,7 @@ export async function GET() {
       received_from_hmrc: position.receivedFromHmrc,
       owed: position.owed,
       unchecked_count: position.uncheckedCount,
-      unchecked: position.unchecked.map((row) => ({
-        id: row.id,
-        amount: Number(row.amount),
-        ...foreignPaymentResponse(row),
-        ...vatResponse(row),
-        date: row.date,
-        type: row.type,
-        category: row.category,
-        payee: row.payee,
-        client_id: row.clientId,
-      })),
+      unchecked: position.unchecked.map(vatPaymentResponse),
       can_turn_off: position.canTurnOff,
     };
     return NextResponse.json({ vat });

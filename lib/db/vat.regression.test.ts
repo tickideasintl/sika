@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { PATCH } from "@/app/api/transactions/[id]/route";
 import { GET as listTransactions, POST } from "@/app/api/transactions/route";
+import { GET as findHmrc } from "@/app/api/vat/possible-hmrc-payment/route";
 import { GET as readVat } from "@/app/api/vat/route";
 import { PUT as putWorkspace } from "@/app/api/workspaces/[id]/route";
 import { PUT as putVat } from "@/app/api/workspaces/[id]/vat/route";
@@ -218,6 +219,26 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
       assert.equal((await patch(body.id, { vatAmount: 20, vatSettlement: false })).status, 200);
       assert.equal((await position(id)).reclaimed, 20);
       assert.equal((await patch(body.id, { vatSettlement: true })).body.transaction.vat_amount, 120);
+    });
+
+    it("is found by amount when an HMRC payment is already in the ledger", async () => {
+      await books();
+      const find = async (query: string) => answer(await findHmrc(
+        new NextRequest(`http://localhost/api/vat/possible-hmrc-payment?${query}`),
+      ));
+      const older = await post({ ...paid, amount: 1240, date: "2026-10-07" });
+      const nearer = await post({ ...paid, amount: 1240, date: "2026-11-05" });
+      for (let day = 1; day <= 28; day++) {
+        const date = `2026-12-${String(day).padStart(2, "0")}`;
+        await post({ ...paid, amount: 5, date });
+        await post({ ...paid, amount: 6, date });
+      }
+      const query = "type=expense&amount=1240&date=2026-11-07";
+      assert.equal((await find(query)).body.payment.id, nearer.body.id);
+      await patch(nearer.body.id, { vatSettlement: true });
+      assert.equal((await find(query)).body.payment.id, older.body.id, "one already marked is not offered");
+      assert.equal((await find("type=income&amount=1240&date=2026-11-07")).body.payment, null);
+      assert.equal((await find("type=giving&amount=1240&date=2026-11-07")).status, 400);
     });
 
     it("is seen by viewers and changed only by editors", async () => {

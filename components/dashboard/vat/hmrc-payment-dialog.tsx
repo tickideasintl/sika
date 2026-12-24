@@ -17,10 +17,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiFetch, useApiQuery } from "@/hooks/use-api";
+import { useDebounce } from "@/hooks/use-debounce";
 import { useToast } from "@/hooks/use-toast";
 import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { formatCurrency } from "@/lib/utils";
-import type { ApiFinancialAccount, ApiVatPosition } from "@/types";
+import type { ApiFinancialAccount, ApiVatPayment, ApiVatPosition } from "@/types";
 
 const NO_ACCOUNT = "__unassigned__";
 
@@ -48,8 +49,12 @@ export function HmrcPaymentDialog({
   const counted = date >= position.start_date;
   const after = position.owed + (type === "income" ? value : -value);
   // A bank import may already have brought this payment in.
-  const existing = position.unchecked.find((payment) =>
-    payment.type === type && payment.amount === value && !payment.client_id && !payment.original_currency);
+  const lookup = useDebounce(
+    value > 0 && date ? `/api/vat/possible-hmrc-payment?type=${type}&amount=${value}&date=${date}` : null,
+    250,
+  );
+  const { data: found } = useApiQuery<{ payment: ApiVatPayment | null }>(lookup);
+  const existing = found?.payment?.type === type && found.payment.amount === value ? found.payment : null;
 
   const save = async (work: () => Promise<unknown>) => {
     setSaving(true);

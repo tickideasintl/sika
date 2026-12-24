@@ -71,6 +71,19 @@ export function savedVatDraft(
   return { choice: "own", own: payment.vat_amount.toFixed(2) };
 }
 
+/**
+ * The choice to show while a saved payment is edited and nobody has touched its VAT.
+ * A new total keeps the VAT already recorded, because an invoice may not follow a preset.
+ */
+export function keptVatDraft(payment: Parameters<typeof savedVatDraft>[0], now: PaymentAmounts): VatDraft {
+  const saved = savedVatDraft(payment);
+  if (saved.choice !== "standard" && saved.choice !== "all") return saved;
+  const vat = draftVat(saved, now);
+  return "vatAmount" in vat && vat.vatAmount === payment.vat_amount
+    ? saved
+    : { choice: "own", own: payment.vat_amount!.toFixed(2) };
+}
+
 /** A payment's VAT in a few words, or null when there is nothing to say about it. */
 export function vatCaption(
   payment: Pick<ApiTransaction, "amount" | "date" | "type" | "vat_amount" | "vat_settlement">,

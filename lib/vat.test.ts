@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { navGroups, visibleNavItems } from "../components/dashboard/nav-items";
-import { calendarQuarterStart, canUseVat, draftVat, savedVatDraft, vatCaption, type VatChoice } from "./vat";
+import { calendarQuarterStart, canUseVat, draftVat, keptVatDraft, savedVatDraft, vatCaption, type VatChoice } from "./vat";
 
 const saved = (amount: number, vat_amount: number | null, extra = {}) =>
   savedVatDraft({ amount, vat_amount, vat_settlement: false, fee_amount: null, ...extra });
@@ -30,6 +30,16 @@ describe("the VAT choices on a payment", () => {
       error: "The VAT cannot be more than the payment without its fee",
     });
     assert.equal(saved(122, 20, { fee_amount: 2 }).choice, "standard");
+  });
+
+  it("keeps recorded VAT when only the total is corrected", () => {
+    const payment = { amount: 120, vat_amount: 20, vat_settlement: false, fee_amount: null };
+    assert.deepEqual(keptVatDraft(payment, { amount: "120" }), { choice: "standard", own: "" });
+    assert.deepEqual(keptVatDraft(payment, { amount: "150" }), { choice: "own", own: "20.00" });
+    assert.deepEqual(keptVatDraft({ ...payment, amount: 20 }, { amount: "25" }), { choice: "own", own: "20.00" });
+    for (const [vat_amount, vat_settlement, choice] of [[null, false, "unchecked"], [0, false, "none"], [120, true, "hmrc"]] as const) {
+      assert.equal(keptVatDraft({ ...payment, vat_amount, vat_settlement }, { amount: "150" }).choice, choice);
+    }
   });
 
   it("asks for an amount that fits the payment", () => {

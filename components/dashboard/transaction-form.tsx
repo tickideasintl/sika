@@ -39,7 +39,7 @@ import { moneyTypeTone } from "@/lib/money-type";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn } from "@/lib/utils";
-import { draftVat, savedVatDraft, UNCHECKED_VAT, type VatDraft } from "@/lib/vat";
+import { draftVat, keptVatDraft, UNCHECKED_VAT, type VatDraft } from "@/lib/vat";
 import type {
   ApiFinancialAccount,
   ApiTransaction,
@@ -138,7 +138,8 @@ export function TransactionForm({
   const [formData, setFormData] = useState({
     amount: "",
     foreign: null as ForeignPaymentDraft | null,
-    vat: UNCHECKED_VAT,
+    /** Null until someone touches the VAT of a payment that is already saved. */
+    vat: UNCHECKED_VAT as VatDraft | null,
     grossIncomeAmount: "",
     date: localDateString(),
     type: defaultType,
@@ -163,7 +164,9 @@ export function TransactionForm({
     (lastCurrency && lastCurrency !== homeCurrency ? lastCurrency : homeCurrency === "USD" ? "EUR" : "USD");
   const homeAmount = foreign?.rate ? draftHomeAmount(foreign) : formData.amount;
   const showVat = vatOn && formData.type !== "giving";
-  const isHmrcPayment = showVat && formData.vat.choice === "hmrc";
+  const vatDraft = formData.vat ??
+    (transaction ? keptVatDraft(transaction, { amount: homeAmount, fee: foreign?.fee }) : UNCHECKED_VAT);
+  const isHmrcPayment = showVat && vatDraft.choice === "hmrc";
   // An amount worked out from a rate is a guess until the real one is entered.
   const status: TransactionStatus = foreign?.rate ? "pending" : formData.status;
 
@@ -187,7 +190,7 @@ export function TransactionForm({
               fee: transaction.fee_amount?.toString() ?? "",
             }
           : null,
-        vat: savedVatDraft(transaction),
+        vat: null,
         grossIncomeAmount: transaction.gross_income_amount?.toString() ?? "",
         date: transaction.date,
         type: transaction.type,
@@ -298,7 +301,7 @@ export function TransactionForm({
       return;
     }
 
-    const vat = showVat ? draftVat(formData.vat, { amount, fee: foreign?.fee }) : null;
+    const vat = showVat ? draftVat(vatDraft, { amount, fee: foreign?.fee }) : null;
     if (vat && "error" in vat) {
       toast({ title: "Check the VAT", description: vat.error, variant: "destructive" });
       return;
@@ -316,8 +319,8 @@ export function TransactionForm({
               feeAmount: foreign.fee ? Number(foreign.fee) : null,
             }
           : transaction?.original_currency && { originalCurrency: null, originalAmount: null, feeAmount: null }),
-        ...(formData.type === "income" && {
-          grossIncomeAmount: formData.grossIncomeAmount && !isHmrcPayment ? Number(formData.grossIncomeAmount) : null,
+        ...(formData.type === "income" && !isHmrcPayment && {
+          grossIncomeAmount: formData.grossIncomeAmount ? Number(formData.grossIncomeAmount) : null,
         }),
         date: formData.date,
         type: formData.type,
@@ -555,7 +558,7 @@ export function TransactionForm({
 
             {showVat && (
               <VatFields
-                draft={formData.vat}
+                draft={vatDraft}
                 onChange={(vat: VatDraft) => setFormData((prev) => ({ ...prev, vat }))}
                 amount={homeAmount}
                 fee={foreign?.fee}

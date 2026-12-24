@@ -11,6 +11,7 @@ import {
   workspaceMemberships,
   workspaces,
 } from "@/db/schema";
+import type { ApiVatPayment } from "@/types";
 import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
 import * as givingRecipientsService from "./giving-recipients";
@@ -20,7 +21,7 @@ import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
 import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
-import { resolvePaymentVat, type VatInput } from "./vat";
+import { resolvePaymentVat, vatResponse, type VatInput } from "./vat";
 import {
   idSchema,
   limitSchema,
@@ -126,6 +127,21 @@ export function foreignPaymentResponse(
     original_amount: row.originalAmount == null ? null : Number(row.originalAmount),
     fee_amount: row.feeAmount == null ? null : Number(row.feeAmount),
     exchange_rate: exchangeRate(row),
+  };
+}
+
+/** A payment as the VAT page shows it. */
+export function vatPaymentResponse(row: typeof transactions.$inferSelect): ApiVatPayment {
+  return {
+    id: row.id,
+    amount: Number(row.amount),
+    ...foreignPaymentResponse(row),
+    ...vatResponse(row),
+    date: row.date,
+    type: row.type,
+    category: row.category,
+    payee: row.payee,
+    client_id: row.clientId,
   };
 }
 

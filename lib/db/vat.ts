@@ -5,7 +5,7 @@ import { db } from "@/db/client";
 import { transactions, workspaces } from "@/db/schema";
 import { canUseVat, VatError } from "@/lib/vat";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
-import { idSchema, userIdSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
+import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
 
 const UNCHECKED_LIMIT = 50;
 
@@ -90,6 +90,29 @@ export function vatResponse(row: StoredVat) {
     vat_amount: row.vatAmount == null ? null : Number(row.vatAmount),
     vat_settlement: row.vatSettlement,
   };
+}
+
+/** A payment already in Transactions that could be this HMRC payment, closest in date first. */
+export async function findPossibleHmrcPayment(
+  workspaceId: string,
+  input: { type: string | null; amount: number; date: string | null },
+) {
+  workspaceIdSchema.parse(workspaceId);
+  const { type, amount, date } = possibleHmrcPaymentSchema.parse(input);
+  const [row] = await db
+    .select()
+    .from(transactions)
+    .where(and(
+      eq(transactions.workspaceId, workspaceId),
+      eq(transactions.type, type),
+      eq(transactions.amount, String(amount)),
+      isNull(transactions.vatAmount),
+      isNull(transactions.clientId),
+      isNull(transactions.originalCurrency),
+    ))
+    .orderBy(sql`abs(${transactions.date} - ${date}::date)`, desc(transactions.createdAt), desc(transactions.id))
+    .limit(1);
+  return row ?? null;
 }
 
 // ─── The workspace setting ───────────────────────────────────────────────────
