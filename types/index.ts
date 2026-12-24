@@ -144,6 +144,9 @@ export interface ApiTransaction {
   project_id: string | null
   /** What it was for on the project. Null on income means the client paid. */
   project_cost_id: string | null
+  /** How VAT works on the client's bill for an expense tagged to them. Null means nobody has chosen. */
+  rebill_vat_mode: RebillVatMode | null
+  rebill_vat_rate_basis_points: number | null
   giving_recipient_id: string | null
   giving_designation_id: string | null
   notes: string | null
@@ -269,6 +272,7 @@ export type ApiVatPayment = Pick<
   ApiTransaction,
   | 'id' | 'amount' | 'original_currency' | 'original_amount' | 'fee_amount' | 'exchange_rate'
   | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'category' | 'payee' | 'client_id' | 'project_id'
+  | 'rebill_vat_mode' | 'rebill_vat_rate_basis_points'
 >
 
 export type VatBasis = 'invoices' | 'payments'
@@ -566,6 +570,9 @@ export function getErrorMessage(error: unknown): string {
  */
 export type RebillMode = 'none' | 'at_cost' | 'fixed' | 'bundled'
 
+/** How VAT works on the client's bill. `included` is only for a fixed price. */
+export type RebillVatMode = 'none' | 'plus' | 'included'
+
 export interface ApiClient {
   id: string
   name: string
@@ -582,10 +589,14 @@ export interface ApiClient {
   received: number
   /** What the fronted costs were supposed to bring back. */
   expected_recovery: number
+  /** The VAT known to be in `expected_recovery`. */
+  expected_vat: number
   /** The shortfall, floored at zero. Cumulative, so timing differences wash out. */
   not_yet_recovered: number
-  /** Received minus fronted. Negative means they are costing you money. */
+  /** Received minus fronted, without VAT once a cost has a VAT choice. Negative means they are costing you money. */
   margin: number
+  /** Payments whose VAT needs a look: no choice, not checked, or reclaimed when it cannot be. */
+  vat_checks: { undecided: number; unchecked: number; reclaimed: number }
   created_at: string | null
   updated_at: string | null
 }
@@ -634,7 +645,9 @@ export interface ApiClientService {
   vendor: string | null
   rebill_mode: RebillMode
   rebill_amount: number | null
-  /** What one cycle is expected to bring back; null when nothing is. */
+  rebill_vat_mode: RebillVatMode | null
+  rebill_vat_rate_basis_points: number | null
+  /** What one cycle is expected to bring back, with VAT. Null when nothing is, or when it depends on the payment. */
   expected_per_cycle: number | null
   is_pass_through: boolean
   is_active: boolean
@@ -670,6 +683,10 @@ export interface ApiRecurringOutgoing {
   giving_designation_name: string | null
   rebill_mode: RebillMode
   rebill_amount: number | null
+  rebill_vat_mode: RebillVatMode | null
+  rebill_vat_rate_basis_points: number | null
+  /** The VAT choices on months already paid. */
+  paid_vat?: { rebill_vat_mode: RebillVatMode | null; rebill_vat_rate_basis_points: number | null; count: number }[]
   start_date: string | null
   end_date: string | null
   notes: string | null

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
 import { PDFDocument } from "pdf-lib";
 import {
   buildClientStatement,
@@ -8,9 +9,9 @@ import {
   formatStatementCurrency,
   renderClientStatementPdf,
   sanitizePdfText,
-  statementChargeForOccurrence,
   type ClientStatementRawEntry,
 } from "./client-statement";
+import { billFor, type RebillMode } from "./rebill";
 
 test("all-time statement computes chronological running balance and reconciles totals", () => {
   const entries: ClientStatementRawEntry[] = [
@@ -170,11 +171,13 @@ test("date-filtered statement carries prior entries into openingBalance", () => 
   );
 });
 
-test("statementChargeForOccurrence follows rebill modes", () => {
-  assert.equal(statementChargeForOccurrence("at_cost", 402.3, null), 402.3);
-  assert.equal(statementChargeForOccurrence("fixed", 100, 120), 120);
-  assert.equal(statementChargeForOccurrence("bundled", 100, null), 0);
-  assert.equal(statementChargeForOccurrence("none", 100, null), 0);
+test("the charge for an occurrence follows rebill modes", () => {
+  const charge = (rebillMode: RebillMode, amountPaid: number, rebillAmount: number | null) =>
+    billFor({ rebillMode, amountPaid, rebillAmount }).total;
+  assert.equal(charge("at_cost", 402.3, null), 402.3);
+  assert.equal(charge("fixed", 100, 120), 120);
+  assert.equal(charge("bundled", 100, null), 0);
+  assert.equal(charge("none", 100, null), 0);
 });
 
 test("WinAnsi sanitization and filename slugging handle non-ASCII text safely", () => {
@@ -244,4 +247,61 @@ test("renderClientStatementPdf outputs a valid multi-page PDF for long ledgers",
 
   const loaded = await PDFDocument.load(pdfBytes);
   assert.ok(loaded.getPageCount() >= 2, `expected multi-page PDF, got ${loaded.getPageCount()}`);
+});
+
+/** Every piece of text drawn on a statement, in order. */
+function drawnText(pdf: Uint8Array): string[] {
+  const source = Buffer.from(pdf);
+  const text: string[] = [];
+  for (let at = source.indexOf("stream\n"); at >= 0; at = source.indexOf("stream\n", at + 1)) {
+    let content: string;
+    try {
+      content = inflateSync(source.subarray(at + 7)).toString("latin1");
+    } catch {
+      continue;
+    }
+    for (const [, hex] of content.matchAll(/<([0-9A-F]+)> Tj/g)) text.push(Buffer.from(hex, "hex").toString("latin1"));
+  }
+  return text;
+}
+
+const NOT_AN_INVOICE = "This is a statement of account, not a VAT invoice.";
+
+test("a statement shows the VAT in each charge, and says it is not a VAT invoice", async () => {
+  const charge = { category: "Travel", kind: "tagged_expense" as const, payment: 0 };
+  const render = async (vatOn: boolean, vat: [ticket: number | null, hosting: number | null]) => {
+    const statement = buildClientStatement({
+      client: { name: "Brightwater Hotels", contactEmail: null, notes: null },
+      workspaceName: "Studio", currency: "GBP", generatedAt: "2026-12-24", vatOn,
+      services: [
+        {
+          name: "Software", amount: 12, dayOfMonth: 1, rebillMode: "at_cost", expectedPerCycle: null,
+          vat: { vatMode: vat[0] === null ? null : "plus", vatRateBasisPoints: vat[0] === null ? null : 2000 },
+        },
+      ],
+      entries: [
+        { ...charge, id: "1", date: "2026-11-01", description: "Train", fronted: 100, charge: vat[0] === null ? 100 : 120, vat: vat[0] },
+        { ...charge, id: "2", date: "2026-11-02", description: "Hosting", fronted: 50, charge: 50, vat: vat[1] },
+        { ...charge, id: "3", date: "2026-11-03", description: "Older cost", fronted: 30, charge: 30, vat: null },
+        {
+          ...charge, id: "4", date: "2026-11-20", description: "Bank transfer", kind: "payment",
+          fronted: 0, charge: 0, payment: vat[0] === null ? 180 : 200,
+        },
+      ],
+    });
+    return { statement, text: drawnText(await renderClientStatementPdf(statement)) };
+  };
+
+  const chosen = await render(true, [20, 0]);
+  assert.deepEqual([chosen.statement.totalExpected, chosen.statement.totalVat, chosen.statement.outstanding], [200, 20, 0]);
+  for (const line of [NOT_AN_INVOICE, "VAT in it", "No VAT", "Includes £20.00 VAT", "At cost + VAT", "Cost + VAT"]) {
+    assert.ok(chosen.text.includes(line), line);
+  }
+
+  const undecided = await render(true, [null, null]);
+  assert.ok(undecided.text.includes(NOT_AN_INVOICE));
+  const off = await render(false, [null, null]);
+  assert.deepEqual(off.text, undecided.text.filter((line) => line !== NOT_AN_INVOICE));
+  assert.ok(off.text.includes("At cost"));
+  assert.equal(off.text.some((line) => line.includes("VAT")), false);
 });

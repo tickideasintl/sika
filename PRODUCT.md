@@ -130,12 +130,12 @@ today; it is a position, not a measured market finding.)*
   first. The VAT page shows roughly what to set aside altogether and in each VAT quarter,
   what counts in it, and which payments need checking. It is a guide, not a VAT return,
   and Sika files nothing. VAT cannot be turned off once recorded, or while a project
-  price or an invoice uses it. Reports,
+  price, a client's bill, or an invoice uses it. Reports,
   budgets, projected income, safe to spend, and stewardship allocations count each
   payment without its VAT, so payments to and from HMRC count as nothing and a payment
   nobody has checked counts in full. Safe to spend also takes off VAT still to
-  come back. Account balances, days of runway, matching, statements, client totals, and
-  amounts still to pay keep the full amount, because they follow the bank. Net worth
+  come back. Account balances, days of runway, matching, statements, client totals
+  apart from margin, and amounts still to pay keep the full amount, because they follow the bank. Net worth
   takes off VAT owed, or adds a refund due, worked out from payments and never from
   invoices. It counts only payments the account balances reflect: not pending ones, and
   not one with no account unless it is from before every account's opening date. The
@@ -233,7 +233,14 @@ today; it is a position, not a measured market finding.)*
   late does not read as a permanent leak. A recovered cost is still an expense and its
   recovery is still income: the two are never netted in the ledger, only in the client
   view. The Outgoings page splits the monthly total into your own overhead and what is
-  carried for others. A client's statement downloads as a PDF.
+  carried for others. A client's statement downloads as a PDF. While VAT is on, each billed
+  cost says how VAT works on the client's bill: **plus VAT**, which recharges the cost
+  without any VAT reclaimed on it and adds VAT; **including VAT**, for a fixed price; or
+  **no VAT**, which passes on exactly what was paid, for what HMRC calls a disbursement.
+  A cost nobody has chosen for is billed as what was paid. What a client owes includes
+  that VAT, and their margin leaves VAT out once a cost has a choice. A new choice leaves
+  months already paid alone unless asked. It never adds to the VAT page, and a statement
+  says it is not a VAT invoice.
 - Debts and credits (credit card, loan, mortgage, overdraft, other) with balance
   snapshots, payments, and per-cycle **statements**: opening and closing balance,
   interest and fees charged, minimum payment, and the interest rate that cycle implies

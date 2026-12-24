@@ -17,7 +17,18 @@
  * over payment logs rather than over scheduled cycles. That also makes the
  * figure immune to a bill whose amount moved between cycles: what you paid is
  * what you are owed.
+ *
+ * ## Why VAT is a choice on each cost
+ *
+ * HMRC separates a recharge, which must carry VAT whether or not you paid any, from a
+ * disbursement paid as the client's agent, which passes on exactly what you paid and
+ * carries none. Nothing in the payment says which it is. A cost nobody has chosen for
+ * is billed as what was paid, which is what Sika did before it asked.
+ * https://www.gov.uk/guidance/vat-costs-or-disbursements-passed-to-customers
  */
+
+import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { splitVat, STANDARD_VAT_BASIS_POINTS, type VatMode } from "@sika/core/vat";
 
 export type RebillMode = "none" | "at_cost" | "fixed" | "bundled";
 
@@ -117,11 +128,110 @@ export function expectedRecoveryForPayment(
   return 0;
 }
 
+/** How VAT works on the client's bill for a cost. A null mode means nobody has chosen. */
+export interface RebillVat {
+  vatMode: VatMode | null;
+  /** Set with `plus` and `included`. */
+  vatRateBasisPoints: number | null;
+}
+
+export const NO_REBILL_VAT: RebillVat = { vatMode: null, vatRateBasisPoints: null };
+
+/**
+ * The VAT choice that fits the terms. A retainer bills nothing of its own, and what a
+ * cost comes to at cost has no VAT inside it yet, so a price that included VAT becomes
+ * a cost plus VAT.
+ */
+export function normaliseRebillVat(mode: RebillMode, vat: RebillVat): RebillVat {
+  if (!expectsRecovery(mode) || vat.vatMode === null) return NO_REBILL_VAT;
+  if (vat.vatMode === "none") return { vatMode: "none", vatRateBasisPoints: null };
+  return mode === "at_cost" ? { ...vat, vatMode: "plus" } : vat;
+}
+
+/** True when the bill depends on the VAT in each payment, so it is not known before one is made. */
+export function addsVatToCost(mode: RebillMode, vat: RebillVat): boolean {
+  return mode === "at_cost" && vat.vatMode === "plus";
+}
+
 /** One cost fronted for a client, already reduced to what the rollup needs. */
 export interface FrontedPayment {
   amountPaid: number;
   rebillMode: RebillMode;
   rebillAmount: number | null;
+  /** VAT you reclaim inside what was paid. Null means nobody has checked, which counts as none. */
+  vatPaid?: number | null;
+  vat?: RebillVat;
+}
+
+/** What the client owes for one cost, and the VAT in it. The VAT is null when nobody has said. */
+export interface Bill {
+  total: number;
+  vat: number | null;
+}
+
+export function billFor({ amountPaid, rebillMode, rebillAmount, vatPaid, vat = NO_REBILL_VAT }: FrontedPayment): Bill {
+  const asPaid = expectedRecoveryForPayment(rebillMode, amountPaid, rebillAmount);
+  if (!expectsRecovery(rebillMode) || vat.vatMode === null) return { total: asPaid, vat: null };
+  // VAT you reclaim costs you nothing, so a recharge starts from what is left.
+  const reclaimed = addsVatToCost(rebillMode, vat) ? toMinorUnits(vatPaid ?? 0) : 0;
+  const split = splitVat(toMinorUnits(asPaid.toFixed(2)) - reclaimed, vat.vatMode, vat.vatRateBasisPoints ?? 0);
+  return { total: fromMinorUnits(split.gross), vat: fromMinorUnits(split.vat) };
+}
+
+/**
+ * What one cycle is expected to bring back, with VAT. Null when nothing is billed for it,
+ * or when the bill waits for the VAT in the payment (`addsVatToCost`).
+ */
+export function expectedPerCycle(
+  mode: RebillMode,
+  amount: number,
+  rebillAmount: number | null,
+  vat: RebillVat,
+): number | null {
+  if (!expectsRecovery(mode) || addsVatToCost(mode, vat)) return null;
+  return billFor({ amountPaid: amount, rebillMode: mode, rebillAmount, vat }).total;
+}
+
+/** The VAT choice while a form is open. */
+export interface RebillVatDraft {
+  mode: VatMode | "unset";
+  /** A percentage. */
+  rate: string;
+}
+
+/**
+ * Where a cost newly billed to a client starts. HMRC treats it as a recharge, which
+ * carries VAT, unless every condition for a disbursement is met.
+ */
+export const RECHARGE_VAT: RebillVatDraft = { mode: "plus", rate: String(STANDARD_VAT_BASIS_POINTS / 100) };
+
+export const savedRebillVat = (row: {
+  rebill_vat_mode: VatMode | null;
+  rebill_vat_rate_basis_points: number | null;
+}): RebillVatDraft => ({
+  mode: row.rebill_vat_mode ?? "unset",
+  rate: String((row.rebill_vat_rate_basis_points ?? STANDARD_VAT_BASIS_POINTS) / 100),
+});
+
+/** The choice a draft stands for on these terms. */
+export const draftRebillVat = (mode: RebillMode, draft: RebillVatDraft): RebillVat =>
+  normaliseRebillVat(mode, {
+    vatMode: draft.mode === "unset" ? null : draft.mode,
+    vatRateBasisPoints: Math.round(Number(draft.rate) * 100),
+  });
+
+/** The fields to save for a draft. */
+export function rebillVatFields(mode: RebillMode, draft: RebillVatDraft) {
+  const { vatMode, vatRateBasisPoints } = draftRebillVat(mode, draft);
+  return { rebillVatMode: vatMode, rebillVatRateBasisPoints: vatRateBasisPoints };
+}
+
+/** A transaction tagged straight to a client. */
+export interface TaggedPayment {
+  amount: number;
+  vatAmount?: number | null;
+  /** Only on an expense. */
+  vat?: RebillVat;
 }
 
 export interface ClientRollupInput {
@@ -132,57 +242,73 @@ export interface ClientRollupInput {
    * at cost so Fronted and Expected recovery stay aligned for people you pay
    * expenses for outside a settled recurring occurrence.
    */
-  taggedExpenses: readonly number[];
+  taggedExpenses: readonly TaggedPayment[];
   /** Income transactions tagged to this client. */
-  taggedIncome: readonly number[];
+  taggedIncome: readonly TaggedPayment[];
 }
 
 export interface ClientRollup {
-  /** Everything paid out on this client's behalf. */
+  /** Everything paid out on this client's behalf, with any VAT in it. */
   fronted: number;
-  /** Everything received from them. */
+  /** Everything received from them, with any VAT in it. */
   received: number;
-  /** What the fronted costs were supposed to bring back. */
+  /** What the fronted costs were supposed to bring back, with the VAT you charge. */
   expectedRecovery: number;
+  /** The VAT known to be in `expectedRecovery`. */
+  expectedVat: number;
+  /** Whether any cost billed to them has a VAT choice. */
+  hasVatChoice: boolean;
   /**
    * The shortfall, floored at zero. Cumulative rather than per-month so a
    * November renewal settled in December never reads as a leak that later
    * heals itself — only a persistent gap shows.
    */
   notYetRecovered: number;
-  /** Received minus fronted. Negative means this client is costing you money. */
+  /**
+   * Received minus fronted. Negative means this client is costing you money. Once a cost
+   * has a VAT choice, both sides leave out their VAT, because that part is HMRC's. Until
+   * then the VAT stays in, so choosing is the only thing that moves the figure.
+   */
   margin: number;
 }
 
 export function rollUpClient(input: ClientRollupInput): ClientRollup {
+  const costs: FrontedPayment[] = [
+    ...input.payments,
+    ...input.taggedExpenses.map(({ amount, vatAmount, vat }): FrontedPayment => (
+      { amountPaid: amount, rebillMode: "at_cost", rebillAmount: null, vatPaid: vatAmount, vat }
+    )),
+  ];
   let fronted = 0;
   let expectedRecovery = 0;
+  let expectedVat = 0;
+  let hasVatChoice = false;
+  // VAT received less VAT paid out, which is owed to HMRC and not kept.
+  let vatKept = 0;
 
-  for (const payment of input.payments) {
-    fronted += payment.amountPaid;
-    expectedRecovery += expectedRecoveryForPayment(
-      payment.rebillMode,
-      payment.amountPaid,
-      payment.rebillAmount,
-    );
-  }
-
-  for (const amount of input.taggedExpenses) {
-    fronted += amount;
-    expectedRecovery += amount;
+  for (const cost of costs) {
+    const bill = billFor(cost);
+    fronted += cost.amountPaid;
+    expectedRecovery += bill.total;
+    expectedVat += bill.vat ?? 0;
+    hasVatChoice ||= bill.vat !== null;
+    vatKept -= cost.vatPaid ?? 0;
   }
 
   let received = 0;
-  for (const amount of input.taggedIncome) {
+  for (const { amount, vatAmount } of input.taggedIncome) {
     received += amount;
+    vatKept += vatAmount ?? 0;
   }
 
   return {
     fronted: round2(fronted),
     received: round2(received),
     expectedRecovery: round2(expectedRecovery),
+    expectedVat: round2(expectedVat),
+    hasVatChoice,
     notYetRecovered: round2(Math.max(0, expectedRecovery - received)),
-    margin: round2(received - fronted),
+    margin: round2(received - fronted - (hasVatChoice ? vatKept : 0)),
   };
 }
 
@@ -190,6 +316,7 @@ export interface RollupTotals {
   fronted: number;
   received: number;
   notYetRecovered: number;
+  margin: number;
   monthlyFronted: number;
 }
 
@@ -207,12 +334,14 @@ export function sumRollups(
   let fronted = 0;
   let received = 0;
   let notYetRecovered = 0;
+  let margin = 0;
   let monthlyFronted = 0;
 
   for (const row of rows) {
     fronted += row.fronted;
     received += row.received;
     notYetRecovered += row.notYetRecovered;
+    margin += row.margin;
     monthlyFronted += row.monthlyFronted ?? 0;
   }
 
@@ -220,6 +349,7 @@ export function sumRollups(
     fronted: round2(fronted),
     received: round2(received),
     notYetRecovered: round2(notYetRecovered),
+    margin: round2(margin),
     monthlyFronted: round2(monthlyFronted),
   };
 }

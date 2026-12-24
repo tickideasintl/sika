@@ -176,7 +176,10 @@ describe(
         const { rows: [{ date }] } = await client.query("select effective_date::text as date from income_allocations where id = $1", [entry.id]);
         assert.equal(date, dates.get(entry.source_transaction_id));
       }
-      assert.deepEqual(await payments(), paymentsBefore);
+      assert.deepEqual(
+        await payments(),
+        paymentsBefore.map((row) => ({ ...row, rebill_vat_mode: null, rebill_vat_rate_basis_points: null })),
+      );
       assert.deepEqual(await withoutVat(), plainBefore);
 
       await client.query(await readFile(path.join(migrations, `${UPGRADE}.sql`), "utf8"));

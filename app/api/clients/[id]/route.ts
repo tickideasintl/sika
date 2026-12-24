@@ -5,7 +5,7 @@ import * as projectsService from "@/lib/db/projects";
 import * as transactionsService from "@/lib/db/transactions";
 import { errorResponse } from "@/lib/api-errors";
 import { getCurrentUtcDate } from "@/lib/outgoings-date";
-import { expectsRecovery, isPassThrough, type RebillMode } from "@/lib/rebill";
+import { expectedPerCycle, isPassThrough, type RebillMode } from "@/lib/rebill";
 import { resolveEffectiveAmount } from "@/lib/recurring-schedule";
 import { NextRequest, NextResponse } from "next/server";
 import { toClient } from "../route";
@@ -36,6 +36,7 @@ export async function GET(
 
     const services = clientOutgoings.map((row) => {
       const mode = row.rebillMode as RebillMode;
+      const rebillAmount = row.rebillAmount === null ? null : Number(row.rebillAmount);
       const effectiveAmount = resolveEffectiveAmount(
         Number(row.amount),
         amountChangesBySchedule.get(row.id) ?? [],
@@ -50,13 +51,13 @@ export async function GET(
         category: row.category,
         vendor: row.vendor,
         rebill_mode: mode,
-        rebill_amount: row.rebillAmount === null ? null : Number(row.rebillAmount),
-        /** What one cycle is expected to bring back; null when nothing is. */
-        expected_per_cycle: expectsRecovery(mode)
-          ? mode === "fixed"
-            ? Number(row.rebillAmount ?? 0)
-            : effectiveAmount
-          : null,
+        rebill_amount: rebillAmount,
+        rebill_vat_mode: row.rebillVatMode,
+        rebill_vat_rate_basis_points: row.rebillVatRateBasisPoints,
+        expected_per_cycle: expectedPerCycle(mode, effectiveAmount, rebillAmount, {
+          vatMode: row.rebillVatMode,
+          vatRateBasisPoints: row.rebillVatRateBasisPoints,
+        }),
         is_pass_through: isPassThrough(mode),
         is_active: row.isActive,
       };

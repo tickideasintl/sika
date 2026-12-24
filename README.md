@@ -144,7 +144,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Recurring income, bills, and giving with a financial calendar
 - ✅ Debt statements, payments, and cost of borrowing, with PDF, CSV, or text statement import
 - ✅ Loans to other people with repayments and monthly interest
-- ✅ Costs carried for clients or people, with a PDF statement for each
+- ✅ Costs carried for clients or people, with a PDF statement for each. A business with VAT on can choose how VAT works on each client's bill
 - ✅ Projects for client work, with expected profit, dollar supplier prices, and partner shares
 - ✅ VAT for UK businesses on the standard scheme, with a guide to what to set aside in each VAT quarter. It counts by invoice date, or when money moves for the Cash Accounting Scheme. It is not a VAT return. Reports, budgets, and giving leave it out, and net worth takes off what payments show is owed
 - ✅ Savings goals and dated sinking funds

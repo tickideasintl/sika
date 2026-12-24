@@ -630,6 +630,12 @@ const invoiceMatchFields = {
   invoiceMatches: z.array(z.object({ invoiceId: idSchema, amount: matchedAmountSchema })).max(100).optional(),
 };
 
+const rebillVatFields = {
+  /** What a payment comes to has no VAT inside it yet, so only an outgoing's fixed price can include it. */
+  rebillVatMode: z.enum(["none", "plus"]).nullish(),
+  rebillVatRateBasisPoints: z.number().int().min(0).max(10_000, "A VAT rate cannot be above 100%").nullish(),
+};
+
 export const transactionCreateSchema = z.object({
   amount: amountSchema,
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
@@ -643,6 +649,7 @@ export const transactionCreateSchema = z.object({
   payee: z.string().trim().max(200).nullish(),
   clientId: idSchema.nullish(),
   ...paymentProjectFields,
+  ...rebillVatFields,
   ...invoiceMatchFields,
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
@@ -668,6 +675,7 @@ export const transactionUpdateSchema = z.object({
   payee: z.string().trim().max(200).nullish(),
   clientId: idSchema.nullish(),
   ...paymentProjectFields,
+  ...rebillVatFields,
   ...invoiceMatchFields,
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
@@ -836,6 +844,8 @@ export const dayOfMonthSchema = z
 
 export const rebillModeSchema = z.enum(["none", "at_cost", "fixed", "bundled"]);
 
+const outgoingRebillVatFields = { ...rebillVatFields, rebillVatMode: z.enum(["none", "plus", "included"]).nullish() };
+
 export const recurringOutgoingCreateSchema = z
   .object({
     name: z.string().min(1, "name is required").max(100),
@@ -850,6 +860,7 @@ export const recurringOutgoingCreateSchema = z
     givingDesignationId: idSchema.nullish(),
     rebillMode: rebillModeSchema.optional().default("none"),
     rebillAmount: amountSchema.nullish(),
+    ...outgoingRebillVatFields,
     startDate: boundedDateSchema.nullish(),
     endDate: boundedDateSchema.nullish(),
     notes: z.string().nullish(),
@@ -873,6 +884,8 @@ export const recurringOutgoingUpdateSchema = z
     givingDesignationId: idSchema.nullish(),
     rebillMode: rebillModeSchema.optional(),
     rebillAmount: amountSchema.nullish(),
+    ...outgoingRebillVatFields,
+    applyVatToPaid: z.boolean().optional(),
     startDate: boundedDateSchema.nullish(),
     endDate: boundedDateSchema.nullish(),
     notes: z.string().nullish(),
@@ -892,6 +905,8 @@ export const recurringOutgoingUpdateSchema = z
       data.givingDesignationId !== undefined ||
       data.rebillMode !== undefined ||
       data.rebillAmount !== undefined ||
+      data.rebillVatMode !== undefined ||
+      data.rebillVatRateBasisPoints !== undefined ||
       data.startDate !== undefined ||
       data.endDate !== undefined ||
       data.notes !== undefined ||

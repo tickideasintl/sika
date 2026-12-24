@@ -16,8 +16,10 @@ export function toClient(row: clientsService.ClientWithRollup) {
     fronted: row.fronted,
     received: row.received,
     expected_recovery: row.expectedRecovery,
+    expected_vat: row.expectedVat,
     not_yet_recovered: row.notYetRecovered,
     margin: row.margin,
+    vat_checks: row.vatChecks,
     created_at: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     updated_at: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,
   };
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
         fronted: totals.fronted,
         received: totals.received,
         not_yet_recovered: totals.notYetRecovered,
+        margin: totals.margin,
         monthly_fronted: totals.monthlyFronted,
       },
     });

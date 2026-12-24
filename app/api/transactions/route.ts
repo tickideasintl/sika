@@ -1,6 +1,6 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
-import { vatResponse } from "@/lib/db/vat";
+import { rebillVatResponse, vatResponse } from "@/lib/db/vat";
 import { ProjectError } from "@/lib/project-profit";
 import { VatError } from "@/lib/vat";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -37,6 +37,7 @@ function toTransaction(row: Awaited<ReturnType<typeof txService.list>>[number]) 
     category: row.category,
     payee: row.payee ?? null,
     client_id: row.clientId ?? null,
+    ...rebillVatResponse(row),
     project_id: row.projectId,
     project_cost_id: row.projectCostId,
     giving_recipient_id: row.givingRecipientId ?? null,
@@ -177,6 +178,8 @@ export async function POST(request: NextRequest) {
       projectId: body.projectId ?? body.project_id,
       projectCostId: body.projectCostId ?? body.project_cost_id,
       newProjectCost: body.newProjectCost,
+      rebillVatMode: body.rebillVatMode ?? body.rebill_vat_mode,
+      rebillVatRateBasisPoints: body.rebillVatRateBasisPoints ?? body.rebill_vat_rate_basis_points,
       invoiceId: body.invoiceId,
       invoiceMatches: body.invoiceMatches,
       givingRecipientId: body.givingRecipientId ?? body.giving_recipient_id ?? null,

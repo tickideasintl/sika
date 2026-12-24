@@ -4,6 +4,28 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### VAT on costs billed to clients
+
+- **While VAT is on, each cost you bill to a client says how VAT works on their bill:**
+  plus VAT, no VAT, or, for a fixed price, including VAT. HMRC wants VAT added to your own
+  costs that you charge on, such as travel, even when you paid none. Something that was
+  the client's to pay for is passed on at exactly what it cost, with no VAT. **No figure
+  changes when you upgrade.** Costs you already bill say **Not chosen yet**, and the
+  client owes what they did before
+- At cost, plus VAT is what you paid, less the VAT you reclaim, plus VAT. New costs start
+  as plus VAT at 20%
+- A new choice on an outgoing applies to payments from then on. Tick the box to use it
+  for months already paid too
+- **What a client owes now includes the VAT you add.** Once one of their costs has a
+  choice, their margin leaves VAT out, because that part is HMRC's
+- The PDF statement shows the VAT in each charge. While VAT is on, every statement says
+  it is not a VAT invoice
+- The client page says which payments to check first: no VAT choice, VAT nobody has
+  checked, or VAT marked to reclaim on a cost passed on with none
+- The choice never adds to the VAT page, which still counts your invoices and payments
+- VAT cannot be turned off while a client's bill adds it
+- Workspace exports are now version 10, with the VAT choice on each cost
+
 ### VAT by invoice date
 
 - **The VAT page can now count VAT from the date on each invoice, paid or not,** which is
