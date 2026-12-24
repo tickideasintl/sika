@@ -1,8 +1,9 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { uploadReceipt } from "@/lib/storage";
-import { getActiveSettings } from "@/lib/db/ai-provider-settings";
+import { isStorageConfigured, uploadReceipt } from "@/lib/storage";
+import { endpointRequiresApiKey, getActiveSettings } from "@/lib/db/ai-provider-settings";
 import { AiEndpointError, postToAiEndpoint } from "@/lib/ai-endpoint";
+import type { ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { NextRequest, NextResponse } from "next/server";
 
 // ---------------------------------------------------------------------------
@@ -68,6 +69,9 @@ function detectImageMime(buf: Buffer): string | null {
   return null;
 }
 
+const API_KEY_MISSING_MESSAGE =
+  "API key not configured. Please add your API key in Settings > AI Provider.";
+
 // ---------------------------------------------------------------------------
 // AI Vision – receipt OCR (configurable provider)
 // ---------------------------------------------------------------------------
@@ -87,17 +91,15 @@ async function extractReceiptData(
 
   const { endpoint, apiKey, model } = settings;
 
-  if (!apiKey) {
-    throw new Error(
-      "API key not configured. Please add your API key in Settings > AI Provider.",
-    );
+  if (!apiKey && endpointRequiresApiKey(endpoint)) {
+    throw new Error(API_KEY_MISSING_MESSAGE);
   }
 
   const response = await postToAiEndpoint(
     `${endpoint.replace(/\/+$/, "")}/chat/completions`,
     {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
+      ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
       // OpenRouter-specific headers
       ...(endpoint.includes("openrouter.ai") && {
         "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
@@ -138,6 +140,9 @@ Only return valid JSON, no additional text.`,
 
   if (response.status < 200 || response.status >= 300) {
     console.error("AI API error:", response.status, response.body.slice(0, 2000));
+    if (!apiKey && (response.status === 401 || response.status === 403)) {
+      throw new Error(API_KEY_MISSING_MESSAGE);
+    }
     throw new Error(`Failed to call AI API: ${response.statusText}`);
   }
 
@@ -162,6 +167,32 @@ Only return valid JSON, no additional text.`,
     return JSON.parse(jsonContent) as Record<string, unknown>;
   } catch {
     throw new Error("Failed to parse receipt data");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Image storage – optional, and never a reason to lose the extracted details
+// ---------------------------------------------------------------------------
+
+async function storeReceiptImage(
+  buffer: Buffer,
+  mimeType: string,
+  workspaceId: string,
+): Promise<{
+  storageId: string | null;
+  receiptUrl: string | null;
+  imageNotKept?: ReceiptImageNotKept;
+}> {
+  if (!isStorageConfigured()) {
+    return { storageId: null, receiptUrl: null, imageNotKept: "storage_not_configured" };
+  }
+
+  try {
+    const { key, url } = await uploadReceipt(buffer, mimeType, workspaceId);
+    return { storageId: key, receiptUrl: url };
+  } catch (error) {
+    console.error("Receipt image upload failed:", error);
+    return { storageId: null, receiptUrl: null, imageNotKept: "upload_failed" };
   }
 }
 
@@ -233,14 +264,10 @@ export async function POST(request: NextRequest) {
     );
 
     // Upload to S3-compatible storage --------------------------------------
-    const { key, url } = await uploadReceipt(buffer, detectedMime, workspaceId);
+    const storedImage = await storeReceiptImage(buffer, detectedMime, workspaceId);
 
     // Return stable response shape -----------------------------------------
-    return NextResponse.json({
-      ...receiptData,
-      storageId: key,
-      receiptUrl: url,
-    });
+    return NextResponse.json({ ...receiptData, ...storedImage });
   } catch (error: unknown) {
     // Log full detail server-side; return generic message to client
     console.error("Receipt scanning error:", error);

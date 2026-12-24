@@ -192,9 +192,9 @@ today; it is a position, not a measured market finding.)*
   validated backup that is missing or older than 48 hours. Email and Web Push delivery are optional and
   need the operator to configure them and schedule the dispatcher.
 - Receipt scanning via any OpenAI-compatible vision endpoint, configured per user in
-  Settings. It needs an endpoint, an API key (any value, for a local endpoint that
-  ignores it), **and** S3-compatible storage: the scan uploads the image before it
-  returns, so without storage it fails.
+  Settings, with an API key if the provider needs one. The scan fills in the details
+  for the user to review and save. The image is kept only when S3-compatible storage is
+  configured and the upload succeeds; otherwise the form says it was not kept.
 - First-run onboarding card: workspace currency, optional first budget, optional first
   transaction.
 - Light/dark/system theming with dark as the default, toast notifications,
