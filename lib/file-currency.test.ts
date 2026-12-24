@@ -14,7 +14,7 @@ describe("reading amounts from files", () => {
   });
 
   it("refuses forms with two meanings, or none", () => {
-    for (const raw of ["-1.234,56", "12,50", "1.234", "1.234.567", "0,123", "5 000,00", "1,2345", "12.345", "1e5", "--5", "-5 CR", "-", "", "abc"]) {
+    for (const raw of ["-1.234,56", "12,50", "1.234", "1.234.567", "0,123", "5 000,00", "1,2345", "12.345", "1e5", "--5", "-5 CR", "USD.50", "-USD.50", "-", "", "abc"]) {
       assert.throws(() => readFileAmount(raw), /could not be read safely/, raw);
     }
   });

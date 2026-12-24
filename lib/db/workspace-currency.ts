@@ -130,13 +130,18 @@ export async function correctCurrencyLabel(userId: string, workspaceId: string, 
   });
 }
 
-/** The currency an imported file must be in, checked against what the reviewer was shown. */
+/**
+ * The currency an imported file must be in, checked against the one it was
+ * reviewed in. Pass the ledger-locked transaction when saving the rows, so that
+ * a correction cannot land between the check and the save.
+ */
 export async function getImportCurrency(
   workspaceId: string,
   accountId: string | null,
   reviewedCurrency?: string | null,
+  executor: LedgerReader = db,
 ) {
-  const [workspace] = await db.select({ currency: workspaces.currency })
+  const [workspace] = await executor.select({ currency: workspaces.currency })
     .from(workspaces).where(eq(workspaces.id, workspaceId));
   if (!workspace) throw new Error("Workspace not found");
   const { currency } = workspace;
@@ -146,7 +151,7 @@ export async function getImportCurrency(
     );
   }
   if (accountId) {
-    const [account] = await db.select({ name: financialAccounts.name, currency: financialAccounts.currency })
+    const [account] = await executor.select({ name: financialAccounts.name, currency: financialAccounts.currency })
       .from(financialAccounts)
       .where(and(eq(financialAccounts.id, accountId), eq(financialAccounts.workspaceId, workspaceId)));
     if (account && account.currency !== currency) {

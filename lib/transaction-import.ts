@@ -1,6 +1,6 @@
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { transactionCreateSchema } from "@/lib/db/validation";
-import { checkCurrencies, currencyInHeading, readFileAmount, UnreadableAmountError, type FileAmount } from "@/lib/file-currency";
+import { checkCurrencies, currencyInHeading, namesOneCurrency, readFileAmount, UnreadableAmountError, type FileAmount } from "@/lib/file-currency";
 
 export type TransactionImportField =
   | "date"
@@ -169,7 +169,7 @@ function amountIsSplit(headers: string[], values: string[], amountHeader: string
   const index = headers.indexOf(amountHeader);
   return values.length > headers.length
     && /\d$/.test(values[index] ?? "") && !/[.,]/.test(values[index])
-    && /^(?:\d{2}|\d{3}(?:\.\d{1,2})?)$/.test(values[index + 1] ?? "");
+    && /^(?:\d{1,2}|\d{3}(?:\.\d{1,2})?)$/.test(values[index + 1] ?? "");
 }
 
 export function inferMappings(headers: string[]): TransactionImportMapping {
@@ -256,10 +256,13 @@ function validateMappedRow(
   }
 
   const fields = hasAmount ? ["amount" as const] : [...(hasDebit ? ["debit" as const] : []), ...(hasCredit ? ["credit" as const] : [])];
-  const named = fields.map((field) => {
+  const named = fields.flatMap((field) => {
     const header = mappings[field] ?? "";
+    const heading = currencyInHeading(header);
+    // Beside "GBP amount", a currency column describes the original purchase.
+    if (heading && namesOneCurrency(heading)) return [heading];
     const column = currencyColumnFor(headers, header);
-    return currencyInHeading(header) ?? (column === undefined ? null : source[column]);
+    return [heading, column === undefined ? null : source[column]];
   });
   const read: Partial<Record<TransactionImportField, FileAmount>> = {};
   let unreadable: string | null = null;

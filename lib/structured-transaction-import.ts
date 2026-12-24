@@ -123,7 +123,7 @@ function decodeEntities(value: string) {
 }
 
 function tagValue(block: string, tag: string) {
-  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([^<\\r\\n]*)`, "i"));
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>\\s*([^<\\r\\n]*)`, "i"));
   return decodeEntities(match?.[1]?.trim() ?? "");
 }
 

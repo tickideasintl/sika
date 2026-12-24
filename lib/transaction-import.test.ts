@@ -149,19 +149,28 @@ describe("CSV currencies and amounts", () => {
     assert.equal(result.unstatedCurrencyRows, 1);
   });
 
+  it("checks the currency column when the heading only says dollars, and trusts a heading that names one", () => {
+    const row = (heading: string) => `Date,${heading},Currency\n2026-06-12,-20.00,USD`;
+    const dollars = analyzeTransactionImport(row("Amount ($)"), { amount: "Amount ($)" }, "CAD");
+    assert.deepEqual(dollars.previewRows[0].errors, ["In USD, not CAD"]);
+    const pounds = analyzeTransactionImport(row("Amount (GBP)"), { amount: "Amount (GBP)" }, "GBP");
+    assert.equal(pounds.validRows[0].amount, 20);
+  });
+
   it("refuses amounts that could mean something else", () => {
     const result = analyzeTransactionImport(`Date,Amount,Notes
 2026-06-14,"-1.234,56",Decimal comma
 2026-06-14,1234,56,Decimal comma without quotes
 2026-06-14,1,234.56,Thousands without quotes
 2026-06-14,1.234,Thousands or thousandths
+2026-06-14,12,5,Decimal comma with one digit
 2026-06-14,12.50 DR,Money out
 2026-06-14,12.50-,Money out`, undefined, "GBP");
     assert.deepEqual(result.validRows.map(({ amount, type }) => ({ amount, type })), [
       { amount: 12.5, type: "expense" },
       { amount: 12.5, type: "expense" },
     ]);
-    for (const row of result.previewRows.slice(0, 4)) assert.match(row.errors[0], /could not be read safely/);
+    for (const row of result.previewRows.slice(0, 5)) assert.match(row.errors[0], /could not be read safely/);
     assert.match(result.previewRows[1].errors[0], /“1234,56”/);
   });
 

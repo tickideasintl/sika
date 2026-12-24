@@ -125,6 +125,11 @@ describe("structured import currencies and amounts", () => {
     assert.equal(accepted.unstatedCurrencyRows, 0);
   });
 
+  it("finds a currency written on the line after its tag", () => {
+    const result = analyzeOfxImport(ofx(`<CURDEF>\n  USD\n</CURDEF><BANKTRANLIST>${row("-500.00")}`), "GBP");
+    assert.deepEqual(result.foreignCurrencies, [{ currency: "USD", rows: 1 }]);
+  });
+
   it("tells a transaction's own currency from the one it was converted from, and keeps statements apart", () => {
     const symbol = (tag: string) => `<${tag}><CURRATE>1.25<CURSYM>USD</${tag}>`;
     const text = ofx(`<CURDEF>GBP<BANKTRANLIST>${row("-1.00", symbol("ORIGCURRENCY"))}${row("-2.00", symbol("CURRENCY"))}`)

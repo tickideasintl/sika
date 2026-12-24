@@ -108,6 +108,7 @@ export async function POST(request: NextRequest) {
       workspaceId,
       accountId,
       analysis.validRows,
+      currency,
     );
     return NextResponse.json({
       imported: result.importedIds.length,

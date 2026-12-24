@@ -70,7 +70,9 @@ describe("debt statement currency", () => {
       await assert.rejects(upload(text, "GBP"), /This statement is in .+, but this workspace is in GBP/, text);
     }
     await assert.rejects(upload(statement("£1,000.00"), "USD"), /in GBP, but this workspace is in USD/);
-    await assert.rejects(upload("New balance (£): 1,000.00", "USD"), /in GBP, but this workspace is in USD/);
+    for (const text of ["New balance (£): 1,000.00", "Previous balance:\n£1,000.00", "Previous balance\n£1,000.00", "New balance (£):\n1,000.00"]) {
+      await assert.rejects(upload(text, "USD"), /in GBP, but this workspace is in USD/, text);
+    }
   });
 
   it("accepts purchases made abroad on a statement in the home currency", async () => {

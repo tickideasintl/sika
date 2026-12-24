@@ -103,11 +103,10 @@ const summaryAmount = new RegExp(`^(?:${Object.values(amountLabels).flat().join(
 /** Currencies named by the statement itself, leaving out purchases made in another one. */
 function statedCurrencies(lines: string[]) {
   return lines.flatMap((line, index) => {
-    const amount = summaryAmount.exec(line)?.[1];
-    return [
-      currencyDeclared(line),
-      amount === undefined ? null : currencyBesideAmount(amount.trim() || (lines[index + 1] ?? "")),
-    ];
+    const rest = summaryAmount.exec(line)?.[1];
+    // The figure can sit on the line after its label.
+    const amount = rest === undefined || /\d/.test(rest) ? rest : `${rest} ${lines[index + 1] ?? ""}`;
+    return [currencyDeclared(line), amount === undefined ? null : currencyBesideAmount(amount)];
   });
 }
 

@@ -8,6 +8,7 @@ import { SUPPORTED_CURRENCIES } from "@/lib/currency";
 import * as accounts from "./financial-accounts";
 import { getAnalytics } from "./analytics";
 import * as budgets from "./budgets";
+import { lockWorkspaceLedger } from "./ledger-lock";
 import * as onboarding from "./onboarding";
 import * as stewardship from "./stewardship-allocations";
 import * as transactions from "./transactions";
@@ -203,6 +204,26 @@ describe("workspace currency", { skip: process.env.DATABASE_URL ? false : "requi
     await withWorkspace(async ({ workspaceId }) => {
       assert.equal(await getImportCurrency(workspaceId, null, "GBP"), "GBP");
       await assert.rejects(getImportCurrency(workspaceId, null, "USD"), /now in GBP. Reload/);
+    });
+  });
+
+  it("does not save rows read in the old currency when a correction lands first", async () => {
+    await withWorkspace(async ({ userId, workspaceId }) => {
+      const account = await addAccount(workspaceId, "GBP");
+      const rows = [{
+        lineNumber: 1, ...expense, payee: "Supplier", notes: null, tags: [], externalId: "bank-1",
+      }];
+      let saving!: Promise<unknown>;
+      await db.transaction(async (tx) => {
+        await lockWorkspaceLedger(tx, workspaceId);
+        saving = transactions.importRows(workspaceId, account.id, rows, "GBP").then(() => "saved", (error: Error) => error);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await tx.update(schema.workspaces).set({ currency: "USD" }).where(eq(schema.workspaces.id, workspaceId));
+        await tx.update(schema.financialAccounts).set({ currency: "USD" }).where(eq(schema.financialAccounts.id, account.id));
+      });
+      assert.ok(await saving instanceof WorkspaceCurrencyError);
+      await transactions.importRows(workspaceId, account.id, rows, await currencyOf(userId, workspaceId));
+      assert.equal((await accounts.getById(workspaceId, account.id)).currentBalance, 600);
     });
   });
 });

@@ -64,7 +64,7 @@ export function isCurrency(text: string, currency: string) {
 }
 
 /** Several currencies share these, so they rule currencies out without naming one. */
-function namesOneCurrency(text: string) {
+export function namesOneCurrency(text: string) {
   return !["$", "¥"].includes(normalize(text));
 }
 
@@ -157,8 +157,9 @@ export function readFileAmount(raw: string, { definedPoint = false } = {}): File
   if (!parts) throw unreadable();
   let [, before, number] = parts;
   const after = parts[3];
-  // "Rs.50" is fifty rupees, not half of one.
+  // "Rs.50" is fifty rupees, not half of one. After a code, "USD.50" could be either.
   if (number.startsWith(".") && /\p{L}$/u.test(before)) {
+    if (currencyCode(before.replace(/[-+(]/g, ""))) throw unreadable();
     before += ".";
     number = number.slice(1);
   }
