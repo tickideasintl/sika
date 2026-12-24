@@ -32,6 +32,10 @@ _Avoid_: net amount (a net deposit is income after deductions), ex-VAT
 A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, so it counts as neither income nor spending, and it belongs to no Client or Project.
 _Avoid_: VAT bill, tax expense, VAT income
 
+**Net worth**:
+What a Workspace has less what it owes today: account balances, investments, and loans given, less debts and VAT owed to HMRC. A VAT refund due counts as something it has. VAT comes from cleared payments, never invoices.
+_Avoid_: net position, balance, equity
+
 **Project**:
 A job with a price: what is sold, what it is expected to cost, and the Transactions attached to it. It holds a plan, never money of its own. A Transaction on a Project has no Client; the Project names the Client.
 _Avoid_: job, order, deal, stock

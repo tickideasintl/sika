@@ -357,7 +357,8 @@ describe("totals without VAT", { skip: process.env.DATABASE_URL ? false : "requi
       return on;
     };
 
-    it("balances, transfers, net worth and reconciliation", async () => {
+    it("balances, transfers and reconciliation, while net worth adds only the VAT", async () => {
+      const netWorth: number[] = [];
       const result = await same(async (b) => {
         await addJob(b);
         await b.add({ ...paid, amount: 1240, vatSettlement: true });
@@ -367,9 +368,11 @@ describe("totals without VAT", { skip: process.env.DATABASE_URL ? false : "requi
         await accounts.createTransfer(b.id, { fromAccountId: b.bank.id, toAccountId: savings.id, amount: 960, date: "2026-12-02" });
         const saved = (await accounts.getById(b.id, savings.id)).currentBalance;
         const { reconciled } = await accounts.reconcile(b.id, b.bank.id, { statementDate: "2026-12-31", statementBalance: 10_540 });
-        return [await b.balance(), saved, reconciled, (await getNetWorthSummary(b.id)).netWorth];
+        netWorth.push((await getNetWorthSummary(b.id)).netWorth);
+        return [await b.balance(), saved, reconciled];
       });
-      assert.deepEqual(result, [10_540, 960, true, 11_500]);
+      assert.deepEqual(result, [10_540, 960, true]);
+      assert.deepEqual(netWorth, [11_500 + 456, 11_500], "HMRC was paid £1,240 against £784 owed");
     });
 
     it("how long the money lasts", async () => {

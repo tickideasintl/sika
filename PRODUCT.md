@@ -135,8 +135,10 @@ today; it is a position, not a measured market finding.)*
   nobody has checked counts in full. Safe to spend also takes off a refund HMRC still
   owes. Account balances, days of runway, matching, statements, client totals, and
   amounts still to pay keep the full amount, because they follow the bank. Net worth
-  does not show VAT owed. The Flat Rate Scheme, partly exempt sales, and margin schemes
-  are not covered.
+  takes off VAT owed, or adds a refund due, worked out from payments and never from
+  invoices. It counts only payments the account balances reflect: not pending ones, and
+  not one with no account unless it is from before every account's opening date. The
+  Flat Rate Scheme, partly exempt sales, and margin schemes are not covered.
 - Projects, listed in business workspaces: a job with a price. A project has an optional
   client, what is sold (quantity, supplier price, sale price), other costs in five groups
   (samples, production, shipping and duty, partners, other), and a status of active,
@@ -195,7 +197,8 @@ today; it is a position, not a measured market finding.)*
 - Investments (stock, crypto, forex, property, business, savings, other) with
   return/dividend/sale/partial-sale/loss/fee events; goals with contributions and
   spending, and a monthly amount to reach a dated target; net-worth rollup of accounts,
-  investments, loans given, and debts.
+  investments, loans given, debts, and VAT owed or due back. It is worked out on read,
+  with no history kept.
 - Loans given, with repayments, status, and **monthly interest**. A loan carries
   a per-month rate charged to the borrower; interest is simple, never compounded,
   and accrues on the declining principal, in whole months ticking on the loan

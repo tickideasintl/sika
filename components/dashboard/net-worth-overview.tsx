@@ -15,6 +15,8 @@ interface NetWorthResponse {
   accountAssets: number;
   accountLiabilities: number;
   debtsOwed: number;
+  /** Null while VAT is off or has not started. Owed below zero is a refund due. */
+  vat: { owed: number; leftOutCount: number } | null;
   accountCount: number;
   investmentCount: number;
   loanCount: number;
@@ -44,22 +46,24 @@ export function NetWorthOverview() {
   }
 
   const positive = data.netWorth >= 0;
-  const cashAndOther = Math.max(
-    data.assets - data.investmentsValue - data.loansReceivable,
-    0
-  );
+  const vatOwed = Math.max(data.vat?.owed ?? 0, 0);
+  const vatRefundDue = Math.max(-(data.vat?.owed ?? 0), 0);
+  const debtsOwed = data.debtsOwed + data.accountLiabilities;
+  const cashAndOther = Math.max(data.accountAssets, 0);
 
   // The bar apportions everything on the balance sheet, both sides, so the
   // liability reads as a share of the whole rather than as a negative width.
   const total =
-    data.investmentsValue + cashAndOther + data.loansReceivable + data.liabilities;
+    data.investmentsValue + cashAndOther + data.loansReceivable + vatRefundDue + debtsOwed + vatOwed;
   const share = (n: number) => (total > 0 ? (n / total) * 100 : 0);
 
   const segments = [
     { value: data.investmentsValue, className: "bg-foreground/70" },
     { value: cashAndOther, className: "bg-foreground/40" },
     { value: data.loansReceivable, className: "bg-foreground/25" },
-    { value: data.liabilities, className: "bg-obligation" },
+    { value: vatRefundDue, className: "bg-foreground/15" },
+    { value: debtsOwed, className: "bg-obligation" },
+    { value: vatOwed, className: "bg-obligation/60" },
   ];
 
   // Each column is the summary of a page, so each one opens it. "Cash & other"
@@ -89,8 +93,8 @@ export function NetWorthOverview() {
     },
     {
       label: "Debts owed",
-      value: -data.liabilities,
-      tone: data.liabilities > 0 ? "text-obligation" : "",
+      value: -debtsOwed,
+      tone: debtsOwed > 0 ? "text-obligation" : "",
       href: "/dashboard/debts",
       title: "Debts",
     },
@@ -123,7 +127,9 @@ export function NetWorthOverview() {
               share(data.investmentsValue),
             )}%, cash and other ${Math.round(share(cashAndOther))}%, loans out ${Math.round(
               share(data.loansReceivable),
-            )}%, debts owed ${Math.round(share(data.liabilities))}%`}
+            )}%, debts owed ${Math.round(share(debtsOwed))}%${
+              vatOwed > 0 ? `, VAT owed ${Math.round(share(vatOwed))}%` : ""
+            }${vatRefundDue > 0 ? `, VAT refund due ${Math.round(share(vatRefundDue))}%` : ""}`}
           >
             {segments.map((seg, i) =>
               seg.value > 0 ? (
@@ -160,6 +166,37 @@ export function NetWorthOverview() {
               </Link>
             ))}
           </div>
+
+          {data.vat && (
+            <div className="mt-4 border-t border-border/60 pt-4">
+              <Link
+                href="/dashboard/vat"
+                className={cn(navigableFigure, "group flex items-start justify-between gap-4")}
+              >
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-medium">
+                    {vatRefundDue > 0 ? "VAT refund due from HMRC" : "VAT owed to HMRC"}
+                  </span>
+                  <span className="mt-0.5 block text-[11.5px] text-muted-foreground transition-colors group-hover:text-foreground">
+                    Worked out roughly from payments, not invoices.
+                    {data.vat.leftOutCount > 0 &&
+                      ` Leaves out ${data.vat.leftOutCount} ${
+                        data.vat.leftOutCount === 1 ? "payment that is" : "payments that are"
+                      } pending or not in an account.`}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "flex-none text-[15px] font-semibold tabular-nums",
+                    vatOwed > 0 && "text-obligation",
+                  )}
+                >
+                  {vatOwed > 0 ? "−" : ""}
+                  {formatCurrency(Math.abs(data.vat.owed))}
+                </span>
+              </Link>
+            </div>
+          )}
         </div>
       </CardContent>
       </Card>

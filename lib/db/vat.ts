@@ -1,8 +1,8 @@
-import { and, desc, eq, gt, gte, isNotNull, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lte, ne, not, notExists, or, sql, type SQL } from "drizzle-orm";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { vatOwed, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
-import { projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
+import { financialAccounts, projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
 import { canUseVat, VatError } from "@/lib/vat";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
@@ -202,7 +202,10 @@ export async function updateVatSettings(
 
 // ─── What is owed ────────────────────────────────────────────────────────────
 
-/** The totals behind what is owed, in pence, from the payments that match. */
+/**
+ * The totals behind what is owed, in pence, from the payments that match. Payments only:
+ * net worth and safe to spend use it because they do not count unpaid invoices as money.
+ */
 async function sumVat(executor: LedgerReader, opening: string, payments: SQL | undefined): Promise<VatTotals> {
   const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${transactions.vatAmount})
     filter (where ${transactions.type} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
@@ -244,6 +247,42 @@ export async function getVatRefundOwed(workspaceId: string, asOf: string) {
     lte(transactions.date, asOf),
   ));
   return fromMinorUnits(Math.max(0, -vatOwed(totals)));
+}
+
+/**
+ * The VAT to take off net worth, or null while VAT is off or has not started. A payment
+ * counts here only if the account balances already reflect it, or money would be counted
+ * twice: paying HMRC would lower what is owed while the cash still showed. So pending
+ * payments are left out, and so is a payment with no account, unless it is from before
+ * every account's opening date, when the opening balances already include it. Archived
+ * accounts are among them, so archiving one never changes what is owed.
+ */
+export async function getVatInNetWorth(workspaceId: string, today: string) {
+  workspaceIdSchema.parse(workspaceId);
+  const [workspace] = await db
+    .select({ startDate: workspaces.vatStartDate, opening: workspaces.vatOpeningBalance })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!workspace?.startDate || workspace.startDate > today) return null;
+
+  const sinceStart = and(eq(transactions.workspaceId, workspaceId), gte(transactions.date, workspace.startDate));
+  const openedByThen = db
+    .select({ id: financialAccounts.id })
+    .from(financialAccounts)
+    .where(and(
+      eq(financialAccounts.workspaceId, workspaceId),
+      lte(financialAccounts.openingDate, transactions.date),
+    ));
+  const inBalances = and(
+    ne(transactions.status, "pending"),
+    or(isNotNull(transactions.accountId), notExists(openedByThen)),
+  )!;
+  const [totals, leftOutCount] = await Promise.all([
+    sumVat(db, workspace.opening, and(sinceStart, inBalances)),
+    db.$count(transactions, and(sinceStart, gt(transactions.vatAmount, "0"), not(inBalances))),
+  ]);
+  return { owed: fromMinorUnits(vatOwed(totals)), leftOutCount };
 }
 
 /** Roughly what to set aside for HMRC, or null while VAT is off. */
