@@ -1,4 +1,5 @@
 import { and, eq, isNotNull } from "drizzle-orm";
+import { exchangeRate } from "@sika/core/foreign-payment";
 import { db } from "@/db/client";
 import {
   accountTransfers,
@@ -42,7 +43,7 @@ import {
 import { StoredObjectOwnershipError } from "./stored-objects";
 
 export const WORKSPACE_EXPORT_FORMAT = "sika-workspace-export";
-export const WORKSPACE_EXPORT_VERSION = 5;
+export const WORKSPACE_EXPORT_VERSION = 6;
 
 /**
  * User-owned, portable records included in a JSON workspace export.
@@ -211,6 +212,9 @@ async function readWorkspaceExport(
       importFingerprint: transactions.importFingerprint,
       createdAt: transactions.createdAt,
       updatedAt: transactions.updatedAt,
+      originalCurrency: transactions.originalCurrency,
+      originalAmount: transactions.originalAmount,
+      feeAmount: transactions.feeAmount,
     }).from(transactions).where(eq(transactions.workspaceId, workspaceId)),
     await tx
       .select()
@@ -276,7 +280,7 @@ async function readWorkspaceExport(
       transactionImportProfiles: importProfileRows,
       transactionRules: ruleRows,
       accountTransfers: transferRows,
-      transactions: transactionRows,
+      transactions: transactionRows.map((row) => ({ ...row, exchangeRate: exchangeRate(row) })),
       transactionReviewEvents: reviewEventRows,
       transactionDocuments: documentRows,
       categories: categoryRows,

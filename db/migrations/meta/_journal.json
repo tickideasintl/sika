@@ -351,6 +351,13 @@
       "when": 1798073676796,
       "tag": "0049_debt_payments_in_transactions",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798097288017,
+      "tag": "0050_foreign_payments",
+      "breakpoints": true
     }
   ]
 }

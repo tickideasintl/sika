@@ -108,6 +108,13 @@ export interface ApiTransaction {
   id: string
   amount: number
   gross_income_amount?: number | null
+  /** What was sent or received, when it was not the workspace currency. */
+  original_currency: string | null
+  original_amount: number | null
+  /** Already included in `amount`. */
+  fee_amount: number | null
+  /** Workspace currency per unit of the original, without the fee. Worked out, never stored. */
+  exchange_rate: number | null
   date: string
   type: TransactionType
   account_id: string | null

@@ -46,11 +46,11 @@ describe("transaction statement", () => {
   it("exports a rectangular CSV with signed amounts, status and spreadsheet-safe text", () => {
     const csv = statementCsv(statement);
     assert.equal(csv, [
-      "date,description,category,account,account_id,direction,type,signed_amount,currency,transaction_id,status,notes",
-      '"2024-02-29","Invoice 1","Food, ""etc.""","Main","account-1","incoming","income","2.30","GBP","income-1","reconciled","Invoice 1"',
-      `"2024-02-29","' =1+1","Food, ""etc.""","Main","account-1","outgoing","expense","-3.50","GBP","expense-1","reconciled","First\nSecond"`,
-      '"2024-02-29","<script>Test</script>","Food, ""etc.""","Main","account-1","outgoing","giving","-0.20","GBP","giving-1","reconciled",""',
-      '"2024-02-29","","Food, ""etc.""","Main","account-1","incoming","income","1.00","USD","income-2","reconciled",""',
+      "date,description,category,account,account_id,direction,type,signed_amount,currency,transaction_id,status,notes,original_currency,original_amount,fee_amount,exchange_rate",
+      '"2024-02-29","Invoice 1","Food, ""etc.""","Main","account-1","incoming","income","2.30","GBP","income-1","reconciled","Invoice 1","","","",""',
+      `"2024-02-29","' =1+1","Food, ""etc.""","Main","account-1","outgoing","expense","-3.50","GBP","expense-1","reconciled","First\nSecond","","","",""`,
+      '"2024-02-29","<script>Test</script>","Food, ""etc.""","Main","account-1","outgoing","giving","-0.20","GBP","giving-1","reconciled","","","","",""',
+      '"2024-02-29","","Food, ""etc.""","Main","account-1","incoming","income","1.00","USD","income-2","reconciled","","","","",""',
       "",
     ].join("\r\n"));
     assert.equal(statementCsv({ ...statement, transactions: [] }), csv.split("\r\n")[0] + "\r\n");

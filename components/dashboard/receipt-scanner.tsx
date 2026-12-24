@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 interface ReceiptData {
   amount: number;
+  currency?: string | null;
   date: string;
   vendor: string;
   category: string;

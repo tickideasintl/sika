@@ -12,6 +12,7 @@ function toTransaction(row: NonNullable<Awaited<ReturnType<typeof txService.getB
     id: row.id,
     amount: Number(row.amount),
     gross_income_amount: row.grossIncomeAmount == null ? null : Number(row.grossIncomeAmount),
+    ...txService.foreignPaymentResponse(row),
     date: row.date,
     type: row.type,
     account_id: row.accountId ?? null,
@@ -81,6 +82,12 @@ export async function PATCH(
       ...(body.amount !== undefined && { amount: body.amount }),
       ...("grossIncomeAmount" in body && { grossIncomeAmount: body.grossIncomeAmount }),
       ...("gross_income_amount" in body && { grossIncomeAmount: body.gross_income_amount }),
+      ...("originalCurrency" in body && { originalCurrency: body.originalCurrency }),
+      ...("original_currency" in body && { originalCurrency: body.original_currency }),
+      ...("originalAmount" in body && { originalAmount: body.originalAmount }),
+      ...("original_amount" in body && { originalAmount: body.original_amount }),
+      ...("feeAmount" in body && { feeAmount: body.feeAmount }),
+      ...("fee_amount" in body && { feeAmount: body.fee_amount }),
       ...(body.date !== undefined && { date: body.date }),
       ...(body.type !== undefined && { type: body.type }),
       ...("accountId" in body && { accountId: body.accountId }),
@@ -121,7 +128,10 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    if (error instanceof txService.GivingAttributionError) {
+    if (
+      error instanceof txService.GivingAttributionError ||
+      error instanceof txService.ForeignPaymentError
+    ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof RecurringMoneyConstraintError) {

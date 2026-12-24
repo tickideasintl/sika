@@ -21,6 +21,9 @@ function getCurrencyFormatter(currency: string) {
   const formatter = new Intl.NumberFormat("en-GB", {
     style: "currency",
     currency,
+    // The ledger keeps two decimal places whatever the currency, so show them all.
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   })
   currencyFormatters.set(currency, formatter)
   return formatter

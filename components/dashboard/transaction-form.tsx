@@ -15,6 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  draftHomeAmount,
+  EMPTY_FOREIGN_PAYMENT,
+  type ForeignPaymentDraft,
+  ForeignPaymentFields,
+} from "./foreign-payment-fields";
 import { ReceiptScanner } from "./receipt-scanner";
 import { ClientPicker, NO_CLIENT } from "./clients/client-picker";
 import {
@@ -24,10 +30,11 @@ import {
 } from "./giving/giving-picker";
 import { GivingSupportingDocuments } from "./giving/giving-supporting-documents";
 import { useToast } from "@/hooks/use-toast";
-import { useApiQuery, apiFetch } from "@/hooks/use-api";
+import { useApiQuery, apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
+import { currencySymbol } from "@/lib/foreign-payment";
 import { moneyTypeTone } from "@/lib/money-type";
-import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, type ReceiptImageNotKept } from "@/lib/receipt-scan";
+import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn } from "@/lib/utils";
 import type {
@@ -68,6 +75,7 @@ interface ApiCategory {
 
 interface ReceiptScanResult {
   amount?: number;
+  currency?: string | null;
   date?: string;
   vendor?: string;
   category?: string;
@@ -94,6 +102,7 @@ export function TransactionForm({
   defaultMode = "manual",
 }: TransactionFormProps) {
   const { toast } = useToast();
+  const homeCurrency = useWorkspaceCurrency();
   // Gate lookups on `open` so mounted-but-closed forms in page headers never
   // fire extra API requests on every dashboard navigation.
   const { data: catData } = useApiQuery<{ categories: ApiCategory[] }>(
@@ -116,6 +125,7 @@ export function TransactionForm({
   const categoryErrorId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
+  const originalAmountInput = useRef<HTMLInputElement>(null);
   const categoryTrigger = useRef<HTMLButtonElement>(null);
   const [mode, setMode] = useState<"manual" | "scan">(defaultMode);
   const [receiptStorageId, setReceiptStorageId] = useState<string | null>(null);
@@ -123,6 +133,7 @@ export function TransactionForm({
   const [hasScannedReceipt, setHasScannedReceipt] = useState(false);
   const [formData, setFormData] = useState({
     amount: "",
+    foreign: null as ForeignPaymentDraft | null,
     grossIncomeAmount: "",
     date: localDateString(),
     type: defaultType,
@@ -138,6 +149,17 @@ export function TransactionForm({
     tags: "",
   });
 
+  const { foreign } = formData;
+  const { data: lastCurrencyData } = useApiQuery<{ currency: string | null }>(
+    open && foreign ? "/api/transactions/last-original-currency" : null,
+  );
+  const lastCurrency = lastCurrencyData?.currency ?? null;
+  const originalCurrency = foreign?.currency ||
+    (lastCurrency && lastCurrency !== homeCurrency ? lastCurrency : homeCurrency === "USD" ? "EUR" : "USD");
+  const homeAmount = foreign?.rate ? draftHomeAmount(foreign) : formData.amount;
+  // An amount worked out from a rate is a guess until the real one is entered.
+  const status: TransactionStatus = foreign?.rate ? "pending" : formData.status;
+
   const todayDate = localDateString();
   const yesterdayDate = localDateOffsetString(-1);
 
@@ -150,6 +172,14 @@ export function TransactionForm({
     if (transaction) {
       setFormData({
         amount: transaction.amount.toString(),
+        foreign: transaction.original_currency
+          ? {
+              ...EMPTY_FOREIGN_PAYMENT,
+              currency: transaction.original_currency,
+              amount: transaction.original_amount?.toString() ?? "",
+              fee: transaction.fee_amount?.toString() ?? "",
+            }
+          : null,
         grossIncomeAmount: transaction.gross_income_amount?.toString() ?? "",
         date: transaction.date,
         type: transaction.type,
@@ -171,6 +201,7 @@ export function TransactionForm({
 
     setFormData({
       amount: "",
+      foreign: null,
       grossIncomeAmount: "",
       date: localDateString(),
       type: defaultType,
@@ -204,14 +235,19 @@ export function TransactionForm({
   const handleScanComplete = (data: ReceiptScanResult) => {
     const expenseCategories = categories?.filter((cat) => cat.type === "expense") ?? [];
     const scannedCategory = expenseCategories.find((cat) => cat.name === data.category);
+    const scanned = scannedAmounts(data, homeCurrency);
     setFormData((current) => {
       // A second scan replaces the first, so its gaps must not inherit the first receipt's details.
       const prev = hasScannedReceipt
-        ? { ...current, amount: "", date: localDateString(), category: "", payee: "" }
+        ? { ...current, amount: "", foreign: null, date: localDateString(), category: "", payee: "" }
         : current;
       return {
         ...prev,
-        amount: data.amount ? data.amount.toString() : prev.amount,
+        // Details typed before the scan must not outlive a total they do not belong to.
+        amount: scanned.amount || (scanned.original || scanned.unreadCurrency ? "" : prev.amount),
+        foreign: scanned.original
+          ? { ...EMPTY_FOREIGN_PAYMENT, ...scanned.original }
+          : scanned.amount || scanned.unreadCurrency ? null : prev.foreign,
         date: data.date || prev.date,
         type: "expense",
         category: scannedCategory?.name ??
@@ -220,6 +256,12 @@ export function TransactionForm({
       };
     });
     setHasScannedReceipt(true);
+    if (scanned.unreadCurrency) {
+      toast({
+        title: "Check the amount",
+        description: `The receipt's currency, ${scanned.unreadCurrency}, was not recognised. Enter the total yourself.`,
+      });
+    }
 
     const storageId = data.storageId ?? data.receiptUrl;
     setReceiptStorageId(storageId ?? null);
@@ -228,10 +270,14 @@ export function TransactionForm({
   };
 
   const saveTransaction = async (keepOpenForAnother: boolean) => {
-    const amount = Number.parseFloat(formData.amount);
+    const amount = Number.parseFloat(homeAmount);
     if (Number.isNaN(amount) || amount <= 0) {
-      toast({ title: "Error", description: "Enter a valid amount", variant: "destructive" });
-      amountInput.current?.focus();
+      toast({
+        title: "Error",
+        description: foreign?.rate ? "Enter a valid amount and rate" : "Enter a valid amount",
+        variant: "destructive",
+      });
+      (foreign?.rate ? originalAmountInput : amountInput).current?.focus();
       return;
     }
 
@@ -246,13 +292,20 @@ export function TransactionForm({
     try {
       const payload = {
         amount,
+        ...(foreign
+          ? {
+              originalCurrency,
+              originalAmount: Number(foreign.amount),
+              feeAmount: foreign.fee ? Number(foreign.fee) : null,
+            }
+          : transaction?.original_currency && { originalCurrency: null, originalAmount: null, feeAmount: null }),
         ...(formData.type === "income" && {
           grossIncomeAmount: formData.grossIncomeAmount ? Number(formData.grossIncomeAmount) : null,
         }),
         date: formData.date,
         type: formData.type,
         accountId: formData.accountId === NO_ACCOUNT ? null : formData.accountId,
-        status: formData.status,
+        status,
         ...(transaction && { needsReview: false }),
         ...(transaction && {
           assignedToUserId:
@@ -313,6 +366,7 @@ export function TransactionForm({
         setFormData((prev) => ({
           ...prev,
           amount: "",
+          foreign: prev.foreign && { ...EMPTY_FOREIGN_PAYMENT, currency: originalCurrency },
           grossIncomeAmount: "",
           payee: "",
           notes: "",
@@ -377,6 +431,9 @@ export function TransactionForm({
                           return {
                             ...prev,
                             type: option.value,
+                            foreign: prev.foreign && option.value === "income"
+                              ? { ...prev.foreign, fee: "" }
+                              : prev.foreign,
                             category: "",
                             givingRecipientId: NO_GIVING_RECIPIENT,
                             givingDesignationId: NO_GIVING_DESIGNATION,
@@ -398,7 +455,11 @@ export function TransactionForm({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="amount">Amount</Label>
+              <Label htmlFor="amount">
+                {foreign
+                  ? `Total that ${formData.type === "income" ? "arrived in" : "left"} your account (${currencySymbol(homeCurrency)})`
+                  : "Amount"}
+              </Label>
               <Input
                 ref={amountInput}
                 id="amount"
@@ -410,11 +471,68 @@ export function TransactionForm({
                 autoFocus={!transaction}
                 enterKeyHint="next"
                 className="h-12 text-lg font-semibold tabular-nums"
-                value={formData.amount}
+                value={homeAmount}
+                readOnly={Boolean(foreign?.rate)}
                 onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
                 required
               />
+              {foreign?.rate ? (
+                <p className="text-xs text-muted-foreground">
+                  Worked out from the rate. Saved as pending until you enter the real total.
+                </p>
+              ) : foreign && transaction?.status === "pending" ? (
+                <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                  <p>
+                    {formData.status === "pending"
+                      ? "Pending. Enter the real total once your account shows it."
+                      : "Will be marked as cleared when you save."}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-8 px-0 text-xs"
+                    onClick={() => setFormData((prev) => ({
+                      ...prev,
+                      status: prev.status === "pending" ? "cleared" : "pending",
+                    }))}
+                  >
+                    {formData.status === "pending" ? "This is the real total" : "Keep it pending"}
+                  </Button>
+                </div>
+              ) : null}
+              {!foreign && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-8 px-0 text-muted-foreground"
+                  onClick={() => {
+                    setFormData((prev) => ({ ...prev, foreign: EMPTY_FOREIGN_PAYMENT }));
+                    requestAnimationFrame(() => originalAmountInput.current?.focus());
+                  }}
+                >
+                  {formData.type === "income" ? "Received in another currency?" : "Paid in another currency?"}
+                </Button>
+              )}
             </div>
+
+            {foreign && (
+              <ForeignPaymentFields
+                draft={foreign}
+                onChange={(draft) => setFormData((prev) => ({ ...prev, foreign: draft }))}
+                onRemove={() => {
+                  setFormData((prev) => ({ ...prev, foreign: null }));
+                  requestAnimationFrame(() => amountInput.current?.focus());
+                }}
+                currency={originalCurrency}
+                lastCurrency={lastCurrency}
+                homeCurrency={homeCurrency}
+                homeAmount={homeAmount}
+                type={formData.type}
+                amountInput={originalAmountInput}
+              />
+            )}
 
             {formData.type === "income" && (
               <details open={formData.grossIncomeAmount ? true : undefined} className="text-sm">
@@ -626,11 +744,11 @@ export function TransactionForm({
                   <div className="space-y-2">
                     <Label>Status</Label>
                     <Select
-                      value={formData.status}
+                      value={status}
                       onValueChange={(value: TransactionStatus) =>
                         setFormData((prev) => ({ ...prev, status: value }))
                       }
-                      disabled={transaction?.status === "reconciled"}
+                      disabled={transaction?.status === "reconciled" || Boolean(foreign?.rate)}
                     >
                       <SelectTrigger aria-label="Transaction status">
                         <SelectValue />
