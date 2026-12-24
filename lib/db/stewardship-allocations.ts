@@ -196,6 +196,15 @@ export async function reverseGiftFulfillments(tx: AllocationWriter, gift: Transa
   })));
 }
 
+/** Undo what a transaction set aside or fulfilled, before it is removed. */
+export async function releaseReserves(tx: AllocationWriter, transaction: Transaction) {
+  if (transaction.type === "income") {
+    await syncIncomeAllocation(tx, { ...transaction, status: "pending" }, "adjustment", "Income removed");
+  } else if (transaction.type === "giving") {
+    await reverseGiftFulfillments(tx, transaction);
+  }
+}
+
 function givingBucket(bucket: Bucket) {
   return bucket.isGivingReserve || bucket.isTithe;
 }

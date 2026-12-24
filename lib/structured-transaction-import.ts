@@ -2,7 +2,9 @@ import { XMLParser } from "fast-xml-parser";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { transactionCreateSchema } from "@/lib/db/validation";
 import { checkCurrencies, readFileAmount, UnreadableAmountError } from "@/lib/file-currency";
+import { likelyDateOrder, readFileDates, type DateOrder, type FileDates } from "@/lib/file-dates";
 import {
+  describeDates,
   summarizeCurrencies,
   type TransactionImportAnalysis,
   type TransactionImportPreviewRow,
@@ -22,12 +24,17 @@ interface Candidate {
   notes: string | null;
   externalId: string | null;
   source: Record<string, string>;
+  /** Why the date could not be read. */
+  dateProblem?: string;
 }
+
+/** OFX and CAMT.053 fix the order of a date, so there is nothing to ask. */
+const DEFINED_DATES: FileDates = readFileDates([], { fallback: "day" });
 
 function validateCandidates(
   candidates: Candidate[],
   currency: string,
-  { definedPoint = false } = {},
+  { definedPoint = false, dates = describeDates(DEFINED_DATES, []) } = {},
 ): TransactionImportAnalysis {
   const previewRows: TransactionImportPreviewRow[] = candidates.map((candidate) => {
     let signedAmount = 0;
@@ -40,7 +47,7 @@ function validateCandidates(
       unreadable = error.message;
     }
     const check = checkCurrencies([candidate.currency, ...currencies], currency);
-    const refused = check.foreign ? `In ${check.foreign}, not ${currency}` : unreadable;
+    const refused = check.foreign ? `In ${check.foreign}, not ${currency}` : unreadable ?? candidate.dateProblem;
     if (refused) {
       return {
         lineNumber: candidate.lineNumber,
@@ -87,6 +94,8 @@ function validateCandidates(
     row.normalized ? [{ lineNumber: row.lineNumber, ...row.normalized }] : [],
   );
   return {
+    layout: null,
+    dates,
     headers: [],
     mappings: {},
     requiredFields: [],
@@ -168,17 +177,7 @@ export function analyzeOfxImport(text: string, currency: string = DEFAULT_CURREN
   );
 }
 
-function qifDate(value: string) {
-  const normalized = value.trim().replace(/\s+/g, "").replace(/'/g, "/");
-  const iso = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
-  const local = normalized.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
-  if (!local) return normalized;
-  const year = local[3].length === 2 ? `20${local[3]}` : local[3];
-  return `${year}-${local[1].padStart(2, "0")}-${local[2].padStart(2, "0")}`;
-}
-
-export function analyzeQifImport(text: string, currency: string = DEFAULT_CURRENCY) {
+export function analyzeQifImport(text: string, currency: string = DEFAULT_CURRENCY, dateOrder?: DateOrder) {
   const records = text
     .split(/^\^\s*$/m)
     .map((record) =>
@@ -192,6 +191,8 @@ export function analyzeQifImport(text: string, currency: string = DEFAULT_CURREN
   if (records.length === 0) throw new Error("No transactions found in QIF file");
   const field = (record: string, prefix: string) =>
     record.split(/\r?\n/).find((line) => line.startsWith(prefix))?.slice(prefix.length).trim() ?? "";
+  const rawDates = records.map((record) => field(record, "D"));
+  const dates = readFileDates(rawDates, { chosen: dateOrder, fallback: likelyDateOrder(currency) });
   return validateCandidates(
     records.map((record, index) => {
       const payee = field(record, "P");
@@ -200,7 +201,8 @@ export function analyzeQifImport(text: string, currency: string = DEFAULT_CURREN
         lineNumber: index + 1,
         amount: field(record, "T"),
         currency: null,
-        date: qifDate(field(record, "D")),
+        date: dates.read(rawDates[index]) ?? rawDates[index],
+        ...(!dates.read(rawDates[index]) && { dateProblem: dates.problem(rawDates[index]) }),
         payee: payee || null,
         notes: notes || null,
         externalId: field(record, "N") || null,
@@ -208,6 +210,8 @@ export function analyzeQifImport(text: string, currency: string = DEFAULT_CURREN
       };
     }),
     currency,
+    // Sika used to read every QIF date month first, so earlier imports may hold swapped dates.
+    { dates: describeDates(dates, rawDates.map((raw, index) => [index + 1, raw])) },
   );
 }
 
@@ -278,8 +282,9 @@ export function analyzeStructuredTransactionImport(
   textContent: string,
   format: StructuredTransactionImportFormat,
   currency: string,
+  dateOrder?: DateOrder,
 ) {
   if (format === "ofx") return analyzeOfxImport(textContent, currency);
-  if (format === "qif") return analyzeQifImport(textContent, currency);
+  if (format === "qif") return analyzeQifImport(textContent, currency, dateOrder);
   return analyzeCamt053Import(textContent, currency);
 }

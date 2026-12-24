@@ -2,7 +2,7 @@
 
 import { formatCalendarDate } from "@/lib/civil-date";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, CheckCheck, FileText, ListFilter, Pencil, Search, Trash2, TrendingUp } from "lucide-react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CheckCheck, FileText, ListFilter, Pencil, Search, Trash2, TrendingUp } from "lucide-react";
 import type {
   ApiFinancialAccount,
   ApiGivingRecipient,
@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ChangeToTransferDialog } from "./change-to-transfer-dialog";
 import { ForeignPaymentDetails } from "./foreign-payment-details";
 import { TransactionForm } from "./transaction-form";
 import { VatDialog } from "./vat/vat-dialog";
@@ -80,7 +81,7 @@ interface TransactionListProps {
  * Tailwind scans source for literal class strings, so a built-up
  * `grid-cols-[...]` would never be compiled.
  */
-const TX_COLUMNS = "minmax(0,1fr) 130px 100px 110px 84px";
+const TX_COLUMNS = "minmax(0,1fr) 130px 100px 110px 128px";
 
 export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const { toast } = useToast();
@@ -120,6 +121,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
 
   const [selectedTransaction, setSelectedTransaction] = useState<ApiTransaction | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [transferring, setTransferring] = useState<ApiTransaction | null>(null);
   const [foreignDetails, setForeignDetails] = useState<ApiTransaction | null>(null);
   const [vatPayment, setVatPayment] = useState<ApiTransaction | null>(null);
 
@@ -752,6 +754,19 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                       </span>
 
                       <span className="col-span-2 flex items-center justify-end gap-1 xl:col-auto">
+                        {accounts.length > 1 && (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-10"
+                            aria-label={`Change ${transaction.payee || transaction.category} to a transfer`}
+                            title="Change to a transfer"
+                            onClick={() => setTransferring(transaction)}
+                          >
+                            <ArrowLeftRight className="size-3.5" />
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="icon"
@@ -811,6 +826,15 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
       <ForeignPaymentDetails transaction={foreignDetails} onClose={() => setForeignDetails(null)} />
       {vatPayment && (
         <VatDialog payment={vatPayment} onClose={() => setVatPayment(null)} onSaved={() => loadPage(page)} />
+      )}
+
+      {transferring && (
+        <ChangeToTransferDialog
+          transaction={transferring}
+          accounts={accounts}
+          onClose={() => setTransferring(null)}
+          onChanged={() => loadPage(transactions.length <= 1 && page > 0 ? page - 1 : page)}
+        />
       )}
 
       <TransactionForm

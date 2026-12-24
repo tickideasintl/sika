@@ -1,6 +1,9 @@
+import { fitsDecimals, isOriginalCurrency, originalCurrencyDecimals } from "@sika/core/foreign-payment";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { transactionCreateSchema } from "@/lib/db/validation";
 import { checkCurrencies, currencyInHeading, namesOneCurrency, readFileAmount, UnreadableAmountError, type FileAmount } from "@/lib/file-currency";
+import { likelyDateOrder, readFileDates, type DateOrder, type FileDates } from "@/lib/file-dates";
+import { findImportLayout, type ImportLayout } from "@/lib/import-layouts";
 
 export type TransactionImportField =
   | "date"
@@ -12,7 +15,16 @@ export type TransactionImportField =
   | "payee"
   | "notes"
   | "tags"
-  | "externalId";
+  | "externalId"
+  | "originalCurrency"
+  | "originalAmount"
+  | "includedFee"
+  | "addedFee";
+
+export const TRANSACTION_IMPORT_FIELDS: TransactionImportField[] = [
+  "date", "amount", "debit", "credit", "type", "category", "payee", "notes", "tags", "externalId",
+  "originalCurrency", "originalAmount", "includedFee", "addedFee",
+];
 
 export const UNMAPPED_IMPORT_COLUMN = "__unmapped__";
 
@@ -44,9 +56,25 @@ export interface TransactionImportValidatedRow {
   tags: string[];
   externalId: string | null;
   receiptStorageId: null;
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  feeAmount?: number | null;
+  /** The fee inside `amount`, in the home currency. A transfer moves the rest. */
+  fee?: number;
+}
+
+export interface TransactionImportDates extends Pick<FileDates, "order" | "ambiguous" | "mixed" | "example"> {
+  /**
+   * What a row's date would be with day and month swapped, by line number. Rows
+   * imported before under the other reading are recognised by it.
+   */
+  swapped: Record<number, string>;
 }
 
 export interface TransactionImportAnalysis {
+  /** The known file this looks like, if any. */
+  layout: string | null;
+  dates: TransactionImportDates;
   headers: string[];
   mappings: TransactionImportMapping;
   requiredFields: TransactionImportField[];
@@ -100,6 +128,11 @@ const HEADER_ALIASES: Record<TransactionImportField, string[]> = {
   notes: ["notes", "note", "description", "memo", "details"],
   tags: ["tags", "labels", "tag"],
   externalId: ["transaction id", "transaction reference", "bank id", "external id"],
+  originalCurrency: ["original currency", "foreign currency", "local currency"],
+  originalAmount: ["original amount", "foreign amount", "local amount"],
+  // Headings rarely say whether a fee is inside the amount, so nobody's is guessed.
+  includedFee: [],
+  addedFee: [],
 };
 
 function normalizeHeader(value: string) {
@@ -153,7 +186,7 @@ function parseTags(value: string) {
     .filter(Boolean);
 }
 
-const CURRENCY_COLUMNS = ["currency", "ccy", "account currency", "statement currency"];
+const CURRENCY_COLUMNS = ["currency", "ccy", "account currency", "statement currency", "payment currency"];
 
 /** The column naming the currency of an amount column, preferring its own pair ("Source amount" and "Source currency"). */
 function currencyColumnFor(headers: string[], amountHeader: string) {
@@ -186,7 +219,29 @@ export function inferMappings(headers: string[]): TransactionImportMapping {
     }
   }
 
+  // One without the other says nothing about a payment.
+  if (!mappings.originalCurrency || !mappings.originalAmount) {
+    delete mappings.originalCurrency;
+    delete mappings.originalAmount;
+  }
   return mappings;
+}
+
+/** The columns of a known file, leaving out any this version of it does not have. */
+function layoutMappings(layout: ImportLayout, headers: string[]) {
+  const mappings: TransactionImportMapping = Object.fromEntries(
+    Object.entries(layout.mapping).filter(([, header]) => header === null || headers.includes(header)),
+  );
+  if (!mappings.originalCurrency || !mappings.originalAmount) {
+    mappings.originalCurrency = null;
+    mappings.originalAmount = null;
+    mappings.includedFee = null;
+  }
+  return mappings;
+}
+
+function isTransactionType(value: string) {
+  return ["expense", "giving", "income"].includes(value.trim().toLowerCase());
 }
 
 function parseCsv(text: string) {
@@ -224,6 +279,50 @@ function mapRow(
   return { source, mapped };
 }
 
+/** The original currency, amount and fee of a row, under the rules for payments typed in by hand. */
+function readForeignPayment(
+  { mapped }: ReturnType<typeof mapRow>,
+  amount: number,
+  fee: number,
+  currency: string,
+): { payment: Pick<TransactionImportValidatedRow, "originalCurrency" | "originalAmount" | "feeAmount">; error?: string } {
+  const originalCurrency = mapped.originalCurrency?.trim().toUpperCase() ?? "";
+  const rawAmount = /[1-9]/.test(mapped.originalAmount ?? "") ? mapped.originalAmount!.trim() : "";
+  // A payment in the home currency is not a foreign one, whatever else the file repeats about it.
+  if (originalCurrency === currency || (!originalCurrency && !rawAmount)) return { payment: {} };
+  const refuse = (error: string) => ({ payment: {}, error });
+  if (!originalCurrency || !rawAmount) {
+    return refuse("The original currency and original amount must both be filled in");
+  }
+  if (!isOriginalCurrency(originalCurrency)) {
+    return refuse(`“${mapped.originalCurrency!.trim()}” is not a currency code Sika recognises`);
+  }
+  const decimals = originalCurrencyDecimals(originalCurrency);
+  try {
+    const read = readFileAmount(rawAmount, { decimals });
+    const { foreign } = checkCurrencies(read.currencies, originalCurrency);
+    if (foreign) return refuse(`The original amount is in ${foreign}, not ${originalCurrency}`);
+    const originalAmount = Math.abs(read.value);
+    if (!fitsDecimals(originalAmount, decimals)) {
+      return refuse(`The original amount has too many decimal places for ${originalCurrency}`);
+    }
+    if (fee >= amount && fee > 0) return refuse("The fee must be less than the full amount");
+    return { payment: { originalCurrency, originalAmount, ...(fee > 0 && { feeAmount: fee }) } };
+  } catch (error) {
+    if (!(error instanceof UnreadableAmountError)) throw error;
+    return refuse(error.message);
+  }
+}
+
+/** The currencies a file names for a fee, in its heading or in a column of its own. */
+function feeCurrencies(headers: string[], source: Record<string, string>, feeHeader: string) {
+  const heading = currencyInHeading(feeHeader);
+  if (heading && namesOneCurrency(heading)) return [heading];
+  const own = `${normalizeHeader(feeHeader)} currency`;
+  const column = headers.find((header) => normalizeHeader(header) === own) ?? currencyColumnFor(headers, feeHeader);
+  return [heading, column === undefined ? null : source[column]];
+}
+
 interface MappedRowResult {
   row?: Omit<TransactionImportValidatedRow, "lineNumber">;
   errors: string[];
@@ -235,9 +334,14 @@ function validateMappedRow(
   headers: string[],
   values: string[],
   mappings: TransactionImportMapping,
-  { source, mapped }: ReturnType<typeof mapRow>,
+  row: ReturnType<typeof mapRow>,
   currency: string,
+  dates: FileDates,
+  layout: ImportLayout | null,
 ): MappedRowResult {
+  const { source, mapped } = row;
+  const notMoved = layout?.notMoved?.(source);
+  if (notMoved) return { errors: [notMoved] };
   const errors: string[] = [];
 
   if (!mapped.date?.trim()) {
@@ -305,6 +409,36 @@ function validateMappedRow(
     inferredType = debit > 0 ? "expense" : "income";
   }
 
+  let addedFee = 0;
+  if (/[1-9]/.test(mapped.addedFee ?? "")) {
+    try {
+      const fee = readFileAmount(mapped.addedFee!);
+      const { foreign } = checkCurrencies([...fee.currencies, ...feeCurrencies(headers, source, mappings.addedFee!)], currency);
+      if (foreign) return { errors: [`The fee is in ${foreign}, not ${currency}`], ...stated };
+      if (fee.value < 0) return { errors: ["The fee is below zero, so the total could not be worked out"], ...stated };
+      if (/[1-9]/.test(mapped.includedFee ?? "")) {
+        return { errors: ["Match a fee that is inside the amount or one on top of it, not both"], ...stated };
+      }
+      addedFee = fee.value;
+    } catch (error) {
+      if (!(error instanceof UnreadableAmountError)) throw error;
+      return { errors: [error.message], ...stated };
+    }
+  }
+
+  let includedFee = 0;
+  if (!addedFee && /[1-9]/.test(mapped.includedFee ?? "")) {
+    try {
+      const fee = readFileAmount(mapped.includedFee!);
+      // A fee in another currency cannot be shown as part of the home amount, which stays right without it.
+      const inHome = !checkCurrencies([...fee.currencies, ...feeCurrencies(headers, source, mappings.includedFee!)], currency).foreign;
+      if (inHome) includedFee = Math.abs(fee.value);
+    } catch (error) {
+      if (!(error instanceof UnreadableAmountError)) throw error;
+      return { errors: [error.message], ...stated };
+    }
+  }
+
   let type: "expense" | "giving" | "income" = inferredType;
   if (mapped.type?.trim()) {
     try {
@@ -314,12 +448,40 @@ function validateMappedRow(
     }
   }
 
+  if (addedFee) {
+    if (amount === 0) type = "expense";
+    amount = Math.round((type === "income" ? amount - addedFee : amount + addedFee) * 100) / 100;
+    if (amount <= 0) return { errors: ["The fee is as large as the amount received"], ...stated };
+  }
+  const total = layout?.totalColumn ? source[layout.totalColumn]?.trim() : "";
+  if (total && mappings.addedFee) {
+    let matches = false;
+    try {
+      matches = Math.round(Math.abs(readFileAmount(total).value) * 100) === Math.round(amount * 100);
+    } catch (error) {
+      if (!(error instanceof UnreadableAmountError)) throw error;
+    }
+    if (!matches) {
+      return { errors: [`The amount and fee do not add up to the file’s total of ${total}`], ...stated };
+    }
+  }
+
+  const date = dates.read(mapped.date ?? "");
+  if (!date) return { errors: [dates.problem(mapped.date ?? "")], ...stated };
+  const fee = addedFee || includedFee;
+  // Money received has already had its fee taken off, so the rate must not take it off again.
+  const { payment, error: paymentError } = readForeignPayment(row, amount, type === "income" ? 0 : fee, currency);
+  if (paymentError) return { errors: [paymentError], ...stated };
+  const payee = [mappings.payee, ...(mappings.payee ? layout?.payeeColumns ?? [] : [])]
+    .map((header) => (header ? source[header]?.trim() : "")).find(Boolean);
+
   const candidate = {
     amount,
-    date: mapped.date?.trim() ?? "",
+    ...payment,
+    date,
     type,
     category: mapped.category?.trim() || "Uncategorized",
-    payee: mapped.payee?.trim() || null,
+    payee: payee || null,
     notes: mapped.notes?.trim() ? mapped.notes.trim() : null,
     tags: mapped.tags?.trim() ? parseTags(mapped.tags) : [],
     externalId: mapped.externalId?.trim() || null,
@@ -341,6 +503,7 @@ function validateMappedRow(
       notes: parsed.data.notes ?? null,
       externalId: candidate.externalId,
       receiptStorageId: null,
+      ...(fee > 0 && { fee }),
     },
     errors: [],
     ...stated,
@@ -351,9 +514,22 @@ export function analyzeTransactionImport(
   text: string,
   mappingOverrides?: TransactionImportMapping,
   currency: string = DEFAULT_CURRENCY,
+  dateOrder?: DateOrder,
 ): TransactionImportAnalysis {
   const { headers, rows } = parseCsv(text);
-  const mappings = { ...inferMappings(headers), ...mappingOverrides };
+  const inferred = inferMappings(headers);
+  const typeColumn = inferred.type ? headers.indexOf(inferred.type) : -1;
+  // Banks use a "Type" column for their own words, such as CARD_PAYMENT.
+  if (typeColumn >= 0 && !rows.some(({ values }) => isTransactionType(values[typeColumn] ?? ""))) {
+    delete inferred.type;
+  }
+  const layout = findImportLayout(headers, rows.map(({ values }) => mapRow(headers, values, {}).source));
+  const mappings = { ...inferred, ...(layout && layoutMappings(layout, headers)), ...mappingOverrides };
+  const dateColumn = mappings.date ? headers.indexOf(mappings.date) : -1;
+  const dates = readFileDates(
+    rows.map(({ values }) => values[dateColumn] ?? ""),
+    { chosen: dateOrder, fallback: layout ? "day" : likelyDateOrder(currency) },
+  );
   const missingRequiredMappings = [
     ...(!mappings.date ? (["date"] as TransactionImportField[]) : []),
     ...(!mappings.amount && !mappings.debit && !mappings.credit
@@ -367,7 +543,7 @@ export function analyzeTransactionImport(
   for (const row of rows) {
     const mappedRow = mapRow(headers, row.values, mappings);
     const { row: validRow, errors, foreignCurrency = null, currencyStated = false } =
-      validateMappedRow(headers, row.values, mappings, mappedRow, currency);
+      validateMappedRow(headers, row.values, mappings, mappedRow, currency, dates, layout);
     const previewRow: TransactionImportPreviewRow = {
       lineNumber: row.lineNumber,
       source: mappedRow.source,
@@ -389,6 +565,10 @@ export function analyzeTransactionImport(
   }
 
   return {
+    layout: layout?.name ?? null,
+    dates: describeDates(dates, dates.ambiguous
+      ? rows.map(({ lineNumber, values }) => [lineNumber, values[dateColumn] ?? ""])
+      : []),
     headers,
     mappings,
     requiredFields: REQUIRED_FIELDS,
@@ -399,6 +579,17 @@ export function analyzeTransactionImport(
     invalidRowCount: previewRows.length - validRows.length,
     missingRequiredMappings,
     ...summarizeCurrencies(previewRows),
+  };
+}
+
+export function describeDates(dates: FileDates, rows: [lineNumber: number, raw: string][]): TransactionImportDates {
+  const { order, ambiguous, mixed, example } = dates;
+  return {
+    order, ambiguous, mixed, example,
+    swapped: Object.fromEntries(rows.flatMap(([lineNumber, raw]) => {
+      const date = dates.other(raw);
+      return date ? [[lineNumber, date]] : [];
+    })),
   };
 }
 

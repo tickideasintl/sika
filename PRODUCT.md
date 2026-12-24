@@ -148,13 +148,21 @@ today; it is a position, not a measured market finding.)*
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
   CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
   another currency, or an amount with more than one reading, are refused; when a file
-  names no currency, the review says which one it will be read as. Transaction
+  names no currency, the review says which one it will be read as. When every date fits
+  both day first and month first, the review shows the reading and lets the user switch.
+  A row can be recorded as a transfer with another account. Sika asks whether a row is
+  the other side of a transfer, or a payment already typed in, and imports nothing until
+  each question is answered. A fee on a transferred row is recorded as spending, apart
+  from the transfer. Column layouts for Wise and Revolut statements are built
+  in but have not been checked against files from either company. Transaction
   rules can set category, tags, client, and reviewed state on future imports.
   Transactions flagged for review can be assigned to a member, and each review change is
   kept as history.
 - Financial accounts: asset and liability accounts, opening and derived balances,
   linked transfers that never enter income/expense/giving reports, statement
-  reconciliation, and account balances included in net worth. Historical
+  reconciliation, and account balances included in net worth. A transaction can be
+  changed to a transfer unless something relies on it, such as recorded VAT, a client, a
+  recurring payment, or a reconciled balance that would move. Historical
   transactions remain explicitly unassigned until the user places them.
 - Categories: 10 default expense, 8 default giving, 8 default income, plus custom,
   color-coded, per workspace.

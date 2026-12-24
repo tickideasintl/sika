@@ -1,5 +1,5 @@
 {
-  "id": "e347ea12-a5e1-4672-8300-17c2f6836765",
+  "id": "c0f24317-519a-4a28-9769-3e069f81cf5f",
   "prevId": "5f3e2384-8325-4c86-ae43-d60aa4c53e3d",
   "version": "7",
   "dialect": "postgresql",
@@ -52,6 +52,18 @@
         },
         "notes": {
           "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_import_fingerprint": {
+          "name": "from_import_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_import_fingerprint": {
+          "name": "to_import_fingerprint",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -131,6 +143,48 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_account_transfers_from_import_fingerprint": {
+          "name": "idx_account_transfers_from_import_fingerprint",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "from_import_fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_account_transfers_to_import_fingerprint": {
+          "name": "idx_account_transfers_to_import_fingerprint",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "to_import_fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4280,547 +4334,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.project_costs": {
-      "name": "project_costs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cost_group": {
-          "name": "cost_group",
-          "type": "project_cost_group",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "planned_amount": {
-          "name": "planned_amount",
-          "type": "numeric(14, 4)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "planned_currency": {
-          "name": "planned_currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "planned_rate": {
-          "name": "planned_rate",
-          "type": "numeric(18, 8)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "vat_mode": {
-          "name": "vat_mode",
-          "type": "project_vat_mode",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'none'"
-        },
-        "vat_rate_basis_points": {
-          "name": "vat_rate_basis_points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "planned_vat_amount": {
-          "name": "planned_vat_amount",
-          "type": "numeric(14, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "share_basis_points": {
-          "name": "share_basis_points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "is_final": {
-          "name": "is_final",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_project_costs_project": {
-          "name": "idx_project_costs_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_project_costs_product": {
-          "name": "idx_project_costs_product",
-          "columns": [
-            {
-              "expression": "product_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "project_costs_workspace_id_workspaces_id_fk": {
-          "name": "project_costs_workspace_id_workspaces_id_fk",
-          "tableFrom": "project_costs",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "project_costs_project_id_projects_id_fk": {
-          "name": "project_costs_project_id_projects_id_fk",
-          "tableFrom": "project_costs",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "project_costs_product_id_project_products_id_fk": {
-          "name": "project_costs_product_id_project_products_id_fk",
-          "tableFrom": "project_costs",
-          "tableTo": "project_products",
-          "columnsFrom": [
-            "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_project_costs_amount": {
-          "name": "chk_project_costs_amount",
-          "value": "\"project_costs\".\"planned_amount\" >= 0"
-        },
-        "chk_project_costs_currency": {
-          "name": "chk_project_costs_currency",
-          "value": "(\"project_costs\".\"planned_currency\" is null) = (\"project_costs\".\"planned_rate\" is null)"
-        },
-        "chk_project_costs_rate": {
-          "name": "chk_project_costs_rate",
-          "value": "\"project_costs\".\"planned_rate\" is null or \"project_costs\".\"planned_rate\" > 0"
-        },
-        "chk_project_costs_share": {
-          "name": "chk_project_costs_share",
-          "value": "\"project_costs\".\"share_basis_points\" between 0 and 10000 and (\"project_costs\".\"share_basis_points\" = 0 or \"project_costs\".\"cost_group\" = 'partners')"
-        },
-        "chk_project_costs_vat_rate": {
-          "name": "chk_project_costs_vat_rate",
-          "value": "(\"project_costs\".\"vat_mode\" in ('plus', 'included')) = (\"project_costs\".\"vat_rate_basis_points\" is not null) and (\"project_costs\".\"vat_rate_basis_points\" is null or \"project_costs\".\"vat_rate_basis_points\" between 0 and 10000)"
-        },
-        "chk_project_costs_vat_amount": {
-          "name": "chk_project_costs_vat_amount",
-          "value": "(\"project_costs\".\"vat_mode\" = 'amount') = (\"project_costs\".\"planned_vat_amount\" is not null) and (\"project_costs\".\"planned_vat_amount\" is null or (\"project_costs\".\"planned_vat_amount\" >= 0 and \"project_costs\".\"planned_vat_amount\" <= \"project_costs\".\"planned_amount\"))"
-        },
-        "chk_project_costs_vat_shape": {
-          "name": "chk_project_costs_vat_shape",
-          "value": "\"project_costs\".\"vat_mode\" <> 'amount' or (\"project_costs\".\"product_id\" is null and \"project_costs\".\"cost_group\" <> 'partners')"
-        },
-        "chk_project_costs_product_group": {
-          "name": "chk_project_costs_product_group",
-          "value": "\"project_costs\".\"product_id\" is null or \"project_costs\".\"cost_group\" = 'production'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.project_products": {
-      "name": "project_products",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quantity": {
-          "name": "quantity",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit_price": {
-          "name": "unit_price",
-          "type": "numeric(14, 4)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "vat_mode": {
-          "name": "vat_mode",
-          "type": "project_vat_mode",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'none'"
-        },
-        "vat_rate_basis_points": {
-          "name": "vat_rate_basis_points",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_project_products_project": {
-          "name": "idx_project_products_project",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "project_products_workspace_id_workspaces_id_fk": {
-          "name": "project_products_workspace_id_workspaces_id_fk",
-          "tableFrom": "project_products",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "project_products_project_id_projects_id_fk": {
-          "name": "project_products_project_id_projects_id_fk",
-          "tableFrom": "project_products",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chk_project_products_quantity": {
-          "name": "chk_project_products_quantity",
-          "value": "\"project_products\".\"quantity\" > 0"
-        },
-        "chk_project_products_price": {
-          "name": "chk_project_products_price",
-          "value": "\"project_products\".\"unit_price\" is null or \"project_products\".\"unit_price\" >= 0"
-        },
-        "chk_project_products_vat": {
-          "name": "chk_project_products_vat",
-          "value": "\"project_products\".\"vat_mode\" <> 'amount' and (\"project_products\".\"vat_mode\" = 'none') = (\"project_products\".\"vat_rate_basis_points\" is null)"
-        },
-        "chk_project_products_vat_rate": {
-          "name": "chk_project_products_vat_rate",
-          "value": "\"project_products\".\"vat_rate_basis_points\" is null or \"project_products\".\"vat_rate_basis_points\" between 0 and 10000"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.projects": {
-      "name": "projects",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "project_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'active'"
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_projects_workspace_name": {
-          "name": "idx_projects_workspace_name",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_projects_workspace_status": {
-          "name": "idx_projects_workspace_status",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_projects_client": {
-          "name": "idx_projects_client",
-          "columns": [
-            {
-              "expression": "client_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "projects_user_id_users_id_fk": {
-          "name": "projects_user_id_users_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "projects_workspace_id_workspaces_id_fk": {
-          "name": "projects_workspace_id_workspaces_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "projects_client_id_clients_id_fk": {
-          "name": "projects_client_id_clients_id_fk",
-          "tableFrom": "projects",
-          "tableTo": "clients",
-          "columnsFrom": [
-            "client_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.push_notification_preferences": {
       "name": "push_notification_preferences",
       "schema": "",
@@ -6905,18 +6418,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "project_cost_id": {
-          "name": "project_cost_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "giving_recipient_id": {
           "name": "giving_recipient_id",
           "type": "text",
@@ -7114,42 +6615,6 @@
           "method": "btree",
           "with": {}
         },
-        "idx_transactions_workspace_project": {
-          "name": "idx_transactions_workspace_project",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_transactions_project_cost": {
-          "name": "idx_transactions_project_cost",
-          "columns": [
-            {
-              "expression": "project_cost_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_transactions_workspace_giving_recipient": {
           "name": "idx_transactions_workspace_giving_recipient",
           "columns": [
@@ -7272,32 +6737,6 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "transactions_project_id_projects_id_fk": {
-          "name": "transactions_project_id_projects_id_fk",
-          "tableFrom": "transactions",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "transactions_project_cost_id_project_costs_id_fk": {
-          "name": "transactions_project_cost_id_project_costs_id_fk",
-          "tableFrom": "transactions",
-          "tableTo": "project_costs",
-          "columnsFrom": [
-            "project_cost_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "transactions_giving_recipient_id_giving_recipients_id_fk": {
           "name": "transactions_giving_recipient_id_giving_recipients_id_fk",
           "tableFrom": "transactions",
@@ -7351,15 +6790,7 @@
         },
         "chk_transactions_vat_settlement": {
           "name": "chk_transactions_vat_settlement",
-          "value": "not \"transactions\".\"vat_settlement\" or (\"transactions\".\"vat_amount\" is not null and \"transactions\".\"vat_amount\" = \"transactions\".\"amount\" and \"transactions\".\"client_id\" is null and \"transactions\".\"project_id\" is null)"
-        },
-        "chk_transactions_project_client": {
-          "name": "chk_transactions_project_client",
-          "value": "\"transactions\".\"project_id\" is null or \"transactions\".\"client_id\" is null"
-        },
-        "chk_transactions_project_type": {
-          "name": "chk_transactions_project_type",
-          "value": "\"transactions\".\"project_id\" is null or \"transactions\".\"type\" <> 'giving'"
+          "value": "not \"transactions\".\"vat_settlement\" or (\"transactions\".\"vat_amount\" is not null and \"transactions\".\"vat_amount\" = \"transactions\".\"amount\" and \"transactions\".\"client_id\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -8029,36 +7460,6 @@
         "monthly",
         "quarterly",
         "yearly"
-      ]
-    },
-    "public.project_cost_group": {
-      "name": "project_cost_group",
-      "schema": "public",
-      "values": [
-        "samples",
-        "production",
-        "shipping",
-        "partners",
-        "other"
-      ]
-    },
-    "public.project_status": {
-      "name": "project_status",
-      "schema": "public",
-      "values": [
-        "active",
-        "finished",
-        "cancelled"
-      ]
-    },
-    "public.project_vat_mode": {
-      "name": "project_vat_mode",
-      "schema": "public",
-      "values": [
-        "none",
-        "plus",
-        "included",
-        "amount"
       ]
     },
     "public.rebill_mode": {
