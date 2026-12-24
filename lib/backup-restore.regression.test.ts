@@ -61,11 +61,11 @@ describe("restoring a backup from an earlier release", { skip }, () => {
     }
   }
 
-  function dump(name: string) {
+  function dump(name: string, extraArgs: string[] = []) {
     const path = join(folder, `${name}.dump`);
     const result = spawnSync(
       process.env.PG_DUMP_BIN || "pg_dump",
-      ["--format=custom", "--no-owner", "--no-privileges", "--file", path],
+      ["--format=custom", "--no-owner", "--no-privileges", "--file", path, ...extraArgs],
       { env: postgresConnection(databaseUrl(name)).env as NodeJS.ProcessEnv, encoding: "utf8" },
     );
     assert.equal(result.status, 0, result.stderr);
@@ -153,11 +153,18 @@ describe("restoring a backup from an earlier release", { skip }, () => {
     }
   });
 
-  it("refuses a 1.0.0 backup that lost one of its own tables", async () => {
+  it("refuses a 1.0.0 backup that lost one of its own tables or its data", async () => {
     const source = await createDatabase("incomplete");
     await migrateTo(source, V1_0_0_MIGRATIONS);
-    await query(databaseUrl(source), "DROP TABLE transactions");
     const target = await createDatabase("incomplete_target");
+    const withoutData = restore(
+      dump(source, ["--exclude-table-data=outgoing_payment_logs"]),
+      target,
+    );
+    assert.equal(withoutData.status, 1);
+    assert.match(withoutData.output, /without the data of these tables: outgoing_payment_logs/);
+
+    await query(databaseUrl(source), "DROP TABLE transactions");
     const result = restore(dump(source), target);
     assert.equal(result.status, 1);
     assert.match(result.output, /missing required tables: transactions/);

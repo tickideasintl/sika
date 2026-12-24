@@ -86,11 +86,15 @@ export function postgresConnection(databaseUrl) {
   return { databaseName, env };
 }
 
-export function assertArchiveToc(toc, requiredTables = REQUIRED_BACKUP_TABLES) {
-  const missing = requiredTables.filter((table) => {
+function tablesWithoutEntry(toc, entry, tables) {
+  return tables.filter((table) => {
     const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return !new RegExp(`\\bTABLE\\s+public\\s+${escaped}\\b`).test(toc);
+    return !new RegExp(`\\b${entry}\\s+public\\s+${escaped}\\b`).test(toc);
   });
+}
+
+export function assertArchiveToc(toc, requiredTables = REQUIRED_BACKUP_TABLES) {
+  const missing = tablesWithoutEntry(toc, "TABLE", requiredTables);
   if (missing.length > 0) {
     throw new Error(`Backup is missing required tables: ${missing.join(", ")}`);
   }
@@ -150,7 +154,12 @@ export async function validateBackupArchive(archivePath) {
     ["--data-only", "--table=__drizzle_migrations", "--file=-", archivePath],
     { capture: true },
   );
-  assertArchiveToc(toc, requiredTablesForJournal(journal));
+  const requiredTables = requiredTablesForJournal(journal);
+  assertArchiveToc(toc, requiredTables);
+  const withoutData = tablesWithoutEntry(toc, "TABLE DATA", requiredTables);
+  if (withoutData.length > 0) {
+    throw new Error(`Backup was made without the data of these tables: ${withoutData.join(", ")}`);
+  }
   await runCommand(pgRestore, ["--file", devNull, archivePath]);
   return { sizeBytes: archive.size };
 }
