@@ -1,11 +1,11 @@
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, not, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lte, ne, not, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { VatBasis, VatQuarterEnds } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { STANDARD_VAT_BASIS_POINTS, vatOwed, type VatMode, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
 import {
-  financialAccounts, invoices, projectCosts, projectProducts, recurringMoneyOccurrences, recurringOutgoings, transactions,
-  workspaces,
+  financialAccounts, invoices, projectCosts, projectProducts, recurringMoneyOccurrences, recurringMoneySettlements,
+  recurringOutgoings, transactions, workspaces,
 } from "@/db/schema";
 import { normaliseRebillVat, type RebillMode } from "@/lib/rebill";
 import { canUseVat, VatError } from "@/lib/vat";
@@ -163,6 +163,13 @@ export async function findPossibleHmrcPayment(
 const recordedVat = (workspaceId: string) =>
   and(eq(transactions.workspaceId, workspaceId), gt(transactions.vatAmount, "0"));
 
+/** What settles an occurrence. One with any payment has been billed. */
+export const settlementsOf = (executor: LedgerReader) =>
+  executor
+    .select({ id: recurringMoneySettlements.id })
+    .from(recurringMoneySettlements)
+    .where(eq(recurringMoneySettlements.occurrenceId, recurringMoneyOccurrences.id));
+
 /** Whether taking VAT away would change what a past payment, a project price or a client's bill comes to, or hide an invoice in use. */
 export async function usesVat(executor: LedgerReader, workspaceId: string) {
   const [payment] = await executor
@@ -195,6 +202,8 @@ export async function usesVat(executor: LedgerReader, workspaceId: string) {
         eq(billed.workspaceId, workspaceId),
         isNotNull(billed.clientId),
         inArray(billed.rebillVatMode, ["plus", "included"]),
+        // A month whose payment was undone bills nothing until it is paid again.
+        billed === recurringMoneyOccurrences ? exists(settlementsOf(executor)) : undefined,
       ))
       .limit(1);
     if (cost) return true;

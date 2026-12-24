@@ -167,6 +167,26 @@ describe("VAT on costs billed to clients", { skip: !process.env.DATABASE_URL }, 
     assert.deepEqual(await totals(w, other.id), [200, 0, 0, 0, 0, -200]);
   });
 
+  it("bills a month paid again after an undo with the VAT chosen since", async () => {
+    const { w, client } = await books();
+    const { body } = await addOutgoing({ name: "Hosting", amount: 100, clientId: client, rebillMode: "at_cost", ...plus });
+    const id = body.id as string;
+    const occurrenceId = recurringMoneyOccurrenceId(id, "2028-10-01");
+    const first = await settle(w, id, "2028-10");
+    await editOutgoing(id, none);
+    assert.deepEqual(await totals(w, client), [100, 120, 20, 0, 120, -100]);
+    await assert.rejects(updateVatSettings(owner, w, { startDate: null }), /a client's bill adds it/);
+
+    await occurrences.settle(w, { action: "unmatch", occurrenceId, transactionId: first });
+    await settle(w, id, "2028-10");
+    assert.deepEqual(await totals(w, client), [100, 100, 0, 0, 100, -100]);
+
+    const part = await pay({ type: "expense", amount: 5, date: "2026-11-02" });
+    await editOutgoing(id, plus);
+    await occurrences.settle(w, { action: "match", occurrenceId, transactionId: part.body.id });
+    assert.deepEqual(await totals(w, client), [105, 105, 0, 0, 105, -105], "a month with a payment keeps its own");
+  });
+
   it("says what a client pays each month, or that it waits for the payment", async () => {
     const { client } = await books();
     await addOutgoing({ name: "A", amount: 12, clientId: client, rebillMode: "fixed", rebillAmount: 15, ...plus });

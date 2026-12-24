@@ -33,7 +33,7 @@ import {
 } from "./validation";
 import { ownerUserId } from "./workspaces";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
-import { type RebillVatInput, resolveRebillVat } from "./vat";
+import { type RebillVatInput, resolveRebillVat, settlementsOf } from "./vat";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -288,13 +288,6 @@ export async function findForPayment(workspaceId: string, transactionId: string)
     .limit(1);
   return row ?? null;
 }
-
-/** What settles an occurrence. One with any payment has been billed. */
-const settlementsOf = (executor: LedgerReader) =>
-  executor
-    .select({ id: recurringMoneySettlements.id })
-    .from(recurringMoneySettlements)
-    .where(eq(recurringMoneySettlements.occurrenceId, recurringMoneyOccurrences.id));
 
 /** The VAT choices on months already paid, by outgoing, so a form can say what a new choice leaves alone. */
 export async function listPaidVat(workspaceId: string) {

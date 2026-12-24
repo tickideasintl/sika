@@ -33,6 +33,7 @@ import { ownerUserId } from "@/lib/db/workspaces";
 import type { ImportAnswers, MatchQuestion } from "@/lib/import-matching";
 import { listPlanVersions, reverseGiftFulfillments, syncIncomeAllocation } from "@/lib/db/stewardship-allocations";
 import { formatUtcDate, getPeriodMonthFromDate } from "@/lib/outgoings-date";
+import { expectsRecovery, normaliseRebillVat } from "@/lib/rebill";
 
 export type MoneyType = "income" | "expense" | "giving";
 export type OccurrenceStatus = "unsettled" | "partial" | "settled" | "overpaid";
@@ -551,7 +552,7 @@ async function materializeOccurrence(
     )
     .limit(1)
     .for("update");
-  if (existing) return existing;
+  if (existing) return withCurrentVat(executor, existing);
   if (reference.periodMonth < getPeriodMonthFromDate(formatUtcDate(now))) {
     throw new RecurringMoneyOccurrenceError(
       "A past Recurring money occurrence must already be recorded",
@@ -632,6 +633,28 @@ async function materializeOccurrence(
     .for("update");
   if (!recorded) throw new RecurringMoneyOccurrenceError("Failed to record occurrence");
   return recorded;
+}
+
+/** A month nobody has paid, or whose payment was undone, is billed with the VAT its schedule says now. */
+async function withCurrentVat(executor: Executor, recorded: RecordedRow): Promise<RecordedRow> {
+  if (!expectsRecovery(recorded.rebillMode)) return recorded;
+  const [paid] = await executor
+    .select({ id: recurringMoneySettlements.id })
+    .from(recurringMoneySettlements)
+    .where(eq(recurringMoneySettlements.occurrenceId, recorded.id))
+    .limit(1);
+  if (paid) return recorded;
+  const [schedule] = await executor
+    .select({ vatMode: recurringOutgoings.rebillVatMode, vatRateBasisPoints: recurringOutgoings.rebillVatRateBasisPoints })
+    .from(recurringOutgoings)
+    .where(eq(recurringOutgoings.id, recorded.recurringMoneyId));
+  const { vatMode, vatRateBasisPoints } = normaliseRebillVat(recorded.rebillMode, schedule);
+  const [current] = await executor
+    .update(recurringMoneyOccurrences)
+    .set({ rebillVatMode: vatMode, rebillVatRateBasisPoints: vatRateBasisPoints })
+    .where(eq(recurringMoneyOccurrences.id, recorded.id))
+    .returning();
+  return current;
 }
 
 async function recordedTotals(executor: Executor, recordedIds: string[]) {

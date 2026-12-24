@@ -419,6 +419,7 @@ export function TransactionForm({
           amount: "",
           foreign: prev.foreign && { ...EMPTY_FOREIGN_PAYMENT, currency: originalCurrency },
           vat: UNCHECKED_VAT,
+          rebillVat: RECHARGE_VAT,
           grossIncomeAmount: "",
           payee: "",
           // Naming the same new cost again would add it twice.
@@ -865,7 +866,14 @@ export function TransactionForm({
                     {!place.projectId && (
                       <ClientPicker
                         value={formData.clientId}
-                        onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}
+                        onChange={(value) => setFormData((prev) => ({
+                          ...prev,
+                          clientId: value,
+                          // A choice made for one client says nothing about the next.
+                          rebillVat: transaction && transaction.type === "expense" && value === transaction.client_id
+                            ? savedRebillVat(transaction)
+                            : RECHARGE_VAT,
+                        }))}
                       />
                     )}
                     {isBilledCost && (
