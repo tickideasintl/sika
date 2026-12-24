@@ -153,14 +153,17 @@ function parseTags(value: string) {
     .filter(Boolean);
 }
 
-const CURRENCY_COLUMNS = ["currency", "ccy", "account currency", "statement currency", "transaction currency"];
+const CURRENCY_COLUMNS = ["currency", "ccy", "account currency", "statement currency"];
 
 /** The column naming the currency of an amount column, preferring its own pair ("Source amount" and "Source currency"). */
 function currencyColumnFor(headers: string[], amountHeader: string) {
   const columns = new Map(headers.map((header) => [normalizeHeader(header).replace(/ code$/, ""), header]));
   const base = normalizeHeader(amountHeader);
   const paired = base.replace(/\b(?:amount|value|total)\b.*$/, "currency");
-  const name = [...(paired === base ? [] : [paired]), ...CURRENCY_COLUMNS].find((item) => columns.has(item));
+  const names = [...(paired === base ? [] : [paired]), ...CURRENCY_COLUMNS];
+  // "Billing amount" is what the account paid, so the transaction's currency is the shop's.
+  if (paired === base || paired === "currency") names.push("transaction currency");
+  const name = names.find((item) => columns.has(item));
   return name === undefined ? undefined : columns.get(name);
 }
 

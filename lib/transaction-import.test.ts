@@ -157,6 +157,16 @@ describe("CSV currencies and amounts", () => {
     assert.equal(pounds.validRows[0].amount, 20);
   });
 
+  it("does not take the currency of the original transaction for that of a billed amount", () => {
+    const read = (heading: string) => analyzeTransactionImport(
+      `Date,${heading},Transaction currency\n2026-06-12,-C$27.00,USD`, { amount: heading }, "CAD",
+    );
+    assert.equal(read("Billing amount ($)").validRows[0].amount, 27);
+    for (const heading of ["Amount", "Transaction amount"]) {
+      assert.deepEqual(read(heading).previewRows[0].errors, ["In USD, not CAD"], heading);
+    }
+  });
+
   it("refuses amounts that could mean something else", () => {
     const result = analyzeTransactionImport(`Date,Amount,Notes
 2026-06-14,"-1.234,56",Decimal comma
