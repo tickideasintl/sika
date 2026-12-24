@@ -24,6 +24,10 @@ export interface Workspace {
   vat_start_date: string | null;
   /** Owed to HMRC on the start date. Below zero when HMRC owed the business. */
   vat_opening_balance: number;
+  /** When VAT counts. Null until the owner says, and it counts when money moves meanwhile. */
+  vat_basis: "invoices" | "payments" | null;
+  /** 0 for quarters ending in March, 1 for April, 2 for May. Null follows the start date. */
+  vat_quarter_ends: 0 | 1 | 2 | null;
   role: "owner" | "editor" | "viewer";
   is_default: boolean;
   created_at: string | null;

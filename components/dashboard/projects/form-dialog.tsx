@@ -54,6 +54,7 @@ export function FormDialog({
   onSubmit,
   onClose,
   extraAction,
+  canSubmit = true,
   children,
 }: {
   title: string;
@@ -65,6 +66,7 @@ export function FormDialog({
   onSubmit: () => boolean;
   onClose: () => void;
   extraAction?: ReactNode;
+  canSubmit?: boolean;
   children: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -92,7 +94,7 @@ export function FormDialog({
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" className="h-11" disabled={saving}>
+            <Button type="submit" className="h-11" disabled={saving || !canSubmit}>
               {saving && <Loader2 className="animate-spin" />}
               {submit}
             </Button>

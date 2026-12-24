@@ -733,7 +733,7 @@ export function AnalyticsCharts() {
             />
             {analytics.safeToSpendBreakdown.vatRefundOwed > 0 && (
               <SummaryRow
-                label="VAT refund HMRC still owes you"
+                label="VAT still to come back to you"
                 value={`−${formatCurrency(analytics.safeToSpendBreakdown.vatRefundOwed)}`}
                 tone="text-obligation"
               />

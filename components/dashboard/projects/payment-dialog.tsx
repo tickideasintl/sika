@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { exchangeRate, homeAmountFromRate } from "@sika/core/foreign-payment";
+import { fromMinorUnits } from "@sika/core/money";
 import { GroupChoice, otherShares, PlannedCostFields, ProfitPreview, withCost } from "@/components/dashboard/projects/cost-dialog";
 import { FieldError, FormDialog, send, TextField, useSave } from "@/components/dashboard/projects/form-dialog";
 import { CurrencyChoice, useProjectMoney, useVatOn } from "@/components/dashboard/projects/price-fields";
@@ -12,8 +13,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useApiQuery } from "@/hooks/use-api";
 import { useDebounce } from "@/hooks/use-debounce";
+import type { InvoiceBooks } from "@/hooks/use-invoices";
 import { formatCalendarDate, localDateString } from "@/lib/civil-date";
 import { currencySymbol, formatOriginalAmount } from "@/lib/foreign-payment";
+import { previewInvoice, unpaidInvoices, vatInvoice } from "@/lib/invoices";
 import { type CostDraft, costBody, type DraftErrors, draftCost, emptyCost, plannedPaymentVat } from "@/lib/project-drafts";
 import { NEW_COST } from "@/lib/project-place";
 import { projectProfit } from "@/lib/project-profit";
@@ -31,6 +34,7 @@ import type {
 } from "@/types";
 
 const NO_ACCOUNT = "__unassigned__";
+const NO_INVOICE = "__none__";
 
 type Tab = "paid" | "have" | "later";
 
@@ -51,6 +55,8 @@ interface PaymentDraft {
   payee: string | null;
   vat: VatDraft | null;
   picked: ApiAttachablePayment | null;
+  /** The invoice it is for. Empty for none. */
+  invoiceId: string | null;
   later: CostDraft;
 }
 
@@ -58,12 +64,15 @@ export function PaymentDialog({
   project,
   defaults,
   kind,
+  books,
   onClose,
   onSaved,
 }: {
   project: ApiProject;
   defaults: ApiProjectDefaults;
   kind: "cost" | "income";
+  /** The workspace's invoices, while VAT counts by them. */
+  books?: InvoiceBooks;
   onClose: () => void;
   onSaved: (group: ProjectCostGroup | null) => void;
 }) {
@@ -82,7 +91,7 @@ export function PaymentDialog({
     group,
     costId,
     currency: project.costs.find((cost) => cost.id === costId)?.planned_currency ?? null,
-    amount: "", home: null, fee: "", category: null, payee: null, vat: null,
+    amount: "", home: null, fee: "", category: null, payee: null, vat: null, invoiceId: null,
   });
   const [draft, setDraft] = useState<PaymentDraft>(() => ({
     tab: "paid", newName: "", date: localDateString(), accountId: null, picked: null, later: emptyCost("production"),
@@ -129,6 +138,28 @@ export function PaymentDialog({
   const vat = draft.vat ?? (have ? pickedVat : null) ??
     (cost || income ? plannedPaymentVat(project, profit, costId) : { choice: "none" as const, own: "" });
 
+  // ─── The invoice it is for, which then sets its VAT ────────────────────────
+  const unpaid = books && tab !== "later" && !currency && !picked?.original_currency
+    ? unpaidInvoices(books.invoices, { projectId: project.id, direction: income ? "sent" : "received", costId })
+    : [];
+  const forInvoice = draft.invoiceId === ""
+    ? null
+    : (unpaid.find((item) => item.invoice.id === draft.invoiceId) ?? unpaid[0])?.invoice ?? null;
+  const paymentId = have && picked ? picked.id : "draft-payment";
+  const covered = books && forInvoice && (have ? picked : Number(draft.amount) > 0)
+    ? previewInvoice(vatInvoice(forInvoice), [paymentId], {
+        invoices: books.invoices,
+        payments: [{
+          id: paymentId, type, amount: have ? picked!.amount : Number(draft.amount),
+          fee_amount: have ? picked!.fee_amount : null, vat_amount: have ? picked!.vat_amount : null,
+          date: have ? picked!.date : draft.date, payee, category, client_name: null, project_id: project.id,
+          project_cost_id: costId,
+        }],
+        startDate: books.vat.start_date,
+      })
+    : null;
+  const invoicedVat = covered?.vat.get(paymentId) ?? null;
+
   // ─── What saving would do ──────────────────────────────────────────────────
   const check = (): {
     errors: DraftErrors;
@@ -157,7 +188,9 @@ export function PaymentDialog({
     if (currency && amount > 0 && !(fee >= 0 && fee < amount)) found.fee = "The fee must be less than what left your account.";
     const checkedVat = currency
       ? { vatAmount: 0, vatSettlement: false }
-      : draftVat(vat, { amount, fee });
+      : forInvoice
+        ? { vatAmount: invoicedVat === null ? null : fromMinorUnits(invoicedVat), vatSettlement: false }
+        : draftVat(vat, { amount, fee });
     if (vatOn && amount > 0 && "error" in checkedVat) found.vat = checkedVat.error;
     const moneyKnown = Object.keys(found).length === 0;
     if (!have && !draft.date) found.date = "Choose a date.";
@@ -179,7 +212,7 @@ export function PaymentDialog({
       projectId: project.id,
       ...(newCost ? { newProjectCost: newCost } : { projectCostId: costId }),
     };
-    const vatFields = vatOn ? checkedVat : {};
+    const vatFields = forInvoice ? { invoiceId: forInvoice.id } : vatOn ? checkedVat : {};
     const payment: ApiProjectPayment = {
       id: "draft-payment", type, cost_id: newCost ? "draft" : costId, amount,
       original_currency: have ? picked!.original_currency : currency,
@@ -389,7 +422,43 @@ export function PaymentDialog({
             />
           ))}
 
-          {vatOn && !currency && (!have || picked) && (
+          {unpaid.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="payment-invoice">Which invoice is it for?</Label>
+              <Select
+                value={forInvoice?.id ?? NO_INVOICE}
+                onValueChange={(next) => change({ invoiceId: next === NO_INVOICE ? "" : next })}
+              >
+                <SelectTrigger id="payment-invoice"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {unpaid.map(({ invoice, left }) => (
+                    <SelectItem key={invoice.id} value={invoice.id}>{invoice.number}, {money.plain(left)} left</SelectItem>
+                  ))}
+                  <SelectItem value={NO_INVOICE}>No invoice yet</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          {books && income && !forInvoice && (
+            <p className="text-xs text-muted-foreground">With no invoice yet, its VAT counts on the day you are paid.</p>
+          )}
+          {forInvoice && covered && (
+            <div aria-live="polite" className="space-y-1.5 text-xs text-muted-foreground tabular-nums">
+              <p>
+                {invoicedVat !== null && `${money.plain(invoicedVat)} of it is VAT, from invoice ${forInvoice.number}. `}
+                {income && (have ? picked!.date : draft.date) < forInvoice.vat_date
+                  ? "It was paid before the invoice was dated, so its VAT counts on the day it was paid."
+                  : "The invoice already counts its VAT."}
+              </p>
+              {covered.spare > 0 && (
+                <p>
+                  {money.plain(covered.spare)} of it is more than invoice {forInvoice.number} has left.
+                  {invoicedVat === null && " Check the VAT in that part on the VAT page."}
+                </p>
+              )}
+            </div>
+          )}
+          {vatOn && !currency && !forInvoice && (!have || picked) && (
             <div>
               <VatFields
                 draft={vat}

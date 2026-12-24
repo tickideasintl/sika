@@ -124,19 +124,28 @@ today; it is a position, not a measured market finding.)*
 - VAT, for a UK business on the standard scheme: off until the owner of a business
   workspace kept in pounds turns it on in Settings, with a start date and what was owed
   to HMRC then. Each payment can record the VAT inside it, where not checked and no VAT
-  are different answers, and payments to and from HMRC have their own mark. The VAT page
-  adds up payments dated from the start date and shows roughly what to set aside, how it
-  was worked out, and which payments need checking. It is a guide based on payments, not
-  a VAT return, and Sika files nothing. Outside HMRC's Cash Accounting Scheme, VAT is
-  normally owed from the invoice, so the page can show less than is owed, and says so.
-  VAT cannot be turned off once recorded or while a project price uses it. Reports,
+  are different answers, and payments to and from HMRC have their own mark. The owner
+  says how VAT is accounted for: by invoice date, or when money moves for HMRC's Cash
+  Accounting Scheme. Payments apply until they do, and invoices stay hidden outside the
+  first. The VAT page shows roughly what to set aside altogether and in each VAT quarter,
+  what counts in it, and which payments need checking. It is a guide, not a VAT return,
+  and Sika files nothing. VAT cannot be turned off once recorded, or while a project
+  price or an invoice uses it. Reports,
   budgets, projected income, safe to spend, and stewardship allocations count each
   payment without its VAT, so payments to and from HMRC count as nothing and a payment
-  nobody has checked counts in full. Safe to spend also takes off a refund HMRC still
-  owes. Account balances, days of runway, matching, statements, client totals, and
+  nobody has checked counts in full. Safe to spend also takes off VAT still to
+  come back. Account balances, days of runway, matching, statements, client totals, and
   amounts still to pay keep the full amount, because they follow the bank. Net worth
   does not show VAT owed. The Flat Rate Scheme, partly exempt sales, and margin schemes
   are not covered.
+- Invoices, while VAT counts by invoice date: a record of one sent or received, with its
+  number, date, total, and VAT, on a project or on none. It decides only when VAT counts
+  and appears in no other figure, because the payment is still the money. Payments are
+  matched to it, in part or across several invoices, and then hold the VAT it gives them.
+  VAT in money received before a sent invoice counts the day it arrived, and a payment
+  with no invoice counts the day it moved. Sika warns when an invoice and a payment look
+  like the same sale and are not matched. It never makes, sends, or chases invoices, and
+  matches nothing by itself.
 - Projects, listed in business workspaces: a job with a price. A project has an optional
   client, what is sold (quantity, supplier price, sale price), other costs in five groups
   (samples, production, shipping and duty, partners, other), and a status of active,
@@ -150,7 +159,7 @@ today; it is a position, not a measured market finding.)*
   every other cost, or both; a share is an estimate until the project is finished and the
   client has paid in full, and is zero on a loss. A payment on a project has no client of
   its own, so project money stays out of the client's totals and statement. Projects hold
-  no stock, payment stages, or invoices.
+  no stock or payment stages, and invoices on one never change its figures.
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
   CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
   another currency, or an amount with more than one reading, are refused; when a file

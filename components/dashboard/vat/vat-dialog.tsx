@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { VatFields } from "@/components/dashboard/vat/vat-fields";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { formatCalendarDate } from "@/lib/civil-date";
 import { formatCurrency } from "@/lib/utils";
 import { draftVat, savedVatDraft } from "@/lib/vat";
-import type { ApiVatPayment } from "@/types";
+import type { ApiUncheckedPayment, ApiVatPayment } from "@/types";
 
 export function savePaymentVat(id: string, vat: { vatAmount?: number | null; vatSettlement: boolean }) {
   return apiFetch(`/api/transactions/${id}`, {
@@ -27,13 +28,23 @@ export function savePaymentVat(id: string, vat: { vatAmount?: number | null; vat
   });
 }
 
+/** VAT chosen for the part of a payment on no invoice, with what its invoices already hold added on. */
+export function withInvoicedVat<Vat extends { vatAmount: number | null }>(vat: Vat, { invoiced_vat }: { invoiced_vat: number }): Vat {
+  return vat.vatAmount === null
+    ? vat
+    : { ...vat, vatAmount: fromMinorUnits(toMinorUnits(vat.vatAmount) + toMinorUnits(invoiced_vat)) };
+}
+
 /** Changes only the VAT, so it also works on reconciled payments, whose other details are locked. */
 export function VatDialog({
   payment,
+  invoiced,
   onClose,
   onSaved,
 }: {
   payment: ApiVatPayment;
+  /** What invoices cover of an unchecked payment, so only the rest is asked about. */
+  invoiced?: Pick<ApiUncheckedPayment, "invoiced_amount" | "invoiced_vat">;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -41,17 +52,21 @@ export function VatDialog({
   const [draft, setDraft] = useState(() => savedVatDraft(payment));
   const [saving, setSaving] = useState(false);
   const name = payment.payee || payment.category;
+  const partly = invoiced && invoiced.invoiced_amount > 0;
+  const amount = partly
+    ? fromMinorUnits(toMinorUnits(payment.amount) - toMinorUnits(invoiced.invoiced_amount))
+    : payment.amount;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const vat = draftVat(draft, { amount: payment.amount, fee: payment.fee_amount });
+    const vat = draftVat(draft, { amount, fee: payment.fee_amount });
     if ("error" in vat) {
       toast({ title: "Check the VAT", description: vat.error, variant: "destructive" });
       return;
     }
     setSaving(true);
     try {
-      await savePaymentVat(payment.id, vat);
+      await savePaymentVat(payment.id, partly ? withInvoicedVat(vat, invoiced) : vat);
       toast({ title: "VAT saved", description: name });
       onSaved();
       onClose();
@@ -73,16 +88,17 @@ export function VatDialog({
           <DialogDescription>
             {formatCalendarDate(payment.date)} · {payment.type === "income" ? "received" : "paid"}{" "}
             {formatCurrency(payment.amount, "GBP")}
+            {partly && ` · only the ${formatCurrency(amount, "GBP")} on no invoice`}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
           <VatFields
             draft={draft}
             onChange={setDraft}
-            amount={payment.amount}
+            amount={amount}
             fee={payment.fee_amount}
             type={payment.type}
-            allowHmrc={!payment.client_id && !payment.project_id && !payment.original_currency}
+            allowHmrc={!partly && !payment.client_id && !payment.project_id && !payment.original_currency}
           />
           <DialogFooter>
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>

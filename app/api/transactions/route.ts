@@ -177,6 +177,7 @@ export async function POST(request: NextRequest) {
       projectId: body.projectId ?? body.project_id,
       projectCostId: body.projectCostId ?? body.project_cost_id,
       newProjectCost: body.newProjectCost,
+      invoiceId: body.invoiceId,
       givingRecipientId: body.givingRecipientId ?? body.giving_recipient_id ?? null,
       givingDesignationId: body.givingDesignationId ?? body.giving_designation_id ?? null,
       notes: body.notes ?? null,

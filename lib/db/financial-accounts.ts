@@ -8,6 +8,7 @@ import {
 } from "@/db/schema";
 import { calculateAccountBalance } from "@/lib/account-balance";
 import { feeFingerprint } from "@/lib/import-matching";
+import { holdInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { releaseReserves } from "./stewardship-allocations";
 import { ownerUserId } from "./workspaces";
@@ -329,7 +330,9 @@ export async function removeTransfer(workspaceId: string, id: string) {
         }
         if (fee.accountId) assertDateIsOpen(await assertInWorkspace(workspaceId, fee.accountId, tx), fee.date);
         await releaseReserves(tx, fee);
+        const settleInvoices = await holdInvoices(tx, workspaceId, fee.id);
         await tx.delete(transactions).where(eq(transactions.id, fee.id));
+        await settleInvoices();
       }
     }
     await tx

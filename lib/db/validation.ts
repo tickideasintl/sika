@@ -556,6 +556,8 @@ export const possibleHmrcPaymentSchema = z.object({
   date: dateStringSchema,
 });
 
+export const vatBasisSchema = z.enum(["invoices", "payments"]);
+
 export const vatSettingsSchema = z.object({
   startDate: boundedDateSchema.nullable(),
   openingBalance: z
@@ -564,6 +566,50 @@ export const vatSettingsSchema = z.object({
     .max(999_999_999_999.99, "That amount is too large")
     .refine((amount) => fitsDecimals(Math.abs(amount), 2), "The amount can have at most 2 decimal places")
     .optional(),
+  basis: vatBasisSchema.nullish(),
+  quarterEnds: z.union([z.literal(0), z.literal(1), z.literal(2)]).nullish(),
+});
+
+const invoiceTextSchema = (name: string, max: number) =>
+  z.string().trim().min(1, `${name} is required`).max(max, `${name} is too long`);
+const invoiceMoneySchema = z
+  .number()
+  .max(999_999_999.99, "That amount is too large")
+  .refine((amount) => fitsDecimals(Math.max(0, amount), 2), "An amount can have at most 2 decimal places");
+
+const invoiceFields = {
+  projectId: idSchema.nullish(),
+  projectCostId: idSchema.nullish(),
+  clientId: idSchema.nullish(),
+  party: invoiceTextSchema("The name", 200),
+  number: invoiceTextSchema("The invoice number", 60),
+  issueDate: boundedDateSchema,
+  /** The day its VAT counts, when that is not the issue date. */
+  vatDate: boundedDateSchema.nullish(),
+  amount: invoiceMoneySchema.positive("The total must be above zero"),
+  vatAmount: invoiceMoneySchema.min(0, "VAT cannot be below zero"),
+  /** Payments to match to it. */
+  paymentIds: z.array(idSchema).max(100).default([]),
+};
+const VAT_WITHIN_TOTAL = { message: "The VAT cannot be more than the total" };
+const vatWithinTotal = ({ amount, vatAmount }: { amount: number; vatAmount: number }) => vatAmount <= amount;
+
+export const invoiceCreateSchema = z
+  .object({
+    ...invoiceFields,
+    direction: z.enum(["sent", "received"]),
+    /** Makes it a credit note, which takes its direction, name and project from the invoice. */
+    creditsInvoiceId: idSchema.nullish(),
+  })
+  .refine(vatWithinTotal, VAT_WITHIN_TOTAL);
+export const invoiceUpdateSchema = z.object(invoiceFields).refine(vatWithinTotal, VAT_WITHIN_TOTAL);
+export const invoiceMatchSchema = z.object({ paymentIds: z.array(idSchema).min(1, "Choose a payment").max(100) });
+export const invoicePaymentsSchema = z.object({
+  direction: z.enum(["sent", "received"]),
+  projectId: idSchema.nullable(),
+  projectCostId: idSchema.nullable(),
+  party: z.string().trim().max(200),
+  search: z.string().trim().max(200),
 });
 
 export const transactionCreateSchema = z.object({
@@ -579,6 +625,8 @@ export const transactionCreateSchema = z.object({
   payee: z.string().trim().max(200).nullish(),
   clientId: idSchema.nullish(),
   ...paymentProjectFields,
+  /** An invoice to match it to. */
+  invoiceId: idSchema.nullish(),
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
   notes: z.string().nullish(),
@@ -603,6 +651,8 @@ export const transactionUpdateSchema = z.object({
   payee: z.string().trim().max(200).nullish(),
   clientId: idSchema.nullish(),
   ...paymentProjectFields,
+  /** An invoice to match it to. */
+  invoiceId: idSchema.nullish(),
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
   notes: z.string().nullish(),

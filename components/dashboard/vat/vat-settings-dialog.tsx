@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { type VatQuarterEnds, vatQuarterEndsFrom } from "@sika/core/invoices";
 import { Segmented } from "@/components/dashboard/vat/segmented";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,13 +15,29 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useWorkspace, type Workspace } from "@/contexts/workspace-context";
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { localDateString } from "@/lib/civil-date";
 import { calendarQuarterStart } from "@/lib/vat";
+import type { VatBasis } from "@/types";
 
-export function saveVatSettings(workspaceId: string, settings: { startDate: string | null; openingBalance?: number }) {
+const QUARTER_ENDS: { value: VatQuarterEnds; label: string }[] = [
+  { value: 0, label: "March, June, September, December" },
+  { value: 1, label: "January, April, July, October" },
+  { value: 2, label: "February, May, August, November" },
+];
+
+export function saveVatSettings(
+  workspaceId: string,
+  settings: {
+    startDate: string | null;
+    openingBalance?: number;
+    basis?: VatBasis | null;
+    quarterEnds?: VatQuarterEnds | null;
+  },
+) {
   return apiFetch(`/api/workspaces/${workspaceId}/vat`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -46,6 +63,10 @@ export function VatSettingsDialog({
   );
   const [owedBy, setOwedBy] = useState<"me" | "hmrc">(workspace.vat_opening_balance < 0 ? "hmrc" : "me");
   const [opening, setOpening] = useState(() => (isOn ? Math.abs(workspace.vat_opening_balance).toFixed(2) : ""));
+  const [basis, setBasis] = useState(workspace.vat_basis);
+  /** Follows the start date until someone chooses. */
+  const [chosenEnds, setChosenEnds] = useState(workspace.vat_quarter_ends);
+  const quarterEnds = chosenEnds ?? (startDate ? vatQuarterEndsFrom(startDate) : 0);
   const [saving, setSaving] = useState(false);
 
   const save = async (event: FormEvent) => {
@@ -56,6 +77,8 @@ export function VatSettingsDialog({
       await saveVatSettings(workspace.id, {
         startDate,
         openingBalance: owedBy === "hmrc" && amount > 0 ? -amount : amount,
+        basis,
+        quarterEnds: chosenEnds,
       });
       toast({ title: isOn ? "VAT settings saved" : "VAT is on" });
       refreshWorkspaces();
@@ -97,6 +120,28 @@ export function VatSettingsDialog({
           ) : (
             <>
               <div className="space-y-1.5">
+                <Segmented<VatBasis | "">
+                  label="VAT counts"
+                  options={[
+                    { value: "invoices", label: "By invoice date" },
+                    { value: "payments", label: "When money moves" },
+                  ]}
+                  value={basis ?? ""}
+                  onChange={(next) => setBasis(next || null)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Choose &ldquo;When money moves&rdquo; only if you use HMRC&apos;s Cash Accounting Scheme.
+                  {basis === null && " Until you choose, Sika counts it when money moves."}
+                </p>
+              </div>
+              {isOn && workspace.vat_basis !== null && basis !== workspace.vat_basis && (
+                <p role="status" className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px]">
+                  <b className="font-semibold">If you have just moved between the two with HMRC,</b> use the first day of
+                  the new way as the date below, and what you owed on that day as the amount. Otherwise Sika recounts
+                  everything since the date. {basis === "payments" && "Your invoices are kept, but hidden."}
+                </p>
+              )}
+              <div className="space-y-1.5">
                 <Label htmlFor="vat-start-date">Count VAT from</Label>
                 <Input
                   id="vat-start-date"
@@ -131,7 +176,25 @@ export function VatSettingsDialog({
                   value={opening}
                   onChange={(event) => setOpening(event.target.value)}
                 />
-                <p className="text-xs text-muted-foreground">Leave it at zero if everything was settled.</p>
+                <p className="text-xs text-muted-foreground">
+                  Leave it at zero if everything was settled.
+                  {basis === "invoices" &&
+                    " Include the VAT on invoices dated before that day, paid or not, and record any that were still unpaid."}
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="vat-quarter-ends">Your VAT quarters end in</Label>
+                <Select
+                  value={String(quarterEnds)}
+                  onValueChange={(value) => setChosenEnds(Number(value) as VatQuarterEnds)}
+                >
+                  <SelectTrigger id="vat-quarter-ends"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {QUARTER_ENDS.map(({ value, label }) => (
+                      <SelectItem key={value} value={String(value)}>{label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2 rounded-xl border border-border/60 bg-secondary/40 p-4 text-sm">
                 <p className="font-semibold">Your other figures leave VAT out</p>
@@ -143,11 +206,10 @@ export function VatSettingsDialog({
                 </p>
               </div>
               <p className="text-xs text-muted-foreground">
-                The VAT page is a guide, not a VAT return, and Sika does not file anything. It counts VAT when the money
-                moves. Unless you use HMRC&apos;s Cash Accounting Scheme, you normally owe it from when you invoice, so the
-                page can show less than you owe. Work out your return from your invoices. Sika does not cover partly
+                The VAT page is a guide, not a VAT return, and Sika does not file anything. It counts only the invoices
+                and payments you record, so work out your return from the invoices themselves. Sika does not cover partly
                 exempt sales, second-hand margin schemes or sales taxed in another country.
-                {!isOn && " Once a payment or a project price has VAT, it cannot be turned off."}
+                {!isOn && " Once a payment, a project price or an invoice uses VAT, it cannot be turned off."}
               </p>
             </>
           )}

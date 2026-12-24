@@ -16,6 +16,7 @@ import {
   transactions,
 } from "@/db/schema";
 import { formatCalendarDate } from "@/lib/civil-date";
+import { invoiceList } from "@/lib/invoices";
 import { formatCurrency } from "@/lib/utils";
 import {
   feeFingerprint,
@@ -27,6 +28,7 @@ import {
   type MatchQuestion,
 } from "@/lib/import-matching";
 import { assertInWorkspace } from "./financial-accounts";
+import { invoicesHolding, holdInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
 import { releaseReserves, syncIncomeAllocation } from "./stewardship-allocations";
 import { idSchema, transferChangeSchema, workspaceIdSchema } from "./validation";
@@ -179,6 +181,7 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
       .innerJoin(projects, eq(transactions.projectId, projects.id))
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.id, ids))),
   ];
+  const invoiced = await invoicesHolding(executor, workspaceId, ids);
   const settled = new Map(settlements.map((row) => [row.id, row]));
   const clientNames = new Map(clientRows.map(({ id, name }) => [id, name]));
   const recipientNames = new Map(recipientRows.map(({ id, name }) => [id, name]));
@@ -187,7 +190,10 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
   const fulfilled = new Set(gifts.map(({ id }) => id));
   for (const row of rows) {
     const payment = settled.get(row.id);
-    const reason = projectNames.has(row.id)
+    const onInvoices = invoiced.get(row.id)?.map(({ number }) => number);
+    const reason = onInvoices
+      ? `It is on ${invoiceList(onInvoices)}. Take it off the invoice${onInvoices.length > 1 ? "s" : ""} first.`
+      : projectNames.has(row.id)
       ? `It is on the project ${projectNames.get(row.id)}. Take it off the project first.`
       : payment
       ? `It is recorded as the ${formatCalendarDate(payment.month, { month: "long", year: "numeric" })} payment for ${payment.name}. Undo that payment first.`
@@ -674,6 +680,7 @@ async function applyMatch(
   // The bank has now confirmed a payment that was waiting to clear.
   const clears = transaction.status === "pending" && (!account?.reconciledAt || date > account.reconciledAt);
   if (transaction.type === "giving" && date !== transaction.date) await releaseReserves(tx, transaction);
+  const settleInvoices = await holdInvoices(tx, workspaceId, transaction.id);
   const [updated] = await tx.update(transactions).set({
     importFingerprint: row.fingerprint,
     date,
@@ -684,6 +691,7 @@ async function applyMatch(
   if (updated.type === "income" && (clears || date !== transaction.date)) {
     await syncIncomeAllocation(tx, updated, "adjustment", "Income matched to a bank file");
   }
+  await settleInvoices();
 }
 
 export interface TransferChange {

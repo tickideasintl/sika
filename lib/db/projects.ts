@@ -304,7 +304,7 @@ function change<Result>(workspaceId: string, work: (tx: LedgerTransaction) => Pr
   });
 }
 
-async function assertProject(executor: LedgerReader, workspaceId: string, id: string) {
+export async function assertProject(executor: LedgerReader, workspaceId: string, id: string) {
   idSchema.parse(id);
   const [row] = await executor
     .select({ id: projects.id })
@@ -566,10 +566,10 @@ export async function addCost(workspaceId: string, projectId: string, input: unk
   });
 }
 
-async function findCost(executor: LedgerReader, projectId: string, id: string) {
+export async function findCost(executor: LedgerReader, projectId: string, id: string) {
   idSchema.parse(id);
   const [row] = await executor
-    .select({ id: projectCosts.id, productId: projectCosts.productId })
+    .select({ id: projectCosts.id, productId: projectCosts.productId, vatMode: projectCosts.vatMode })
     .from(projectCosts)
     .where(and(eq(projectCosts.id, id), eq(projectCosts.projectId, projectId)))
     .limit(1);

@@ -15,10 +15,11 @@ import type { ApiVatPayment } from "@/types";
 import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
 import * as givingRecipientsService from "./giving-recipients";
+import { holdInvoices, matchSavedPayment } from "./invoices";
 import { type PaymentProjectInput, resolvePaymentProject } from "./projects";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import * as transactionRulesService from "./transaction-rules";
-import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
+import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
 import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
@@ -177,6 +178,8 @@ export interface CreateInput extends ForeignPayment, VatInput, PaymentProjectInp
   category: string;
   payee?: string | null;
   clientId?: string | null;
+  /** An invoice to match it to, which then decides its VAT. */
+  invoiceId?: string | null;
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   notes?: string | null;
@@ -196,6 +199,8 @@ export interface UpdateInput extends ForeignPayment, VatInput, PaymentProjectInp
   category?: string;
   payee?: string | null;
   clientId?: string | null;
+  /** An invoice to match it to, which then decides its VAT. */
+  invoiceId?: string | null;
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   notes?: string | null;
@@ -230,6 +235,12 @@ interface ImportCandidate
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+/** The payment as it is now, when matching may have changed it. */
+async function savedRow(tx: LedgerTransaction, id: string) {
+  const [row] = await tx.select().from(transactions).where(eq(transactions.id, id)).limit(1);
+  return row;
+}
 
 function genId() {
   return crypto.randomUUID();
@@ -519,8 +530,10 @@ export async function create(workspaceId: string, input: CreateInput) {
         updatedAt: now,
       })
       .returning();
-    await syncIncomeAllocation(tx, row, "allocation");
-    return row;
+    if (input.invoiceId) await matchSavedPayment(tx, workspaceId, input.invoiceId, id, { isNew: true });
+    const saved = input.invoiceId ? await savedRow(tx, id) : row;
+    await syncIncomeAllocation(tx, saved, "allocation");
+    return saved;
   });
 }
 
@@ -823,12 +836,23 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       input.amount, input.type, input.feeAmount, input.originalCurrency,
       clientId, input.vatAmount, input.vatSettlement,
     ].some((value) => value !== undefined);
-    const vat = changesVat && await resolvePaymentVat(tx, workspaceId, {
+    const next = {
       type: effectiveType,
       amount: input.amount ?? Number(existing.amount),
       feeAmount: input.feeAmount === undefined
         ? (existing.feeAmount == null ? null : Number(existing.feeAmount))
         : input.feeAmount,
+      vatSettlement: input.vatSettlement ?? existing.vatSettlement,
+      // The form sends the VAT back as it was when nobody touched it.
+      vatAmount: input.vatAmount === (existing.vatAmount == null ? null : Number(existing.vatAmount))
+        ? undefined
+        : input.vatAmount,
+    };
+    const settleInvoices = await holdInvoices(tx, workspaceId, id, next);
+    const vat = changesVat && await resolvePaymentVat(tx, workspaceId, {
+      type: effectiveType,
+      amount: next.amount,
+      feeAmount: next.feeAmount,
       clientId: effectiveClientId,
       originalCurrency: input.originalCurrency === undefined ? existing.originalCurrency : input.originalCurrency,
     }, input, existing);
@@ -838,7 +862,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       vatSettlement: vat ? vat.vatSettlement : existing.vatSettlement,
     }, input, existing);
 
-    const [row] = await tx
+    const [updated] = await tx
       .update(transactions)
       .set({
         ...(input.amount !== undefined && { amount: String(input.amount) }),
@@ -882,6 +906,9 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       })
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)))
       .returning();
+    const settled = await settleInvoices();
+    if (input.invoiceId) await matchSavedPayment(tx, workspaceId, input.invoiceId, id);
+    const row = settled || input.invoiceId ? await savedRow(tx, id) : updated;
     if (changesAllocation && (existing.type === "income" || row.type === "income")) {
       const vatChanged = row.vatAmount !== existing.vatAmount || row.vatSettlement !== existing.vatSettlement;
       const incomeChanged = row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||
@@ -963,8 +990,10 @@ export async function remove(workspaceId: string, id: string) {
       financialAccountsService.assertDateIsOpen(account, existing.date);
     }
     await releaseReserves(tx, existing);
+    const settleInvoices = await holdInvoices(tx, workspaceId, id);
     await tx.delete(transactions)
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)));
+    await settleInvoices();
   });
 }
 

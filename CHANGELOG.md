@@ -2,6 +2,37 @@
 
 All notable changes to Sika will be documented in this file.
 
+## [Unreleased]
+
+### VAT by invoice date
+
+- **The VAT page can now count VAT from the date on each invoice, paid or not,** which is
+  what HMRC expects unless you use its Cash Accounting Scheme. The page asks the owner how
+  you account for VAT. **No figure changes when you upgrade or when you answer.** Until
+  you answer, and for the Cash Accounting Scheme, Sika counts VAT when money moves, as
+  before
+- Record the invoices you send and receive, on the VAT page or on a project: number,
+  date, total, VAT, and who it is with. An invoice does not have to be on a project. You
+  still make and send invoices wherever you do now
+- Match each invoice to its payments, so the VAT counts once and on the right day. One
+  payment can cover several invoices, and one invoice can be paid in parts. **Money in**
+  and **Add cost** on a project ask which invoice a payment is for
+- **An invoice and its payment count twice until you match them.** Sika warns you when
+  they look alike, and every form shows what saving does to your VAT
+- **Record any invoice that was unpaid on the day VAT starts counting.** Its VAT is
+  already in your opening amount, and would count again when it is paid
+- An invoice is never income or spending. Reports, budgets, safe to spend, tithing, and
+  project profit still follow payments. Matching a payment that nobody had checked fills
+  in its VAT, which then comes out of those figures as if you had checked it
+- The VAT page is split into VAT quarters, with what counts in each and when the return
+  is normally due. Sika works out which months they end in from your start date, and VAT
+  settings lets you change it. It is still a guide, not a VAT return
+- A payment on an invoice cannot be made smaller than its match, changed to giving or a
+  transfer, or marked as an HMRC payment until you take it off the invoice
+- In Reports, the safe to spend row for a VAT refund is now called **VAT still to come
+  back to you**, because a client can owe it as well as HMRC
+- Workspace exports are now version 9, with invoices, their payments, and both settings
+
 ## [1.2.0] - 2026-12-24
 
 Sika 1.2.0 works out the profit on client projects, keeps track of UK VAT, records

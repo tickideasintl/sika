@@ -32,6 +32,22 @@ _Avoid_: net amount (a net deposit is income after deductions), ex-VAT
 A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, so it counts as neither income nor spending, and it belongs to no Client or Project.
 _Avoid_: VAT bill, tax expense, VAT income
 
+**Invoice**:
+A record that an invoice was sent to a customer or received from a supplier, kept only so its VAT counts on the right day. It is not a Transaction, and never income, spending, or money owed in any other figure. Sika does not make or send invoices.
+_Avoid_: bill, sale, receivable
+
+**Matched payment**:
+The part of a Transaction that goes towards an Invoice, which then decides the VAT in it. One Transaction can be on several Invoices, and one Invoice can have several.
+_Avoid_: allocation, settlement (which is Recurring money)
+
+**Credit note**:
+An Invoice that reduces an earlier one. Its own matched payments are refunds.
+_Avoid_: negative invoice, refund (which is the Transaction)
+
+**VAT quarter**:
+Three months of VAT that one return covers. Its figure is worked out again each time and is never locked.
+_Avoid_: calendar quarter, period
+
 **Project**:
 A job with a price: what is sold, what it is expected to cost, and the Transactions attached to it. It holds a plan, never money of its own. A Transaction on a Project has no Client; the Project names the Client.
 _Avoid_: job, order, deal, stock
