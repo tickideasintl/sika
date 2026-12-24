@@ -400,6 +400,29 @@ describe("importing transfers", { skip: process.env.DATABASE_URL ? false : "requ
       assert.deepEqual(await b.read(), { income: 0, expenses: 2, bank: 898, wise: 100, netWorth: 998 });
     });
 
+    it("deletes an edited fee by the same rules as any transaction", async () => {
+      const b = await books();
+      await applyChristianStewardshipPreset(b.id, "2026-06-01");
+      const third = await b.account("Third", 10);
+      const rows = withFee("Date,Amount,Fee,Notes\n2026-06-09,-100.00,2.00,To Wise");
+      const mark = { 2: { transferAccountId: b.wise.id } };
+      await importAnswering(b.id, b.bank.id, rows, [], mark);
+      const [fee] = await txService.list(b.id);
+      const reserved = async () => (await getReserveSummary(b.id)).reduce((sum, item) => sum + item.remainingReserveMinor, 0);
+      await txService.update(b.id, fee.id, { type: "income", category: "Other" });
+      assert.ok(await reserved() > 0);
+      await accountsService.removeTransfer(b.id, (await transfersOf(b.id))[0].id);
+      assert.deepEqual([await reserved(), (await txService.list(b.id)).length], [0, 0]);
+
+      await importAnswering(b.id, b.bank.id, rows, [], mark);
+      const [again] = await txService.list(b.id);
+      await txService.update(b.id, again.id, { accountId: third.id });
+      await accountsService.reconcile(b.id, third.id, { statementDate: "2026-06-30", statementBalance: 8 });
+      await assert.rejects(accountsService.removeTransfer(b.id, (await transfersOf(b.id))[0].id), /fee .* is reconciled/);
+      assert.equal((await accountsService.getById(b.id, third.id)).currentBalance, 8);
+      assert.equal((await transfersOf(b.id)).length, 1);
+    });
+
     it("compares a payment logged on a debt with what reached it, without the fee", async () => {
       const b = await books();
       const card = await b.account("Card", 300, true);
