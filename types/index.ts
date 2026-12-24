@@ -125,6 +125,10 @@ export interface ApiTransaction {
   fee_amount: number | null
   /** Workspace currency per unit of the original, without the fee. Worked out, never stored. */
   exchange_rate: number | null
+  /** VAT inside `amount` to pay over or reclaim. Null means not checked; 0 means none. */
+  vat_amount: number | null
+  /** A payment to or from HMRC for VAT, so all of it is VAT. */
+  vat_settlement: boolean
   date: string
   type: TransactionType
   account_id: string | null
@@ -142,6 +146,30 @@ export interface ApiTransaction {
   tags: string[]
   receipt_url: string | null
   created_at: string | null
+}
+
+/** The parts of a payment needed to record its VAT. */
+export type ApiVatPayment = Pick<
+  ApiTransaction,
+  | 'id' | 'amount' | 'original_currency' | 'original_amount' | 'fee_amount' | 'exchange_rate'
+  | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'category' | 'payee' | 'client_id'
+>
+
+/** Roughly what to set aside for HMRC, from payments dated on or after `start_date`. */
+export interface ApiVatPosition {
+  start_date: string
+  opening: number
+  collected: number
+  reclaimed: number
+  paid_to_hmrc: number
+  received_from_hmrc: number
+  /** Below zero when HMRC owes the business. */
+  owed: number
+  unchecked_count: number
+  /** The newest unchecked payments. There can be more than are listed. */
+  unchecked: ApiVatPayment[]
+  /** False once VAT is recorded on any payment. */
+  can_turn_off: boolean
 }
 
 export interface ApiFinancialCalendarEvent {

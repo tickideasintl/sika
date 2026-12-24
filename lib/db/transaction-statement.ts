@@ -11,6 +11,7 @@ export async function getTransactionStatement(
     .select({
       workspaceName: workspaces.name,
       workspaceCurrency: workspaces.currency,
+      vatStartDate: workspaces.vatStartDate,
       accountName: financialAccounts.name,
       transaction: {
         id: transactions.id,
@@ -25,6 +26,8 @@ export async function getTransactionStatement(
         originalCurrency: transactions.originalCurrency,
         originalAmount: transactions.originalAmount,
         feeAmount: transactions.feeAmount,
+        vatAmount: transactions.vatAmount,
+        vatSettlement: transactions.vatSettlement,
       },
     })
     .from(workspaces)
@@ -46,6 +49,7 @@ export async function getTransactionStatement(
   return {
     workspaceName: workspace.workspaceName,
     currency: workspace.workspaceCurrency,
+    ...(workspace.vatStartDate && { showVat: true }),
     transactions: rows.flatMap((row) => row.transaction ? [{
       ...row.transaction,
       accountId: row.accountName === null ? null : row.transaction.accountId,

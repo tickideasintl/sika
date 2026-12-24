@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useVatSettingsOffered } from "@/components/dashboard/vat/vat-settings";
 import { cn } from "@/lib/utils";
 
 export interface SettingsSection {
@@ -13,7 +14,12 @@ export interface SettingsSection {
  * actually on screen rather than by click state, so deep links and scrolling
  * both keep it honest.
  */
-export function SettingsNav({ sections }: { sections: SettingsSection[] }) {
+export function SettingsNav({ sections: allSections }: { sections: SettingsSection[] }) {
+  const vatOffered = useVatSettingsOffered();
+  const sections = useMemo(
+    () => allSections.filter((section) => section.id !== "vat" || vatOffered),
+    [allSections, vatOffered],
+  );
   const [activeId, setActiveId] = useState(sections[0]?.id);
 
   useEffect(() => {

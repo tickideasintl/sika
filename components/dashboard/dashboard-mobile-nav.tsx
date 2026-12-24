@@ -11,6 +11,7 @@ import {
   mobileMoreGroups,
   mobileTabItems,
   settingsItem,
+  visibleNavItems,
 } from "@/components/dashboard/nav-items";
 import { useDueOutgoingsCount } from "@/hooks/use-due-outgoings";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
@@ -18,6 +19,7 @@ import { AccountMenu, type AccountUser } from "@/components/dashboard/account-me
 import { TransactionForm } from "@/components/dashboard/transaction-form";
 import { useNotifications } from "@/hooks/use-notifications";
 import { usePartyLabels } from "@/hooks/use-party-labels";
+import { useVatStartDate } from "@/hooks/use-vat";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import {
   DropdownMenu,
@@ -100,6 +102,7 @@ export function DashboardTabBar() {
   const dueCount = useDueOutgoingsCount();
   const { data: notifications } = useNotifications();
   const partyLabels = usePartyLabels();
+  const vatOn = useVatStartDate() !== null;
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const moreItems = [...mobileMoreGroups.flatMap((group) => group.items), settingsItem];
@@ -183,7 +186,7 @@ export function DashboardTabBar() {
                   {group.heading}
                 </DropdownMenuLabel>
               )}
-              {group.items.map((item) => {
+              {visibleNavItems(group, vatOn).map((item) => {
                 const Icon = item.icon;
                 const active = isNavItemActive(pathname, item.href);
                 const badge = item.showsNotificationBadge ? notifications?.unread : undefined;

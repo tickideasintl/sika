@@ -20,6 +20,14 @@ _Avoid_: user, actor, collaborator, guest
 A preference or read-state that belongs to one Member in one Workspace (onboarding, notification read-state, push and email prefs). Isolated by Member and Workspace together, not by Workspace alone.
 _Avoid_: user preference, account setting
 
+**VAT amount**:
+The part of a Transaction's amount that is paid over to HMRC or reclaimed. Empty means nobody has checked; zero means there is none. VAT that cannot be reclaimed is a cost, not a VAT amount.
+_Avoid_: tax, net amount
+
+**HMRC payment**:
+A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, and it belongs to no Client.
+_Avoid_: VAT bill, tax expense, VAT income
+
 **Recurring money**:
 A schedule of expected income, expense, or giving on a day of the month. It is not a Transaction.
 _Avoid_: outgoing, recurring outgoing, bill (as the record)

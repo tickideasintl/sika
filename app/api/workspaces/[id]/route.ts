@@ -1,6 +1,7 @@
 import { requireAuth } from "@/lib/auth-server";
 import { WorkspaceCurrencyError } from "@/lib/db/workspace-currency";
 import * as wsService from "@/lib/db/workspaces";
+import { VatError } from "@/lib/vat";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 
@@ -11,6 +12,8 @@ function toWorkspace(row: NonNullable<Awaited<ReturnType<typeof wsService.getByI
     type: row.type,
     currency: row.currency,
     envelope_budgeting_enabled: row.envelopeBudgetingEnabled,
+    vat_start_date: row.vatStartDate,
+    vat_opening_balance: Number(row.vatOpeningBalance),
     is_default: row.isDefault,
     created_at: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     updated_at: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,
@@ -66,7 +69,7 @@ export async function PUT(
         { status: 400 },
       );
     }
-    if (error instanceof WorkspaceCurrencyError) {
+    if (error instanceof WorkspaceCurrencyError || error instanceof VatError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.includes("not found")) {

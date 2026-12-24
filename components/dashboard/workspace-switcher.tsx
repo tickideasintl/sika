@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Building2, ChevronsUpDown, Plus, User, Check } from "lucide-react";
 import { currencyChoices, currencyLabel, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { cn } from "@/lib/utils";
+import { VAT_KEEPS_POUNDS } from "@/lib/vat";
 import type { ApiCurrencyStatus } from "@/types";
 
 function WorkspaceIcon({ type }: { type: string }) {
@@ -46,6 +47,7 @@ export function WorkspaceSwitcher({
   );
 
   if (loading || !activeWorkspace) return null;
+  const vatOn = activeWorkspace.vat_start_date !== null;
 
   const handleSelect = (id: string) => {
     setActiveWorkspace(id);
@@ -152,7 +154,7 @@ export function WorkspaceSwitcher({
                 <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Currency
                 </p>
-                {currencyStatus?.locked === false ? (
+                {currencyStatus?.locked === false && !vatOn ? (
                   <select
                     aria-label="Workspace currency"
                     value={activeWorkspace.currency}
@@ -171,7 +173,10 @@ export function WorkspaceSwitcher({
                     {currencyLabel(activeWorkspace.currency)}
                   </p>
                 )}
-                {currencyStatus?.locked && (
+                {isOwner && vatOn && (
+                  <p className="mt-1 text-xs text-muted-foreground">{VAT_KEEPS_POUNDS}</p>
+                )}
+                {currencyStatus?.locked && !vatOn && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     Fixed, because this workspace holds money records. If it was chosen by mistake,{" "}
                     <Link

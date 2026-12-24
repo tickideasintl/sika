@@ -1,0 +1,235 @@
+import { and, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
+import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { vatOwed } from "@sika/core/vat";
+import { db } from "@/db/client";
+import { transactions, workspaces } from "@/db/schema";
+import { canUseVat, VatError } from "@/lib/vat";
+import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
+import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
+
+const UNCHECKED_LIMIT = 50;
+
+// ─── VAT on one payment ──────────────────────────────────────────────────────
+
+export interface VatInput {
+  /** Null means not checked. Zero means there is none. */
+  vatAmount?: number | null;
+  vatSettlement?: boolean;
+}
+
+interface VatPayment {
+  type: "expense" | "giving" | "income";
+  amount: number;
+  feeAmount: number | null;
+  clientId: string | null;
+  originalCurrency: string | null;
+}
+
+type StoredVat = Pick<typeof transactions.$inferSelect, "vatAmount" | "vatSettlement">;
+
+const NOT_CHECKED: StoredVat = { vatAmount: null, vatSettlement: false };
+
+/** The VAT to store for a payment. Call with the workspace ledger locked, so VAT cannot be turned off meanwhile. */
+export async function resolvePaymentVat(
+  executor: LedgerReader,
+  workspaceId: string,
+  payment: VatPayment,
+  input: VatInput,
+  stored: StoredVat = NOT_CHECKED,
+): Promise<StoredVat> {
+  const recordsVat = input.vatAmount != null || input.vatSettlement === true;
+  if (payment.type === "giving") {
+    if (recordsVat) throw new VatError("Giving has no VAT to record");
+    return NOT_CHECKED;
+  }
+  if (recordsVat) {
+    const [workspace] = await executor
+      .select({ vatStartDate: workspaces.vatStartDate })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+    if (!workspace?.vatStartDate) {
+      throw new VatError("Turn on VAT in Settings before recording it on a payment");
+    }
+  }
+
+  if (input.vatSettlement ?? stored.vatSettlement) {
+    if (input.vatAmount !== undefined && input.vatAmount !== payment.amount) {
+      throw new VatError("A payment to or from HMRC is all VAT. Remove that mark to record a different amount");
+    }
+    if (payment.clientId) throw new VatError("A payment to or from HMRC cannot belong to a client");
+    if (payment.originalCurrency) throw new VatError("A payment to or from HMRC is always in pounds");
+    return { vatAmount: String(payment.amount), vatSettlement: true };
+  }
+
+  const kept = stored.vatSettlement ? null : stored.vatAmount;
+  const vatAmount = input.vatAmount === undefined
+    ? kept
+    : input.vatAmount === null ? null : String(input.vatAmount);
+  if (vatAmount !== null) {
+    const vat = toMinorUnits(vatAmount);
+    const amount = payment.amount < 0.01 ? 0 : toMinorUnits(payment.amount);
+    const fee = payment.feeAmount == null ? 0 : toMinorUnits(payment.feeAmount);
+    if (vat > 0 && vat > amount - fee) {
+      if (input.vatAmount === undefined) {
+        throw new VatError(
+          `This payment includes £${fromMinorUnits(vat).toFixed(2)} of VAT, so it cannot be lower than that. Change the VAT first`,
+        );
+      }
+      throw new VatError(
+        fee > 0 ? "The VAT cannot be more than the payment without its fee" : "The VAT cannot be more than the payment",
+      );
+    }
+  }
+  return { vatAmount, vatSettlement: false };
+}
+
+/** The VAT part of a transaction's API response. */
+export function vatResponse(row: StoredVat) {
+  return {
+    vat_amount: row.vatAmount == null ? null : Number(row.vatAmount),
+    vat_settlement: row.vatSettlement,
+  };
+}
+
+/** A payment already in Transactions that could be this HMRC payment, closest in date first. */
+export async function findPossibleHmrcPayment(
+  workspaceId: string,
+  input: { type: string | null; amount: number; date: string | null },
+) {
+  workspaceIdSchema.parse(workspaceId);
+  const { type, amount, date } = possibleHmrcPaymentSchema.parse(input);
+  const [row] = await db
+    .select()
+    .from(transactions)
+    .where(and(
+      eq(transactions.workspaceId, workspaceId),
+      eq(transactions.type, type),
+      eq(transactions.amount, String(amount)),
+      isNull(transactions.vatAmount),
+      isNull(transactions.clientId),
+      isNull(transactions.originalCurrency),
+    ))
+    .orderBy(sql`abs(${transactions.date} - ${date}::date)`, desc(transactions.createdAt), desc(transactions.id))
+    .limit(1);
+  return row ?? null;
+}
+
+// ─── The workspace setting ───────────────────────────────────────────────────
+
+const recordedVat = (workspaceId: string) =>
+  and(eq(transactions.workspaceId, workspaceId), gt(transactions.vatAmount, "0"));
+
+/** VAT needs a business kept in pounds. Pass what the workspace is about to become. */
+export function assertWorkspaceFitsVat(workspace: Pick<typeof workspaces.$inferSelect, "type" | "currency">) {
+  if (!canUseVat(workspace)) {
+    throw new VatError("VAT is only for business workspaces kept in pounds");
+  }
+}
+
+/** Turn VAT on, change where it counts from, or turn it off with a null start date. Owner only. */
+export async function updateVatSettings(
+  userId: string,
+  workspaceId: string,
+  input: { startDate: string | null; openingBalance?: number },
+) {
+  userIdSchema.parse(userId);
+  idSchema.parse(workspaceId);
+  const { startDate, openingBalance } = vatSettingsSchema.parse(input);
+  return db.transaction(async (tx) => {
+    await lockWorkspaceLedger(tx, workspaceId);
+    const [existing] = await tx
+      .select()
+      .from(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, userId)))
+      .limit(1)
+      .for("update");
+    if (!existing) throw new Error("Workspace not found or unauthorized");
+
+    if (startDate) {
+      assertWorkspaceFitsVat(existing);
+    } else {
+      const [recorded] = await tx
+        .select({ id: transactions.id })
+        .from(transactions)
+        .where(recordedVat(workspaceId))
+        .limit(1);
+      if (recorded) {
+        throw new VatError(
+          "VAT cannot be turned off once a payment has VAT recorded, because past figures would change without warning",
+        );
+      }
+    }
+    const [row] = await tx
+      .update(workspaces)
+      .set({
+        vatStartDate: startDate,
+        vatOpeningBalance: startDate ? String(openingBalance ?? existing.vatOpeningBalance) : "0",
+        updatedAt: new Date(),
+      })
+      .where(eq(workspaces.id, workspaceId))
+      .returning();
+    return row;
+  });
+}
+
+// ─── What is owed ────────────────────────────────────────────────────────────
+
+/** Roughly what to set aside for HMRC, or null while VAT is off. */
+export async function getVatPosition(workspaceId: string) {
+  workspaceIdSchema.parse(workspaceId);
+  return db.transaction(async (tx) => {
+    const [workspace] = await tx
+      .select({ startDate: workspaces.vatStartDate, opening: workspaces.vatOpeningBalance })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+    if (!workspace?.startDate) return null;
+
+    const counted = and(eq(transactions.workspaceId, workspaceId), gte(transactions.date, workspace.startDate));
+    const unchecked = and(counted, isNull(transactions.vatAmount), ne(transactions.type, "giving"));
+    const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${transactions.vatAmount})
+      filter (where ${transactions.type} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
+    const [sums] = await tx
+      .select({
+        collected: vat("income", false),
+        reclaimed: vat("expense", false),
+        paidToHmrc: vat("expense", true),
+        receivedFromHmrc: vat("income", true),
+      })
+      .from(transactions)
+      .where(counted);
+    const uncheckedCount = await tx.$count(transactions, unchecked);
+    const rows = await tx
+      .select()
+      .from(transactions)
+      .where(unchecked)
+      .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
+      .limit(UNCHECKED_LIMIT);
+    const [recorded] = await tx
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(recordedVat(workspaceId))
+      .limit(1);
+
+    const totals = {
+      opening: toMinorUnits(workspace.opening),
+      collected: toMinorUnits(sums.collected),
+      reclaimed: toMinorUnits(sums.reclaimed),
+      paidToHmrc: toMinorUnits(sums.paidToHmrc),
+      receivedFromHmrc: toMinorUnits(sums.receivedFromHmrc),
+    };
+    return {
+      startDate: workspace.startDate,
+      opening: fromMinorUnits(totals.opening),
+      collected: fromMinorUnits(totals.collected),
+      reclaimed: fromMinorUnits(totals.reclaimed),
+      paidToHmrc: fromMinorUnits(totals.paidToHmrc),
+      receivedFromHmrc: fromMinorUnits(totals.receivedFromHmrc),
+      owed: fromMinorUnits(vatOwed(totals)),
+      uncheckedCount,
+      unchecked: rows,
+      canTurnOff: !recorded,
+    };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}

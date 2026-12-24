@@ -14,6 +14,8 @@ function toWorkspace(row: WorkspaceRow) {
     type: row.type,
     currency: row.currency,
     envelope_budgeting_enabled: row.envelopeBudgetingEnabled,
+    vat_start_date: row.vatStartDate,
+    vat_opening_balance: Number(row.vatOpeningBalance),
     role: "role" in row ? row.role : "owner",
     is_default: row.isDefault,
     created_at: row.createdAt ? new Date(row.createdAt).toISOString() : null,

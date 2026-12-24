@@ -76,6 +76,11 @@ const REQUIRED_COLUMNS = [
   { table: "transactions", column: "original_currency" },
   { table: "transactions", column: "original_amount" },
   { table: "transactions", column: "fee_amount" },
+  // migration 0051 — VAT on payments
+  { table: "workspaces", column: "vat_start_date" },
+  { table: "workspaces", column: "vat_opening_balance" },
+  { table: "transactions", column: "vat_amount" },
+  { table: "transactions", column: "vat_settlement" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

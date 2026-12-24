@@ -2,6 +2,7 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { workspaceMemberships, workspaces } from "@/db/schema";
 import { userIdSchema, idSchema, workspaceCreateSchema, workspaceIdSchema, workspaceUpdateSchema } from "./validation";
+import { assertWorkspaceFitsVat } from "./vat";
 import { assertCurrencyCanChange, lockOwnedWorkspace } from "./workspace-currency";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -54,6 +55,8 @@ export async function list(userId: string) {
       type: workspaces.type,
       currency: workspaces.currency,
       envelopeBudgetingEnabled: workspaces.envelopeBudgetingEnabled,
+      vatStartDate: workspaces.vatStartDate,
+      vatOpeningBalance: workspaces.vatOpeningBalance,
       isDefault: sql<boolean>`${workspaces.userId} = ${userId} and ${workspaces.isDefault}`,
       createdAt: workspaces.createdAt,
       updatedAt: workspaces.updatedAt,
@@ -220,11 +223,12 @@ export async function update(userId: string, id: string, input: UpdateInput) {
   const validInput = workspaceUpdateSchema.parse(input);
 
   return db.transaction(async (tx) => {
-    if (validInput.currency !== undefined) {
-      const existing = await lockOwnedWorkspace(tx, userId, id);
-      if (validInput.currency !== existing.currency) {
-        await assertCurrencyCanChange(tx, id, validInput.currency);
-      }
+    const existing = await lockOwnedWorkspace(tx, userId, id);
+    if (validInput.currency !== undefined && validInput.currency !== existing.currency) {
+      await assertCurrencyCanChange(tx, existing, validInput.currency);
+    }
+    if (existing.vatStartDate && validInput.type !== undefined) {
+      assertWorkspaceFitsVat({ type: validInput.type, currency: existing.currency });
     }
 
     const [row] = await tx
@@ -240,7 +244,6 @@ export async function update(userId: string, id: string, input: UpdateInput) {
       })
       .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
       .returning();
-    if (!row) throw new Error("Workspace not found or unauthorized");
     return row;
   });
 }

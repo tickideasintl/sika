@@ -1,5 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
+import { vatResponse } from "@/lib/db/vat";
+import { VatError } from "@/lib/vat";
 import * as documentsService from "@/lib/db/transaction-documents";
 import { RecurringMoneyConstraintError } from "@/lib/recurring-money-occurrences";
 import { deleteStoredDocument, isStorageConfigured } from "@/lib/storage";
@@ -13,6 +15,7 @@ function toTransaction(row: NonNullable<Awaited<ReturnType<typeof txService.getB
     amount: Number(row.amount),
     gross_income_amount: row.grossIncomeAmount == null ? null : Number(row.grossIncomeAmount),
     ...txService.foreignPaymentResponse(row),
+    ...vatResponse(row),
     date: row.date,
     type: row.type,
     account_id: row.accountId ?? null,
@@ -88,6 +91,10 @@ export async function PATCH(
       ...("original_amount" in body && { originalAmount: body.original_amount }),
       ...("feeAmount" in body && { feeAmount: body.feeAmount }),
       ...("fee_amount" in body && { feeAmount: body.fee_amount }),
+      ...("vatAmount" in body && { vatAmount: body.vatAmount }),
+      ...("vat_amount" in body && { vatAmount: body.vat_amount }),
+      ...("vatSettlement" in body && { vatSettlement: body.vatSettlement }),
+      ...("vat_settlement" in body && { vatSettlement: body.vat_settlement }),
       ...(body.date !== undefined && { date: body.date }),
       ...(body.type !== undefined && { type: body.type }),
       ...("accountId" in body && { accountId: body.accountId }),
@@ -130,7 +137,8 @@ export async function PATCH(
     }
     if (
       error instanceof txService.GivingAttributionError ||
-      error instanceof txService.ForeignPaymentError
+      error instanceof txService.ForeignPaymentError ||
+      error instanceof VatError
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

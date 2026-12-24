@@ -121,6 +121,15 @@ today; it is a position, not a measured market finding.)*
   optionally belong to a financial account, and carry pending, cleared, or reconciled
   status. A payment in another currency keeps the original currency, the original
   amount, and any fee included in the home amount; the rate is worked out from them.
+- VAT, for a UK business on the standard scheme: off until the owner of a business
+  workspace kept in pounds turns it on in Settings, with a start date and what was owed
+  to HMRC then. Each payment can record the VAT inside it, where not checked and no VAT
+  are different answers, and payments to and from HMRC have their own mark. The VAT page
+  adds up payments dated from the start date and shows roughly what to set aside, how it
+  was worked out, and which payments need checking. It is a guide based on payments, not
+  a VAT return, and Sika files nothing. VAT cannot be turned off once recorded. Reports,
+  budgets, safe to spend, and tithing still include VAT and say so. The Flat Rate
+  Scheme, partly exempt sales, and margin schemes are not covered.
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
   CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
   another currency, or an amount with more than one reading, are refused; when a file
@@ -200,7 +209,7 @@ today; it is a position, not a measured market finding.)*
   CSV export.
 - Statements and exports: a week, month, or quarter of transactions as CSV or a
   printable page, with the original currency, amount, fee, and rate of payments in other
-  currencies; a whole workspace as JSON, or as a ZIP that includes attached files.
+  currencies, and the VAT in each payment while VAT is on; a whole workspace as JSON, or as a ZIP that includes attached files.
 - Notifications: an in-app inbox for money due within seven days, transactions to
   review, budgets near or over their limit, and, once backup reporting is configured, a
   validated backup that is missing or older than 48 hours. Email and Web Push delivery are optional and

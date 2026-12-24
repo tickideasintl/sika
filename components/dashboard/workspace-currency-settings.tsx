@@ -19,6 +19,7 @@ import { apiFetch, useApiQuery } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { currencyChoices, currencyLabel } from "@/lib/currency";
 import { formatCurrency } from "@/lib/utils";
+import { VAT_KEEPS_POUNDS } from "@/lib/vat";
 import type { ApiCurrencyStatus } from "@/types";
 
 export function WorkspaceCurrencySettings() {
@@ -34,7 +35,9 @@ export function WorkspaceCurrencySettings() {
   if (!activeWorkspace) return null;
   const current = activeWorkspace.currency;
   const mismatched = status?.mismatched ?? [];
-  const possible = currencyChoices(current).filter(({ code }) => code !== current || mismatched.length > 0);
+  const vatOn = activeWorkspace.vat_start_date !== null;
+  const possible = currencyChoices(current).filter(({ code }) =>
+    code === current ? mismatched.length > 0 : !vatOn);
   const usedInPayments = possible.filter(({ code }) => code !== current && status?.usedInPayments.includes(code));
   const choices = possible.filter((item) => !usedInPayments.includes(item));
 
@@ -102,7 +105,8 @@ export function WorkspaceCurrencySettings() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="space-y-2">
+            {vatOn && <p className="text-sm">{VAT_KEEPS_POUNDS}</p>}
+            {choices.length > 0 && <div className="space-y-2">
               <Label htmlFor="corrected-currency">The amounts were always in</Label>
               <Select value={choice} onValueChange={setChoice}>
                 <SelectTrigger id="corrected-currency">
@@ -122,8 +126,8 @@ export function WorkspaceCurrencySettings() {
                   were already sent or received in {usedInPayments.length === 1 ? "it" : "them"}.
                 </p>
               )}
-            </div>
-            <div className="space-y-2 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm">
+            </div>}
+            {choices.length > 0 && <div className="space-y-2 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm">
               <p className="font-semibold">No amounts are converted.</p>
               <p>
                 {choice && choice !== current
@@ -132,16 +136,16 @@ export function WorkspaceCurrencySettings() {
                 Only the label changes, on this workspace, all of its accounts and its giving reserves
                 together. Past reports and exports will show the new currency too.
               </p>
-            </div>
+            </div>}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={saving} onClick={() => setOpen(false)}>
-              Cancel
+              {choices.length > 0 ? "Cancel" : "Close"}
             </Button>
-            <Button type="button" disabled={!choice || saving} onClick={() => void correct()}>
+            {choices.length > 0 && <Button type="button" disabled={!choice || saving} onClick={() => void correct()}>
               {saving && <Loader2 className="size-4 animate-spin" />}
               {choice ? `Change the label to ${choice}` : "Change the label"}
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
