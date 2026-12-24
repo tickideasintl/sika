@@ -250,20 +250,21 @@ export async function getVatRefundOwed(workspaceId: string, asOf: string) {
 }
 
 /**
- * The VAT to take off net worth, or null while VAT is off. A payment counts here only
- * if the account balances already reflect it, or money would be counted twice: paying
- * HMRC would lower what is owed while the cash still showed. So pending payments are
- * left out, and so is a payment with no account, unless it is from before every open
- * account's opening date, when the opening balances already include it.
+ * The VAT to take off net worth, or null while VAT is off or has not started. A payment
+ * counts here only if the account balances already reflect it, or money would be counted
+ * twice: paying HMRC would lower what is owed while the cash still showed. So pending
+ * payments are left out, and so is a payment with no account, unless it is from before
+ * every account's opening date, when the opening balances already include it. Archived
+ * accounts are among them, so archiving one never changes what is owed.
  */
-export async function getVatInNetWorth(workspaceId: string) {
+export async function getVatInNetWorth(workspaceId: string, today: string) {
   workspaceIdSchema.parse(workspaceId);
   const [workspace] = await db
     .select({ startDate: workspaces.vatStartDate, opening: workspaces.vatOpeningBalance })
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId))
     .limit(1);
-  if (!workspace?.startDate) return null;
+  if (!workspace?.startDate || workspace.startDate > today) return null;
 
   const sinceStart = and(eq(transactions.workspaceId, workspaceId), gte(transactions.date, workspace.startDate));
   const openedByThen = db
@@ -271,7 +272,6 @@ export async function getVatInNetWorth(workspaceId: string) {
     .from(financialAccounts)
     .where(and(
       eq(financialAccounts.workspaceId, workspaceId),
-      eq(financialAccounts.isActive, true),
       lte(financialAccounts.openingDate, transactions.date),
     ));
   const inBalances = and(

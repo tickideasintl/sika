@@ -137,7 +137,7 @@ today; it is a position, not a measured market finding.)*
   amounts still to pay keep the full amount, because they follow the bank. Net worth
   takes off VAT owed, or adds a refund due, worked out from payments and never from
   invoices. It counts only payments the account balances reflect: not pending ones, and
-  not one with no account unless it is from before every open account's opening date. The
+  not one with no account unless it is from before every account's opening date. The
   Flat Rate Scheme, partly exempt sales, and margin schemes are not covered.
 - Projects, listed in business workspaces: a job with a price. A project has an optional
   client, what is sold (quantity, supplier price, sale price), other costs in five groups

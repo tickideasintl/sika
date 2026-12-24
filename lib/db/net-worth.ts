@@ -2,6 +2,7 @@ import * as investmentsService from "./investments";
 import * as loansService from "./loans-given";
 import * as debtsService from "./debts-credits";
 import * as financialAccountsService from "./financial-accounts";
+import { formatUtcDate } from "./helpers";
 import { getVatInNetWorth } from "./vat";
 
 export async function getNetWorthSummary(workspaceId: string) {
@@ -10,7 +11,7 @@ export async function getNetWorthSummary(workspaceId: string) {
     loansService.getSummary(workspaceId),
     debtsService.getSummary(workspaceId),
     financialAccountsService.list(workspaceId),
-    getVatInNetWorth(workspaceId),
+    getVatInNetWorth(workspaceId, formatUtcDate(new Date())),
   ]);
 
   const accountAssets = accounts

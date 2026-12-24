@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { users, workspaces } from "@/db/schema";
 import * as debtsService from "./debts-credits";
 import * as accountsService from "./financial-accounts";
+import { addUtcDays, formatUtcDate } from "./helpers";
 import { getNetWorthSummary } from "./net-worth";
 import * as ledger from "./transactions";
 import { getVatPosition, updateVatSettings } from "./vat";
@@ -224,7 +225,7 @@ describe("VAT in net worth", { skip: process.env.DATABASE_URL ? false : "require
     const older = await b.account("Old bank", "2026-08-01");
     assert.deepEqual(await b.read(), [500, 500, 2], "the older account's balance would show the HMRC payment");
     await accountsService.update(b.id, older.id, { isActive: false });
-    assert.deepEqual(await b.read(), [800, 200, 1]);
+    assert.deepEqual(await b.read(), [500, 500, 2], "archiving an empty account changes nothing");
   });
 
   it("counts every cleared payment when there are no accounts", async () => {
@@ -258,6 +259,27 @@ describe("VAT in net worth", { skip: process.env.DATABASE_URL ? false : "require
     const b = await books({ opening: 200 });
     await b.sale({ date: "2026-06-30" });
     assert.deepEqual(await b.read(), [2000, 200, 0]);
+  });
+
+  it("does not raise net worth when an old bank is emptied into a new one and archived", async () => {
+    const b = await books({ opening: 300 });
+    await b.hmrc(300, { accountId: null });
+    assert.deepEqual(await b.read(), [700, 300, 1]);
+    const next = await b.account("New bank", "2026-09-01");
+    await accountsService.createTransfer(b.id, {
+      fromAccountId: b.bank!.id, toAccountId: next.id, amount: 1000, date: "2026-09-02",
+    });
+    await accountsService.update(b.id, b.bank!.id, { isActive: false });
+    assert.deepEqual(await b.read(), [700, 300, 1]);
+  });
+
+  it("waits for the VAT start date", async () => {
+    const b = await books({ opening: 300 });
+    const today = formatUtcDate(new Date());
+    await updateVatSettings(userId, b.id, { startDate: addUtcDays(today, 2) });
+    assert.deepEqual(await b.read(), [1000, undefined, undefined]);
+    await updateVatSettings(userId, b.id, { startDate: today });
+    assert.deepEqual(await b.read(), [700, 300, 0]);
   });
 
   it("shows no row and the same figure with VAT off or in a personal workspace", async () => {

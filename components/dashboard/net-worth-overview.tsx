@@ -15,7 +15,7 @@ interface NetWorthResponse {
   accountAssets: number;
   accountLiabilities: number;
   debtsOwed: number;
-  /** Null while VAT is off. Owed below zero is a refund due. */
+  /** Null while VAT is off or has not started. Owed below zero is a refund due. */
   vat: { owed: number; leftOutCount: number } | null;
   accountCount: number;
   investmentCount: number;
