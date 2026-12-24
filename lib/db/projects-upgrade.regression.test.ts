@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { withBilledCostVat } from "./borrowed-columns.fixture";
 
 // Upgrades a database of its own, so the reports can be read on both sides of the
 // migration. The services bind to DATABASE_URL on import, so they load after it
@@ -121,7 +122,9 @@ describe(
         const storage = async () =>
           (await client.query("select pg_relation_filenode('transactions') as node")).rows[0].node;
 
-        const [totalsBefore, rowsBefore, storageBefore] = [await totals(), await rows(), await storage()];
+        const [totalsBefore, rowsBefore, storageBefore] = [
+          await withBilledCostVat(client, totals), await rows(), await storage(),
+        ];
         assert.ok(totalsBefore.month.totalExpenses > 0 && totalsBefore.month.totalIncome > 0);
         assert.ok(Number(totalsBefore.budgets[0][1]) > 0 && totalsBefore.reserves[0] > 0 && totalsBefore.clients[0].fronted > 0);
         assert.equal("project_id" in rowsBefore[0], false);
@@ -129,7 +132,7 @@ describe(
         await keepMigrationsUpTo(PROJECTS);
         await migrate(drizzle(client), { migrationsFolder: folder });
 
-        assert.deepEqual(await totals(), totalsBefore);
+        assert.deepEqual(await withBilledCostVat(client, totals), totalsBefore);
         assert.deepEqual(
           await rows(),
           rowsBefore.map((row) => ({ ...row, project_id: null, project_cost_id: null })),

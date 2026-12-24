@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
@@ -11,17 +11,19 @@ import {
 } from "@/db/schema";
 import {
   buildClientStatement,
-  statementChargeForOccurrence,
   type ClientStatement,
   type ClientStatementRawEntry,
   type ClientStatementService,
 } from "@/lib/client-statement";
 import {
-  expectsRecovery,
+  type Bill,
+  billFor,
+  expectedPerCycle,
   rollUpClient,
   type ClientRollup,
   type FrontedPayment,
   type RebillMode,
+  type TaggedPayment,
 } from "@/lib/rebill";
 import { getCurrentUtcDate } from "@/lib/outgoings-date";
 import { isScheduleActiveOnDate, resolveEffectiveAmount } from "@/lib/recurring-schedule";
@@ -63,12 +65,50 @@ export interface ClientWithRollup extends ClientRollup {
   serviceCount: number;
   /** What those cost per month, at the current schedule. */
   monthlyFronted: number;
+  /** Payments whose VAT needs a look before the figures are relied on. All zero with VAT off. */
+  vatChecks: ClientVatChecks;
+}
+
+export interface ClientVatChecks {
+  /** Billed costs since VAT started that do not say how VAT works on the client's bill. */
+  undecided: number;
+  /** Payments nobody has checked, whose VAT changes what is owed or the margin. */
+  unchecked: number;
+  /** Costs passed on with no VAT whose VAT is marked as reclaimed, which HMRC does not allow. */
+  reclaimed: number;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function genId() {
   return crypto.randomUUID();
+}
+
+const amountOrNull = (value: string | null) => (value === null ? null : Number(value));
+
+function append<Value>(map: Map<string, Value[]>, key: string, value: Value) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/** What a payment needs checked, once the client's costs are known to charge VAT or not. */
+function countVatChecks(
+  startDate: string | null,
+  costs: readonly (FrontedPayment & { date: string })[],
+  income: readonly TaggedPayment[],
+  hasVatChoice: boolean,
+): ClientVatChecks {
+  if (!startDate) return { undecided: 0, unchecked: 0, reclaimed: 0 };
+  const billed = costs.filter(({ rebillMode }) => rebillMode === "at_cost" || rebillMode === "fixed");
+  const atCost = (mode: "none" | "plus") =>
+    billed.filter(({ rebillMode, vat }) => rebillMode === "at_cost" && vat?.vatMode === mode);
+  return {
+    undecided: billed.filter(({ date, vat }) => date >= startDate && !vat?.vatMode).length,
+    unchecked: atCost("plus").filter(({ vatPaid }) => vatPaid == null).length +
+      (hasVatChoice ? income.filter(({ vatAmount }) => vatAmount == null).length : 0),
+    reclaimed: atCost("none").filter(({ vatPaid }) => Number(vatPaid) > 0).length,
+  };
 }
 
 // ─── Service functions ───────────────────────────────────────────────────────
@@ -116,7 +156,7 @@ export async function listWithRollups(
 
   const ids = rows.map((row) => row.id);
 
-  const [paymentRows, serviceRows, transactionRows, allSettlementRows] = await Promise.all([
+  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace]] = await Promise.all([
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
@@ -125,7 +165,10 @@ export async function listWithRollups(
         amountPaid: transactions.amount,
         rebillMode: recurringMoneyOccurrences.rebillMode,
         rebillAmount: recurringMoneyOccurrences.rebillAmount,
-        transactionId: transactions.id,
+        vatMode: recurringMoneyOccurrences.rebillVatMode,
+        vatRateBasisPoints: recurringMoneyOccurrences.rebillVatRateBasisPoints,
+        vatPaid: transactions.vatAmount,
+        date: transactions.date,
       })
       .from(recurringMoneySettlements)
       .innerJoin(
@@ -169,6 +212,10 @@ export async function listWithRollups(
         clientId: transactions.clientId,
         type: transactions.type,
         amount: transactions.amount,
+        vatAmount: transactions.vatAmount,
+        vatMode: transactions.rebillVatMode,
+        vatRateBasisPoints: transactions.rebillVatRateBasisPoints,
+        date: transactions.date,
       })
       .from(transactions)
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.clientId, ids))),
@@ -180,39 +227,42 @@ export async function listWithRollups(
       .select({ transactionId: recurringMoneySettlements.transactionId })
       .from(recurringMoneySettlements)
       .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
+    db
+      .select({ vatStartDate: workspaces.vatStartDate })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId)),
   ]);
 
   // Group settlements by occurrence so a split-settled bill counts its fixed
-  // rebill charge once per occurrence instead of once per settlement row.
-  const paymentsByOccurrence = new Map<string, { clientId: string; payment: FrontedPayment }>();
-  for (const row of paymentRows) {
-    if (!row.clientId) continue;
-    const existing = paymentsByOccurrence.get(row.occurrenceId);
-    if (existing) {
-      existing.payment.amountPaid += Number(row.amountPaid);
-    } else {
-      paymentsByOccurrence.set(row.occurrenceId, {
-        clientId: row.clientId,
-        payment: {
-          amountPaid: Number(row.amountPaid),
-          rebillMode: row.rebillMode as RebillMode,
-          rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
-        },
-      });
-    }
-  }
-
+  // rebill charge once per occurrence instead of once per settlement row. At cost
+  // each payment is billed by itself, because its VAT is worked out on its own.
+  const fixedByOccurrence = new Map<string, FrontedPayment>();
   const payments = new Map<string, FrontedPayment[]>();
-  for (const { clientId, payment } of paymentsByOccurrence.values()) {
-    const list = payments.get(clientId) ?? [];
-    list.push(payment);
-    payments.set(clientId, list);
+  const costs = new Map<string, (FrontedPayment & { date: string })[]>();
+  for (const { clientId, occurrenceId, amountPaid, rebillAmount, vatPaid, vatMode, vatRateBasisPoints, date, ...row } of paymentRows) {
+    if (!clientId) continue;
+    const payment: FrontedPayment = {
+      amountPaid: Number(amountPaid),
+      rebillMode: row.rebillMode as RebillMode,
+      rebillAmount: amountOrNull(rebillAmount),
+      vatPaid: amountOrNull(vatPaid),
+      vat: { vatMode, vatRateBasisPoints },
+    };
+    append(costs, clientId, { ...payment, date });
+    const existing = fixedByOccurrence.get(occurrenceId);
+    if (existing) {
+      existing.amountPaid += payment.amountPaid;
+      existing.vatPaid = (existing.vatPaid ?? 0) + (payment.vatPaid ?? 0);
+      continue;
+    }
+    if (payment.rebillMode === "fixed") fixedByOccurrence.set(occurrenceId, payment);
+    append(payments, clientId, payment);
   }
 
   const settledTransactionIds = new Set(allSettlementRows.map((row) => row.transactionId));
 
-  const taggedExpenses = new Map<string, number[]>();
-  const taggedIncome = new Map<string, number[]>();
+  const taggedExpenses = new Map<string, TaggedPayment[]>();
+  const taggedIncome = new Map<string, TaggedPayment[]>();
   for (const row of transactionRows) {
     if (!row.clientId) continue;
     // Only skip settled expense transactions: recurring income schedules cannot
@@ -224,9 +274,18 @@ export async function listWithRollups(
     const target =
       row.type === "income" ? taggedIncome : row.type === "expense" ? taggedExpenses : null;
     if (!target) continue;
-    const list = target.get(row.clientId) ?? [];
-    list.push(Number(row.amount));
-    target.set(row.clientId, list);
+    const payment: TaggedPayment = {
+      amount: Number(row.amount),
+      vatAmount: amountOrNull(row.vatAmount),
+      vat: { vatMode: row.vatMode, vatRateBasisPoints: row.vatRateBasisPoints },
+    };
+    append(target, row.clientId, payment);
+    if (row.type === "expense") {
+      append(costs, row.clientId, {
+        amountPaid: payment.amount, rebillMode: "at_cost", rebillAmount: null,
+        vatPaid: payment.vatAmount, vat: payment.vat, date: row.date,
+      });
+    }
   }
 
   const today = getCurrentUtcDate();
@@ -259,6 +318,12 @@ export async function listWithRollups(
 
   return rows.map((row) => {
     const service = services.get(row.id);
+    const income = taggedIncome.get(row.id) ?? [];
+    const rollup = rollUpClient({
+      payments: payments.get(row.id) ?? [],
+      taggedExpenses: taggedExpenses.get(row.id) ?? [],
+      taggedIncome: income,
+    });
     return {
       id: row.id,
       name: row.name,
@@ -269,11 +334,8 @@ export async function listWithRollups(
       updatedAt: row.updatedAt,
       serviceCount: service?.count ?? 0,
       monthlyFronted: service?.monthly ?? 0,
-      ...rollUpClient({
-        payments: payments.get(row.id) ?? [],
-        taggedExpenses: taggedExpenses.get(row.id) ?? [],
-        taggedIncome: taggedIncome.get(row.id) ?? [],
-      }),
+      ...rollup,
+      vatChecks: countVatChecks(workspace?.vatStartDate ?? null, costs.get(row.id) ?? [], income, rollup.hasVatChoice),
     };
   });
 }
@@ -306,7 +368,7 @@ export async function getStatementData(
   const [client, workspaceRow] = await Promise.all([
     getById(workspaceId, id),
     db
-      .select({ name: workspaces.name, currency: workspaces.currency })
+      .select({ name: workspaces.name, currency: workspaces.currency, vatStartDate: workspaces.vatStartDate })
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId))
       .then((r) => r[0]),
@@ -323,6 +385,9 @@ export async function getStatementData(
         transactionId: transactions.id,
         rebillMode: recurringMoneyOccurrences.rebillMode,
         rebillAmount: recurringMoneyOccurrences.rebillAmount,
+        vatMode: recurringMoneyOccurrences.rebillVatMode,
+        vatRateBasisPoints: recurringMoneyOccurrences.rebillVatRateBasisPoints,
+        vatPaid: transactions.vatAmount,
         scheduleName: recurringOutgoings.name,
         scheduleCategory: recurringOutgoings.category,
         amountPaid: transactions.amount,
@@ -354,6 +419,8 @@ export async function getStatementData(
         frequency: recurringOutgoings.frequency,
         rebillMode: recurringOutgoings.rebillMode,
         rebillAmount: recurringOutgoings.rebillAmount,
+        vatMode: recurringOutgoings.rebillVatMode,
+        vatRateBasisPoints: recurringOutgoings.rebillVatRateBasisPoints,
         isActive: recurringOutgoings.isActive,
         startDate: recurringOutgoings.startDate,
         endDate: recurringOutgoings.endDate,
@@ -373,6 +440,9 @@ export async function getStatementData(
         type: transactions.type,
         category: transactions.category,
         amount: transactions.amount,
+        vatAmount: transactions.vatAmount,
+        vatMode: transactions.rebillVatMode,
+        vatRateBasisPoints: transactions.rebillVatRateBasisPoints,
         notes: transactions.notes,
       })
       .from(transactions)
@@ -402,16 +472,14 @@ export async function getStatementData(
       amountChangesBySchedule.get(row.id) ?? [],
       today,
     );
+    const vat = { vatMode: row.vatMode, vatRateBasisPoints: row.vatRateBasisPoints };
     return {
       name: row.name,
       amount: effectiveAmount,
       dayOfMonth: row.dayOfMonth,
       rebillMode: mode,
-      expectedPerCycle: expectsRecovery(mode)
-        ? mode === "fixed"
-          ? Number(row.rebillAmount ?? 0)
-          : effectiveAmount
-        : null,
+      expectedPerCycle: expectedPerCycle(mode, effectiveAmount, amountOrNull(row.rebillAmount), vat),
+      vat,
     };
   });
 
@@ -426,13 +494,20 @@ export async function getStatementData(
       date: string;
       name: string;
       category: string | null;
-      rebillAmount: number | null;
       amountPaid: number;
+      bill: Bill;
     }
   >();
   for (const row of settlementRows) {
     const mode = row.rebillMode as RebillMode;
     const paid = Number(row.amountPaid);
+    const bill = billFor({
+      amountPaid: paid,
+      rebillMode: mode,
+      rebillAmount: amountOrNull(row.rebillAmount),
+      vatPaid: amountOrNull(row.vatPaid),
+      vat: { vatMode: row.vatMode, vatRateBasisPoints: row.vatRateBasisPoints },
+    });
     if (mode === "fixed") {
       const existing = fixedOccurrences.get(row.occurrenceId);
       if (existing) {
@@ -445,8 +520,8 @@ export async function getStatementData(
           date: row.txDate,
           name: row.scheduleName,
           category: row.scheduleCategory,
-          rebillAmount: row.rebillAmount === null ? null : Number(row.rebillAmount),
           amountPaid: paid,
+          bill,
         });
       }
     } else {
@@ -457,7 +532,8 @@ export async function getStatementData(
         category: row.scheduleCategory,
         kind: "recurring_charge",
         fronted: paid,
-        charge: statementChargeForOccurrence(mode, paid, null),
+        charge: bill.total,
+        vat: bill.vat,
         payment: 0,
         note: mode === "bundled" ? "Bundled" : null,
       });
@@ -465,7 +541,6 @@ export async function getStatementData(
   }
 
   for (const [occurrenceId, occ] of fixedOccurrences.entries()) {
-    const charge = statementChargeForOccurrence("fixed", occ.amountPaid, occ.rebillAmount);
     entries.push({
       id: `occ:${occurrenceId}`,
       date: occ.date,
@@ -473,7 +548,8 @@ export async function getStatementData(
       category: occ.category,
       kind: "recurring_charge",
       fronted: occ.amountPaid,
-      charge,
+      charge: occ.bill.total,
+      vat: occ.bill.vat,
       payment: 0,
       note: "Fixed",
     });
@@ -484,6 +560,13 @@ export async function getStatementData(
     if (tx.type === "expense" && settledTransactionIds.has(tx.id)) continue;
     if (tx.type === "expense") {
       const amount = Number(tx.amount);
+      const bill = billFor({
+        amountPaid: amount,
+        rebillMode: "at_cost",
+        rebillAmount: null,
+        vatPaid: amountOrNull(tx.vatAmount),
+        vat: { vatMode: tx.vatMode, vatRateBasisPoints: tx.vatRateBasisPoints },
+      });
       entries.push({
         id: `tx:${tx.id}`,
         date: tx.date,
@@ -491,7 +574,8 @@ export async function getStatementData(
         category: tx.category,
         kind: "tagged_expense",
         fronted: amount,
-        charge: amount,
+        charge: bill.total,
+        vat: bill.vat,
         payment: 0,
         note: tx.notes?.trim() ? tx.category : null,
       });
@@ -524,6 +608,7 @@ export async function getStatementData(
     },
     workspaceName: workspaceRow.name,
     currency: workspaceRow.currency,
+    vatOn: workspaceRow.vatStartDate !== null,
     generatedAt: today,
     from: range?.from ?? null,
     to: range?.to ?? null,
@@ -613,9 +698,26 @@ export async function remove(workspaceId: string, id: string) {
 
     await tx
       .update(recurringOutgoings)
-      .set({ rebillMode: "none", rebillAmount: null, updatedAt: new Date() })
+      .set({
+        rebillMode: "none",
+        rebillAmount: null,
+        rebillVatMode: null,
+        rebillVatRateBasisPoints: null,
+        updatedAt: new Date(),
+      })
       .where(
         and(eq(recurringOutgoings.workspaceId, workspaceId), eq(recurringOutgoings.clientId, id)),
+      );
+
+    await tx
+      .update(transactions)
+      .set({ rebillVatMode: null, rebillVatRateBasisPoints: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(transactions.workspaceId, workspaceId),
+          eq(transactions.clientId, id),
+          isNotNull(transactions.rebillVatMode),
+        ),
       );
 
     await tx.delete(clients).where(and(eq(clients.id, id), eq(clients.workspaceId, workspaceId)));

@@ -1,9 +1,13 @@
-import { and, desc, eq, gt, gte, isNotNull, isNull, lte, ne, not, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, not, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { VatBasis, VatQuarterEnds } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
-import { vatOwed, type VatTotals } from "@sika/core/vat";
+import { STANDARD_VAT_BASIS_POINTS, vatOwed, type VatMode, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
-import { financialAccounts, invoices, projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
+import {
+  financialAccounts, invoices, projectCosts, projectProducts, recurringMoneyOccurrences, recurringOutgoings, transactions,
+  workspaces,
+} from "@/db/schema";
+import { normaliseRebillVat, type RebillMode } from "@/lib/rebill";
 import { canUseVat, VatError } from "@/lib/vat";
 import { settleInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
@@ -38,6 +42,15 @@ type StoredVat = Pick<typeof transactions.$inferSelect, "vatAmount" | "vatSettle
 
 const NOT_CHECKED: StoredVat = { vatAmount: null, vatSettlement: false };
 
+async function assertVatOn(executor: LedgerReader, workspaceId: string, before: string) {
+  const [workspace] = await executor
+    .select({ vatStartDate: workspaces.vatStartDate })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!workspace?.vatStartDate) throw new VatError(`Turn on VAT in Settings before ${before}`);
+}
+
 /** The VAT to store for a payment. Call with the workspace ledger locked, so VAT cannot be turned off meanwhile. */
 export async function resolvePaymentVat(
   executor: LedgerReader,
@@ -51,16 +64,7 @@ export async function resolvePaymentVat(
     if (recordsVat) throw new VatError("Giving has no VAT to record");
     return NOT_CHECKED;
   }
-  if (recordsVat) {
-    const [workspace] = await executor
-      .select({ vatStartDate: workspaces.vatStartDate })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .limit(1);
-    if (!workspace?.vatStartDate) {
-      throw new VatError("Turn on VAT in Settings before recording it on a payment");
-    }
-  }
+  if (recordsVat) await assertVatOn(executor, workspaceId, "recording it on a payment");
 
   if (input.vatSettlement ?? stored.vatSettlement) {
     if (input.vatAmount !== undefined && input.vatAmount !== payment.amount) {
@@ -91,6 +95,35 @@ export async function resolvePaymentVat(
     }
   }
   return { vatAmount, vatSettlement: false };
+}
+
+export interface RebillVatInput {
+  /** How VAT works on the client's bill. Null means nobody has chosen. */
+  rebillVatMode?: VatMode | null;
+  rebillVatRateBasisPoints?: number | null;
+}
+
+type StoredRebillVat = Pick<typeof transactions.$inferSelect, "rebillVatMode" | "rebillVatRateBasisPoints">;
+
+/** The VAT choice to store for a cost billed to a client. Call with the workspace ledger locked, so VAT cannot be turned off meanwhile. */
+export async function resolveRebillVat(
+  executor: LedgerReader,
+  workspaceId: string,
+  rebillMode: RebillMode,
+  input: RebillVatInput,
+  stored: StoredRebillVat = { rebillVatMode: null, rebillVatRateBasisPoints: null },
+): Promise<StoredRebillVat> {
+  if (input.rebillVatMode != null) await assertVatOn(executor, workspaceId, "choosing it for a client's bill");
+  const { vatMode, vatRateBasisPoints } = normaliseRebillVat(rebillMode, {
+    vatMode: input.rebillVatMode === undefined ? stored.rebillVatMode : input.rebillVatMode,
+    vatRateBasisPoints: input.rebillVatRateBasisPoints ?? stored.rebillVatRateBasisPoints ?? STANDARD_VAT_BASIS_POINTS,
+  });
+  return { rebillVatMode: vatMode, rebillVatRateBasisPoints: vatRateBasisPoints };
+}
+
+/** The part of an API response that says how VAT works on the client's bill. */
+export function rebillVatResponse(row: StoredRebillVat) {
+  return { rebill_vat_mode: row.rebillVatMode, rebill_vat_rate_basis_points: row.rebillVatRateBasisPoints };
 }
 
 /** The VAT part of a transaction's API response. */
@@ -130,7 +163,7 @@ export async function findPossibleHmrcPayment(
 const recordedVat = (workspaceId: string) =>
   and(eq(transactions.workspaceId, workspaceId), gt(transactions.vatAmount, "0"));
 
-/** Whether taking VAT away would change what a past payment or a project price comes to, or hide an invoice in use. */
+/** Whether taking VAT away would change what a past payment, a project price or a client's bill comes to, or hide an invoice in use. */
 export async function usesVat(executor: LedgerReader, workspaceId: string) {
   const [payment] = await executor
     .select({ id: transactions.id })
@@ -154,6 +187,18 @@ export async function usesVat(executor: LedgerReader, workspaceId: string) {
     ))
     .limit(1);
   if (product) return true;
+  for (const billed of [recurringOutgoings, recurringMoneyOccurrences, transactions]) {
+    const [cost] = await executor
+      .select({ id: billed.id })
+      .from(billed)
+      .where(and(
+        eq(billed.workspaceId, workspaceId),
+        isNotNull(billed.clientId),
+        inArray(billed.rebillVatMode, ["plus", "included"]),
+      ))
+      .limit(1);
+    if (cost) return true;
+  }
   const [invoice] = await executor
     .select({ id: invoices.id })
     .from(invoices)
@@ -199,7 +244,7 @@ export async function updateVatSettings(
       assertWorkspaceFitsVat(existing);
     } else if (await usesVat(tx, workspaceId)) {
       throw new VatError(
-        "VAT cannot be turned off once a payment has VAT recorded, a project price uses it or an invoice is recorded, because past figures would change without warning",
+        "VAT cannot be turned off once a payment has VAT recorded, a project price uses it, a client's bill adds it or an invoice is recorded, because past figures would change without warning",
       );
     }
     const [row] = await tx

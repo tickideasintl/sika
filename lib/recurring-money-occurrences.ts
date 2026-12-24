@@ -609,6 +609,8 @@ async function materializeOccurrence(
       notes: schedule.notes,
       rebillMode: schedule.rebillMode,
       rebillAmount: schedule.rebillAmount,
+      rebillVatMode: schedule.rebillVatMode,
+      rebillVatRateBasisPoints: schedule.rebillVatRateBasisPoints,
       createdAt: now,
       updatedAt: now,
     })

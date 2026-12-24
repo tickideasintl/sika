@@ -331,7 +331,7 @@ async function placeOnProject(tx: LedgerTransaction, workspaceId: string, invoic
     );
     await tx
       .update(transactions)
-      .set({ ...place, clientId: null, updatedAt: new Date() })
+      .set({ ...place, clientId: null, rebillVatMode: null, rebillVatRateBasisPoints: null, updatedAt: new Date() })
       .where(eq(transactions.id, row.id));
   }
 }

@@ -1,6 +1,6 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
-import { vatResponse } from "@/lib/db/vat";
+import { rebillVatResponse, vatResponse } from "@/lib/db/vat";
 import { ProjectError } from "@/lib/project-profit";
 import { VatError } from "@/lib/vat";
 import * as documentsService from "@/lib/db/transaction-documents";
@@ -28,6 +28,7 @@ function toTransaction(row: NonNullable<Awaited<ReturnType<typeof txService.getB
     category: row.category,
     payee: row.payee ?? null,
     client_id: row.clientId ?? null,
+    ...rebillVatResponse(row),
     project_id: row.projectId,
     project_cost_id: row.projectCostId,
     giving_recipient_id: row.givingRecipientId ?? null,
@@ -116,6 +117,10 @@ export async function PATCH(
       ...("projectCostId" in body && { projectCostId: body.projectCostId }),
       ...("project_cost_id" in body && { projectCostId: body.project_cost_id }),
       ...("newProjectCost" in body && { newProjectCost: body.newProjectCost }),
+      ...("rebillVatMode" in body && { rebillVatMode: body.rebillVatMode }),
+      ...("rebill_vat_mode" in body && { rebillVatMode: body.rebill_vat_mode }),
+      ...("rebillVatRateBasisPoints" in body && { rebillVatRateBasisPoints: body.rebillVatRateBasisPoints }),
+      ...("rebill_vat_rate_basis_points" in body && { rebillVatRateBasisPoints: body.rebill_vat_rate_basis_points }),
       ...("invoiceId" in body && { invoiceId: body.invoiceId }),
       ...("givingRecipientId" in body && { givingRecipientId: body.givingRecipientId }),
       ...("giving_recipient_id" in body && { givingRecipientId: body.giving_recipient_id }),

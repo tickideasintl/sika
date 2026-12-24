@@ -802,7 +802,7 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       const payment = await ledger.create(w, { ...received, amount: 1200, date: "2026-12-01" });
       const id = await invoices.create(w, { ...sent, paymentIds: [payment.id] });
       const { version, workspace, data } = await createWorkspaceExport(w);
-      assert.equal(version, 9);
+      assert.equal(version, 10);
       assert.deepEqual([workspace.vatBasis, workspace.vatQuarterEnds], ["invoices", null]);
       assert.deepEqual(data.invoices.map((row) => (row as { id: string }).id), [id]);
       assert.deepEqual(

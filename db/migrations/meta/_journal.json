@@ -393,6 +393,13 @@
       "when": 1798139340493,
       "tag": "0055_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798145794280,
+      "tag": "0056_billed_cost_vat",
+      "breakpoints": true
     }
   ]
 }

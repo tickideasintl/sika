@@ -30,6 +30,7 @@ import {
   NO_GIVING_RECIPIENT,
 } from "./giving/giving-picker";
 import { GivingSupportingDocuments } from "./giving/giving-supporting-documents";
+import { TaggedCostVatFields } from "./vat/rebill-vat-fields";
 import { VatFields } from "./vat/vat-fields";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
@@ -40,6 +41,7 @@ import { currencySymbol } from "@/lib/foreign-payment";
 import { invoiceList } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import { NEW_COST, NO_PLACE, placeFields, type ProjectPlace, savedPlace } from "@/lib/project-place";
+import { RECHARGE_VAT, rebillVatFields, savedRebillVat } from "@/lib/rebill";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -153,6 +155,7 @@ export function TransactionForm({
     category: "",
     payee: "",
     clientId: NO_CLIENT,
+    rebillVat: RECHARGE_VAT,
     place: NO_PLACE as ProjectPlace,
     givingRecipientId: NO_GIVING_RECIPIENT,
     givingDesignationId: NO_GIVING_DESIGNATION,
@@ -179,6 +182,9 @@ export function TransactionForm({
   const invoiced = onInvoices.reduce((sum, { amount }) => sum + amount, 0);
   const covered = invoiced > 0 && Number(homeAmount) - Number(foreign?.fee || 0) <= invoiced + 0.004;
   const isHmrcPayment = showVat && vatDraft.choice === "hmrc";
+  const isBilledCost = showVat && formData.type === "expense" && !isHmrcPayment && !place.projectId &&
+    formData.clientId !== NO_CLIENT;
+  const paymentVat = showVat ? draftVat(vatDraft, { amount: homeAmount, fee: foreign?.fee }) : null;
   // An amount worked out from a rate is a guess until the real one is entered.
   const status: TransactionStatus = foreign?.rate ? "pending" : formData.status;
 
@@ -212,6 +218,7 @@ export function TransactionForm({
         category: transaction.category,
         payee: transaction.payee ?? "",
         clientId: transaction.client_id ?? NO_CLIENT,
+        rebillVat: transaction.client_id && transaction.type === "expense" ? savedRebillVat(transaction) : RECHARGE_VAT,
         place: savedPlace(transaction),
         givingRecipientId: transaction.giving_recipient_id ?? NO_GIVING_RECIPIENT,
         givingDesignationId: transaction.giving_designation_id ?? NO_GIVING_DESIGNATION,
@@ -236,6 +243,7 @@ export function TransactionForm({
       category: "",
       payee: "",
       clientId: NO_CLIENT,
+      rebillVat: RECHARGE_VAT,
       place: NO_PLACE,
       givingRecipientId: NO_GIVING_RECIPIENT,
       givingDesignationId: NO_GIVING_DESIGNATION,
@@ -360,6 +368,7 @@ export function TransactionForm({
           formData.type === "giving" || formData.clientId === NO_CLIENT || project.projectId
             ? null
             : formData.clientId,
+        ...(isBilledCost && rebillVatFields("at_cost", formData.rebillVat)),
         ...project,
         givingRecipientId:
           formData.type === "giving" && formData.givingRecipientId !== NO_GIVING_RECIPIENT
@@ -857,6 +866,15 @@ export function TransactionForm({
                       <ClientPicker
                         value={formData.clientId}
                         onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}
+                      />
+                    )}
+                    {isBilledCost && (
+                      <TaggedCostVatFields
+                        paymentId={transaction?.id ?? null}
+                        draft={formData.rebillVat}
+                        onChange={(rebillVat) => setFormData((prev) => ({ ...prev, rebillVat }))}
+                        amount={homeAmount}
+                        vatAmount={paymentVat && "vatAmount" in paymentVat ? paymentVat.vatAmount : null}
                       />
                     )}
                   </>

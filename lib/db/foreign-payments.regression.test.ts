@@ -258,7 +258,7 @@ describe("payments in other currencies", { skip: !process.env.DATABASE_URL }, ()
     assert.match(html, /GBP<\/th><td class="amount">0\.00<\/td><td class="amount">411\.66/);
 
     const exported = await createWorkspaceExport(workspaceId);
-    assert.equal(exported.version, 9);
+    assert.equal(exported.version, 10);
     const rows = exported.data.transactions as Record<string, unknown>[];
     const pick = (amount: string) => {
       const row = rows.find((candidate) => candidate.amount === amount)!;

@@ -50,6 +50,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           ? body.rebillAmount
           : body.rebill_amount,
       }),
+      ...((Object.hasOwn(body, "rebillVatMode") || Object.hasOwn(body, "rebill_vat_mode")) && {
+        rebillVatMode: Object.hasOwn(body, "rebillVatMode") ? body.rebillVatMode : body.rebill_vat_mode,
+      }),
+      ...((Object.hasOwn(body, "rebillVatRateBasisPoints") ||
+        Object.hasOwn(body, "rebill_vat_rate_basis_points")) && {
+        rebillVatRateBasisPoints: Object.hasOwn(body, "rebillVatRateBasisPoints")
+          ? body.rebillVatRateBasisPoints
+          : body.rebill_vat_rate_basis_points,
+      }),
+      ...((body.applyVatToPaid ?? body.apply_vat_to_paid) !== undefined && {
+        applyVatToPaid: body.applyVatToPaid ?? body.apply_vat_to_paid,
+      }),
       ...((Object.hasOwn(body, "startDate") || Object.hasOwn(body, "start_date")) && {
         startDate: Object.hasOwn(body, "startDate") ? body.startDate : body.start_date,
       }),

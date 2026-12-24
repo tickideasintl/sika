@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import {
   assertRebillShape,
+  expectsRecovery,
   normaliseRebillAmount,
   type RebillMode,
 } from "@/lib/rebill";
@@ -32,6 +33,7 @@ import {
 } from "./validation";
 import { ownerUserId } from "./workspaces";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
+import { type RebillVatInput, resolveRebillVat } from "./vat";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -40,7 +42,7 @@ type RecurringMoneyType = "income" | "expense" | "giving";
 
 export class RecurringMoneyShapeError extends Error {}
 
-export interface CreateInput {
+export interface CreateInput extends RebillVatInput {
   name: string;
   amount: number;
   type?: RecurringMoneyType;
@@ -58,7 +60,7 @@ export interface CreateInput {
   notes?: string | null;
 }
 
-export interface UpdateInput {
+export interface UpdateInput extends RebillVatInput {
   name?: string;
   amount?: number;
   type?: RecurringMoneyType;
@@ -75,6 +77,8 @@ export interface UpdateInput {
   endDate?: string | null;
   notes?: string | null;
   isActive?: boolean;
+  /** Also bill payments already made with this VAT choice. Otherwise they keep their own. */
+  applyVatToPaid?: boolean;
 }
 
 export interface AmountChangeInput {
@@ -191,6 +195,8 @@ export async function list(
       givingDesignationName: givingDesignations.name,
       rebillMode: recurringOutgoings.rebillMode,
       rebillAmount: recurringOutgoings.rebillAmount,
+      rebillVatMode: recurringOutgoings.rebillVatMode,
+      rebillVatRateBasisPoints: recurringOutgoings.rebillVatRateBasisPoints,
       startDate: recurringOutgoings.startDate,
       endDate: recurringOutgoings.endDate,
       notes: recurringOutgoings.notes,
@@ -264,6 +270,54 @@ export async function getMonthlyTotal(
     overhead: Math.round(overhead * 100) / 100,
     passThrough: Math.round(passThrough * 100) / 100,
   };
+}
+
+/** The outgoing a payment settles, or null. */
+export async function findForPayment(workspaceId: string, transactionId: string) {
+  workspaceIdSchema.parse(workspaceId);
+  idSchema.parse(transactionId);
+  const [row] = await db
+    .select({ id: recurringOutgoings.id, name: recurringOutgoings.name })
+    .from(recurringMoneySettlements)
+    .innerJoin(recurringMoneyOccurrences, eq(recurringMoneyOccurrences.id, recurringMoneySettlements.occurrenceId))
+    .innerJoin(recurringOutgoings, eq(recurringOutgoings.id, recurringMoneyOccurrences.recurringMoneyId))
+    .where(and(
+      eq(recurringMoneySettlements.workspaceId, workspaceId),
+      eq(recurringMoneySettlements.transactionId, transactionId),
+    ))
+    .limit(1);
+  return row ?? null;
+}
+
+/** What settles an occurrence. One with any payment has been billed. */
+const settlementsOf = (executor: LedgerReader) =>
+  executor
+    .select({ id: recurringMoneySettlements.id })
+    .from(recurringMoneySettlements)
+    .where(eq(recurringMoneySettlements.occurrenceId, recurringMoneyOccurrences.id));
+
+/** The VAT choices on months already paid, by outgoing, so a form can say what a new choice leaves alone. */
+export async function listPaidVat(workspaceId: string) {
+  workspaceIdSchema.parse(workspaceId);
+  const rows = await db
+    .select({
+      recurringMoneyId: recurringMoneyOccurrences.recurringMoneyId,
+      vatMode: recurringMoneyOccurrences.rebillVatMode,
+      vatRateBasisPoints: recurringMoneyOccurrences.rebillVatRateBasisPoints,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(recurringMoneyOccurrences)
+    .where(and(
+      eq(recurringMoneyOccurrences.workspaceId, workspaceId),
+      eq(recurringMoneyOccurrences.type, "expense"),
+      exists(settlementsOf(db)),
+    ))
+    .groupBy(
+      recurringMoneyOccurrences.recurringMoneyId,
+      recurringMoneyOccurrences.rebillVatMode,
+      recurringMoneyOccurrences.rebillVatRateBasisPoints,
+    );
+  return Map.groupBy(rows, (row) => row.recurringMoneyId);
 }
 
 export async function loadAmountChangesBySchedule(
@@ -519,33 +573,38 @@ export async function create(workspaceId: string, input: CreateInput) {
     rebillAmount,
   });
 
-  const [row] = await db
-    .insert(recurringOutgoings)
-    .values({
-      id,
-      userId,
-      workspaceId,
-      name: input.name,
-      amount: String(input.amount),
-      type,
-      dayOfMonth: input.dayOfMonth,
-      frequency: input.frequency ?? "monthly",
-      category: input.category ?? null,
-      vendor: input.vendor ?? null,
-      clientId,
-      givingRecipientId,
-      givingDesignationId,
-      rebillMode,
-      rebillAmount: rebillAmount === null ? null : String(rebillAmount),
-      startDate: input.startDate ?? null,
-      endDate: input.endDate ?? null,
-      notes: input.notes ?? null,
-      isActive: true,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-  return row;
+  return db.transaction(async (tx) => {
+    if (input.rebillVatMode != null) await lockWorkspaceLedger(tx, workspaceId);
+    const vat = await resolveRebillVat(tx, workspaceId, rebillMode, input);
+    const [row] = await tx
+      .insert(recurringOutgoings)
+      .values({
+        id,
+        userId,
+        workspaceId,
+        name: input.name,
+        amount: String(input.amount),
+        type,
+        dayOfMonth: input.dayOfMonth,
+        frequency: input.frequency ?? "monthly",
+        category: input.category ?? null,
+        vendor: input.vendor ?? null,
+        clientId,
+        givingRecipientId,
+        givingDesignationId,
+        rebillMode,
+        rebillAmount: rebillAmount === null ? null : String(rebillAmount),
+        ...vat,
+        startDate: input.startDate ?? null,
+        endDate: input.endDate ?? null,
+        notes: input.notes ?? null,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    return row;
+  });
 }
 
 /** Partial update. Throws if not found / unauthorized. */
@@ -568,7 +627,10 @@ export async function update(
   return db.transaction(async (tx) => {
     // A payment can join a project while its outgoing is being billed to a
     // client. Both wait for the ledger, so whichever is second sees the first.
-    if (input.clientId !== undefined || input.rebillMode !== undefined) await lockWorkspaceLedger(tx, workspaceId);
+    const touchesVat = input.rebillVatMode !== undefined || input.rebillVatRateBasisPoints !== undefined;
+    if (input.clientId !== undefined || input.rebillMode !== undefined || touchesVat) {
+      await lockWorkspaceLedger(tx, workspaceId);
+    }
     // Occurrence materialisation takes the same row lock, so a schedule edit
     // cannot race the snapshot that deliberate settlement records.
     const [existing] = await tx
@@ -616,11 +678,13 @@ export async function update(
       rebillMode,
       rebillAmount,
     }, tx);
+    const vat = await resolveRebillVat(tx, workspaceId, rebillMode, input, existing);
 
     const touchesRebill =
       input.rebillMode !== undefined ||
       input.clientId !== undefined ||
-      input.rebillAmount !== undefined;
+      input.rebillAmount !== undefined ||
+      touchesVat;
     const rebillModeOrClientChanged =
       rebillMode !== (existing.rebillMode as RebillMode) ||
       clientId !== existing.clientId;
@@ -639,6 +703,7 @@ export async function update(
           clientId,
           rebillMode,
           rebillAmount: rebillAmount === null ? null : String(rebillAmount),
+          ...vat,
         }),
         ...(input.givingRecipientId !== undefined && { givingRecipientId }),
         ...(input.givingDesignationId !== undefined && { givingDesignationId }),
@@ -653,7 +718,12 @@ export async function update(
 
     // Backfill recorded occurrences when rebill mode or client attribution
     // changes, while leaving historical fixed-price snapshots untouched when
-    // only rebillAmount changes on an existing fixed schedule.
+    // only rebillAmount changes on an existing fixed schedule. A month already
+    // paid keeps its own VAT choice, as far as the new terms allow one.
+    const ofThisSchedule = and(
+      eq(recurringMoneyOccurrences.workspaceId, workspaceId),
+      eq(recurringMoneyOccurrences.recurringMoneyId, id),
+    );
     if (rebillModeOrClientChanged) {
       if (clientId) await assertNotPaidFromProject(tx, workspaceId, id);
       await tx
@@ -662,14 +732,20 @@ export async function update(
           clientId,
           rebillMode,
           rebillAmount: rebillAmount === null ? null : String(rebillAmount),
+          ...(!expectsRecovery(rebillMode) && { rebillVatMode: null, rebillVatRateBasisPoints: null }),
+          ...(rebillMode === "at_cost" && {
+            rebillVatMode: sql`case when ${recurringMoneyOccurrences.rebillVatMode} = 'included' then 'plus' else ${recurringMoneyOccurrences.rebillVatMode} end`,
+          }),
           updatedAt: new Date(),
         })
-        .where(
-          and(
-            eq(recurringMoneyOccurrences.workspaceId, workspaceId),
-            eq(recurringMoneyOccurrences.recurringMoneyId, id),
-          ),
-        );
+        .where(ofThisSchedule);
+    }
+    // The VAT choice reaches what a client was already billed only when asked to.
+    if (touchesRebill) {
+      await tx
+        .update(recurringMoneyOccurrences)
+        .set({ ...vat, updatedAt: new Date() })
+        .where(and(ofThisSchedule, input.applyVatToPaid ? undefined : notExists(settlementsOf(tx))));
     }
 
     return row;

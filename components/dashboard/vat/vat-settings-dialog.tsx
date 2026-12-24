@@ -209,7 +209,7 @@ export function VatSettingsDialog({
                 The VAT page is a guide, not a VAT return, and Sika does not file anything. It counts only the invoices
                 and payments you record, so work out your return from the invoices themselves. Sika does not cover partly
                 exempt sales, second-hand margin schemes or sales taxed in another country.
-                {!isOn && " Once a payment, a project price or an invoice uses VAT, it cannot be turned off."}
+                {!isOn && " Once a payment, a project price, a client's bill or an invoice uses VAT, it cannot be turned off."}
               </p>
             </>
           )}

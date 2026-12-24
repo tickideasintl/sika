@@ -93,7 +93,9 @@ describe(
 
         const after = {
           ...before,
-          transactions: before.transactions.map((row) => ({ ...row, project_id: null, project_cost_id: null })),
+          transactions: before.transactions.map((row) => ({
+            ...row, project_id: null, project_cost_id: null, rebill_vat_mode: null, rebill_vat_rate_basis_points: null,
+          })),
         };
         assert.deepEqual(await read(), after);
         assert.deepEqual(await transfers(), transfersBefore.map((row) => (

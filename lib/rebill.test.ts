@@ -3,14 +3,17 @@ import { test } from "node:test";
 import {
   RebillShapeError,
   assertRebillShape,
+  billFor,
   expectedRecoveryForPayment,
   expectsRecovery,
   isPassThrough,
+  normaliseRebillVat,
   normaliseRebillAmount,
   rollUpClient,
   splitWorkspaceCosts,
   sumRollups,
   type FrontedPayment,
+  type RebillVat,
 } from "./rebill";
 
 // ─── Mode semantics ──────────────────────────────────────────────────────────
@@ -84,11 +87,13 @@ const payment = (
   rebillAmount: number | null = null,
 ): FrontedPayment => ({ amountPaid, rebillMode, rebillAmount });
 
+const amounts = (...values: number[]) => values.map((amount) => ({ amount }));
+
 test("a marked-up domain shows the markup as margin", () => {
   const rollup = rollUpClient({
     payments: [payment(40, "fixed", 60)],
     taggedExpenses: [],
-    taggedIncome: [60],
+    taggedIncome: amounts(60),
   });
 
   assert.equal(rollup.fronted, 40);
@@ -132,7 +137,7 @@ test("an annual renewal settled a month late leaves no residue", () => {
   const rollup = rollUpClient({
     payments: [payment(40, "at_cost")],
     taggedExpenses: [],
-    taggedIncome: [40],
+    taggedIncome: amounts(40),
   });
 
   assert.equal(rollup.notYetRecovered, 0);
@@ -143,7 +148,7 @@ test("overpayment never turns into negative outstanding", () => {
   const rollup = rollUpClient({
     payments: [payment(40, "at_cost")],
     taggedExpenses: [],
-    taggedIncome: [100],
+    taggedIncome: amounts(100),
   });
 
   assert.equal(rollup.notYetRecovered, 0, "floored at zero");
@@ -153,8 +158,8 @@ test("overpayment never turns into negative outstanding", () => {
 test("a tagged expense counts as recoverable at cost", () => {
   const unpaid = rollUpClient({
     payments: [],
-    taggedExpenses: [250],
-    taggedIncome: [100],
+    taggedExpenses: amounts(250),
+    taggedIncome: amounts(100),
   });
 
   assert.equal(unpaid.fronted, 250);
@@ -164,8 +169,8 @@ test("a tagged expense counts as recoverable at cost", () => {
 
   const paid = rollUpClient({
     payments: [],
-    taggedExpenses: [250],
-    taggedIncome: [1000],
+    taggedExpenses: amounts(250),
+    taggedIncome: amounts(1000),
   });
 
   assert.equal(paid.fronted, 250);
@@ -188,8 +193,8 @@ test("settled at-cost services plus standalone tagged expenses align Fronted and
       payment(402.3, "at_cost"),
       payment(276.94, "at_cost"),
     ],
-    taggedExpenses: [402.3, 276.94, 402.3, 276.94],
-    taggedIncome: [3382],
+    taggedExpenses: amounts(402.3, 276.94, 402.3, 276.94),
+    taggedIncome: amounts(3382),
   });
 
   assert.equal(rollup.fronted, 4754.68);
@@ -204,8 +209,8 @@ test("a retainer against bundled, marked-up, and tagged costs nets out correctly
   // rebilled with a markup, plus a one-off licence bought for them.
   const rollup = rollUpClient({
     payments: [payment(40, "bundled"), payment(12, "fixed", 20)],
-    taggedExpenses: [99],
-    taggedIncome: [450, 20],
+    taggedExpenses: amounts(99),
+    taggedIncome: amounts(450, 20),
   });
 
   assert.equal(rollup.fronted, 151);
@@ -239,7 +244,7 @@ test("an overpaying client does not cancel another's genuine shortfall", () => {
   const paidUp = rollUpClient({
     payments: [payment(50, "at_cost")],
     taggedExpenses: [],
-    taggedIncome: [500],
+    taggedIncome: amounts(500),
   });
 
   const totals = sumRollups([owing, paidUp]);
@@ -292,4 +297,75 @@ test("the ledger keeps both sides in full", () => {
   assert.equal(split.passThrough, 40);
   assert.equal(split.recovered, 40);
   assert.equal(split.netCost, 0);
+});
+
+// ─── VAT on the client's bill ────────────────────────────────────────────────
+
+const plus: RebillVat = { vatMode: "plus", vatRateBasisPoints: 2000 };
+const included: RebillVat = { vatMode: "included", vatRateBasisPoints: 2000 };
+const none: RebillVat = { vatMode: "none", vatRateBasisPoints: null };
+
+test("each choice bills what the design says", () => {
+  const bill = (cost: FrontedPayment, vatPaid: number | null, vat?: RebillVat) => billFor({ ...cost, vatPaid, vat });
+  const cases: [FrontedPayment, number | null, RebillVat | undefined, number, number | null][] = [
+    // A train ticket for your own trip, then a hotel whose VAT you reclaim.
+    [payment(100, "at_cost"), 0, plus, 120, 20],
+    [payment(120, "at_cost"), 20, plus, 120, 20],
+    // Hosting that was theirs to pay for.
+    [payment(120, "at_cost"), 0, none, 120, 0],
+    [payment(12, "fixed", 15), 2, plus, 18, 3],
+    [payment(12, "fixed", 15), 2, included, 15, 2.5],
+    [payment(12, "fixed", 15), 2, none, 15, 0],
+    // Nobody has chosen, so the bill is what it was before Sika asked.
+    [payment(100, "at_cost"), 20, undefined, 100, null],
+    [payment(12, "fixed", 15), 2, undefined, 15, null],
+    // VAT nobody has checked counts as none.
+    [payment(120, "at_cost"), null, plus, 144, 24],
+    // Import VAT on its own costs nothing, so there is nothing to recharge.
+    [payment(56, "at_cost"), 56, plus, 0, 0],
+    // A retainer already covers it.
+    [payment(40, "bundled"), 0, plus, 0, null],
+    // Halves of a penny go up, once.
+    [payment(0.03, "at_cost"), 0, { vatMode: "plus", vatRateBasisPoints: 5000 }, 0.05, 0.02],
+  ];
+  for (const [cost, vatPaid, vat, total, inside] of cases) {
+    assert.deepEqual(bill(cost, vatPaid, vat), { total, vat: inside }, JSON.stringify({ cost, vatPaid, vat }));
+  }
+});
+
+test("a VAT choice always fits the terms", () => {
+  assert.deepEqual(normaliseRebillVat("at_cost", included), plus, "a cost has no VAT inside it yet");
+  assert.deepEqual(normaliseRebillVat("fixed", included), included);
+  assert.deepEqual(normaliseRebillVat("fixed", { ...none, vatRateBasisPoints: 2000 }), none);
+  for (const mode of ["none", "bundled"] as const) {
+    assert.deepEqual(normaliseRebillVat(mode, plus), { vatMode: null, vatRateBasisPoints: null });
+  }
+});
+
+test("a client who has paid in full owes nothing and leaves no margin that is HMRC's", () => {
+  const ticket = { payments: [], taggedExpenses: [{ amount: 100, vatAmount: 0, vat: plus }] };
+  const figures = (...taggedIncome: { amount: number; vatAmount: number | null }[]) => {
+    const { fronted, expectedRecovery, expectedVat, received, notYetRecovered, margin } =
+      rollUpClient({ ...ticket, taggedIncome });
+    return [fronted, expectedRecovery, expectedVat, received, notYetRecovered, margin];
+  };
+  const first = { amount: 50, vatAmount: 8.33 };
+  assert.deepEqual(figures(), [100, 120, 20, 0, 120, -100]);
+  assert.deepEqual(figures(first), [100, 120, 20, 50, 70, -58.33]);
+  assert.deepEqual(figures(first, { amount: 70, vatAmount: 11.67 }), [100, 120, 20, 120, 0, 0]);
+});
+
+test("recorded VAT moves no figure until a cost has a VAT choice", () => {
+  const input = {
+    payments: [{ ...payment(120, "at_cost"), vatPaid: 20 }],
+    taggedExpenses: [{ amount: 60, vatAmount: 10 }],
+    taggedIncome: [{ amount: 240, vatAmount: 40 }],
+  };
+  const before = rollUpClient(input);
+  assert.deepEqual(
+    [before.expectedRecovery, before.expectedVat, before.margin, before.hasVatChoice],
+    [180, 0, 60, false],
+  );
+  const after = rollUpClient({ ...input, payments: [{ ...input.payments[0], vat: none }] });
+  assert.deepEqual([after.expectedRecovery, after.margin, after.hasVatChoice], [180, 50, true]);
 });

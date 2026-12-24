@@ -20,6 +20,7 @@ import { useVatStartDate } from "@/hooks/use-vat";
 import type { ApiClient, ApiClientService, ApiProjectSummary, TransactionType } from "@/types";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
+import { addsVatToCost } from "@/lib/rebill";
 import { PROJECT_STATUS_LABELS } from "@/lib/project-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +44,38 @@ interface ClientActivity {
   type: TransactionType;
   category: string;
   notes: string | null;
+}
+
+/** What to look at before relying on the figures or sending a statement. */
+function VatChecks({ checks }: { checks: ApiClient["vat_checks"] }) {
+  const labels = usePartyLabels();
+  const { undecided, unchecked, reclaimed } = checks;
+  if (undecided + unchecked + reclaimed === 0) return null;
+  const count = (value: number, one: string) => `${value} ${one}${value === 1 ? "" : "s"}`;
+  return (
+    <div className="space-y-1.5 rounded-xl border border-border/60 bg-secondary/40 px-4 py-3 text-sm">
+      <p className="font-medium">Check the VAT</p>
+      {unchecked > 0 && (
+        <p>
+          Nobody has checked the VAT in {count(unchecked, "payment")}, so {unchecked === 1 ? "it counts" : "they count"} as
+          having none.{" "}
+          <Link href="/dashboard/vat" className="underline underline-offset-2">Open the VAT page</Link>
+        </p>
+      )}
+      {undecided > 0 && (
+        <p>
+          {count(undecided, "cost")} {undecided === 1 ? "does" : "do"} not say whether you add VAT, so the{" "}
+          {labels.lowerSingular} is billed without any. Edit the outgoing or the transaction to choose.
+        </p>
+      )}
+      {reclaimed > 0 && (
+        <p>
+          {count(reclaimed, "cost")} passed on with no VAT {reclaimed === 1 ? "has" : "have"} VAT marked to reclaim, which
+          HMRC does not allow. Set {reclaimed === 1 ? "that payment" : "those payments"} to No VAT.
+        </p>
+      )}
+    </div>
+  );
 }
 
 interface ClientDetailResponse {
@@ -273,11 +306,13 @@ export function ClientDetail({ clientId }: { clientId: string }) {
         </p>
         <p className="mt-3 max-w-prose text-sm text-muted-foreground">
           {outstanding
-            ? `You have paid this out on their behalf and it has not come back yet. ${formatCurrency(
-                client.received,
-              )} received against ${formatCurrency(
+            ? `${
+                client.expected_vat > 0
+                  ? "This is what they still owe you for costs you paid, with VAT."
+                  : "You have paid this out on their behalf and it has not come back yet."
+              } ${formatCurrency(client.received)} received against ${formatCurrency(
                 client.expected_recovery,
-              )} expected.`
+              )} expected${client.expected_vat > 0 ? `, ${formatCurrency(client.expected_vat)} of it VAT` : ""}.`
             : client.margin >= 0
               ? `${formatCurrency(client.received)} received, ${formatCurrency(
                   client.fronted,
@@ -285,8 +320,11 @@ export function ClientDetail({ clientId }: { clientId: string }) {
               : `They have cost more than they have paid: ${formatCurrency(
                   client.fronted,
                 )} out against ${formatCurrency(client.received)} in.`}
+          {!outstanding && client.expected_vat > 0 && " The margin leaves VAT out."}
         </p>
       </div>
+
+      {vatOn && <VatChecks checks={client.vat_checks} />}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatTile
@@ -372,7 +410,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-medium">{service.name}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      <RebillModeBadge mode={service.rebill_mode} />
+                      <RebillModeBadge mode={service.rebill_mode} vatMode={service.rebill_vat_mode} />
                       {service.vendor && <span>via {service.vendor}</span>}
                       <span>day {service.day_of_month}</span>
                       {!service.is_active && <span>· paused</span>}
@@ -383,7 +421,12 @@ export function ClientDetail({ clientId }: { clientId: string }) {
                       {formatCurrency(service.amount)}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                      {service.expected_per_cycle === null
+                      {addsVatToCost(service.rebill_mode, {
+                        vatMode: service.rebill_vat_mode,
+                        vatRateBasisPoints: service.rebill_vat_rate_basis_points,
+                      })
+                        ? `bills cost plus ${(service.rebill_vat_rate_basis_points ?? 0) / 100}% VAT`
+                        : service.expected_per_cycle === null
                         ? "no separate charge"
                         : `bills ${formatCurrency(service.expected_per_cycle)}`}
                     </p>
@@ -460,9 +503,11 @@ export function ClientDetail({ clientId }: { clientId: string }) {
             <DialogDescription>
               Export a shareable statement for {client.name} with charges, payments
               received, and running balance.
+              {vatOn && " It says it is not a VAT invoice."}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleDownloadStatement} className="space-y-4">
+            {vatOn && <VatChecks checks={client.vat_checks} />}
             <div className="grid grid-cols-2 gap-2">
               <Button
                 type="button"

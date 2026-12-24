@@ -95,6 +95,13 @@ const REQUIRED_COLUMNS = [
   // migration 0055 — invoices
   { table: "workspaces", column: "vat_basis" },
   { table: "workspaces", column: "vat_quarter_ends" },
+  // migration 0056 — VAT on costs billed to clients
+  { table: "recurring_outgoings", column: "rebill_vat_mode" },
+  { table: "recurring_outgoings", column: "rebill_vat_rate_basis_points" },
+  { table: "recurring_money_drafts", column: "rebill_vat_mode" },
+  { table: "recurring_money_drafts", column: "rebill_vat_rate_basis_points" },
+  { table: "transactions", column: "rebill_vat_mode" },
+  { table: "transactions", column: "rebill_vat_rate_basis_points" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];
