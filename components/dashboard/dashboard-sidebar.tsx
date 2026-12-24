@@ -16,6 +16,7 @@ import { useDueOutgoingsCount } from "@/hooks/use-due-outgoings";
 import { useNotifications } from "@/hooks/use-notifications";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useVatStartDate } from "@/hooks/use-vat";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { cn } from "@/lib/utils";
 
 const itemClasses =
@@ -65,6 +66,7 @@ export function DashboardSidebar({ user }: { user: AccountUser }) {
   const { data: notifications } = useNotifications();
   const partyLabels = usePartyLabels();
   const vatOn = useVatStartDate() !== null;
+  const isBusiness = useWorkspace().activeWorkspace?.type === "business";
 
   const initial = (user.name || user.email).charAt(0).toUpperCase();
 
@@ -91,7 +93,7 @@ export function DashboardSidebar({ user }: { user: AccountUser }) {
                 {group.heading}
               </p>
             )}
-            {visibleNavItems(group, vatOn).map((item) => (
+            {visibleNavItems(group, vatOn, isBusiness).map((item) => (
               <NavLink
                 key={item.href}
                 href={item.href}

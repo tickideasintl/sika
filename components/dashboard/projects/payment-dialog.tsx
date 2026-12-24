@@ -1,0 +1,516 @@
+"use client";
+
+import { useState } from "react";
+import { exchangeRate, homeAmountFromRate } from "@sika/core/foreign-payment";
+import { GroupChoice, otherShares, PlannedCostFields, ProfitPreview, withCost } from "@/components/dashboard/projects/cost-dialog";
+import { FieldError, FormDialog, send, TextField, useSave } from "@/components/dashboard/projects/form-dialog";
+import { CurrencyChoice, useProjectMoney, useVatOn } from "@/components/dashboard/projects/price-fields";
+import { Segmented } from "@/components/dashboard/vat/segmented";
+import { VatFields } from "@/components/dashboard/vat/vat-fields";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useApiQuery } from "@/hooks/use-api";
+import { useDebounce } from "@/hooks/use-debounce";
+import { formatCalendarDate, localDateString } from "@/lib/civil-date";
+import { currencySymbol, formatOriginalAmount } from "@/lib/foreign-payment";
+import { type CostDraft, costBody, type DraftErrors, draftCost, emptyCost, plannedPaymentVat } from "@/lib/project-drafts";
+import { NEW_COST } from "@/lib/project-place";
+import { projectProfit } from "@/lib/project-profit";
+import { currencyWord, rateText } from "@/lib/project-text";
+import { cn, formatCurrency } from "@/lib/utils";
+import { draftVat, savedVatDraft, type VatDraft } from "@/lib/vat";
+import type {
+  ApiAttachablePayment,
+  ApiFinancialAccount,
+  ApiProject,
+  ApiProjectDefaults,
+  ApiProjectPayment,
+  Category,
+  ProjectCostGroup,
+} from "@/types";
+
+const NO_ACCOUNT = "__unassigned__";
+
+type Tab = "paid" | "have" | "later";
+
+/** Fields left null follow the project until someone changes them. */
+interface PaymentDraft {
+  tab: Tab;
+  group: ProjectCostGroup;
+  costId: string;
+  newName: string;
+  currency: string | null;
+  amount: string;
+  /** What left the account, when the amount is in another currency. */
+  home: string | null;
+  fee: string;
+  date: string;
+  accountId: string | null;
+  category: string | null;
+  payee: string | null;
+  vat: VatDraft | null;
+  picked: ApiAttachablePayment | null;
+  later: CostDraft;
+}
+
+export function PaymentDialog({
+  project,
+  defaults,
+  kind,
+  onClose,
+  onSaved,
+}: {
+  project: ApiProject;
+  defaults: ApiProjectDefaults;
+  kind: "cost" | "income";
+  onClose: () => void;
+  onSaved: (group: ProjectCostGroup | null) => void;
+}) {
+  const income = kind === "income";
+  const type = income ? "income" : "expense";
+  const vatOn = useVatOn();
+  const money = useProjectMoney();
+  const { saving, failure, save } = useSave();
+  const { data: accountData } = useApiQuery<{ accounts: ApiFinancialAccount[] }>("/api/financial-accounts");
+  const { data: categoryData } = useApiQuery<{ categories: Pick<Category, "name" | "type">[] }>("/api/categories");
+  const [errors, setErrors] = useState<DraftErrors>({});
+  const [search, setSearch] = useState("");
+
+  const costsIn = (group: ProjectCostGroup) => project.costs.filter((cost) => cost.group === group);
+  const placeIn = (group: ProjectCostGroup, costId = costsIn(group)[0]?.id ?? NEW_COST) => ({
+    group,
+    costId,
+    currency: project.costs.find((cost) => cost.id === costId)?.planned_currency ?? null,
+    amount: "", home: null, fee: "", category: null, payee: null, vat: null,
+  });
+  const [draft, setDraft] = useState<PaymentDraft>(() => ({
+    tab: "paid", newName: "", date: localDateString(), accountId: null, picked: null, later: emptyCost("production"),
+    ...placeIn("production"),
+    ...(income && { currency: null }),
+  }));
+  const change = (next: Partial<PaymentDraft>) => {
+    setErrors({});
+    setDraft((current) => ({ ...current, ...next }));
+  };
+
+  const { tab } = draft;
+  const have = tab === "have";
+  const profit = projectProfit(project);
+  const costId = income ? null : draft.costId;
+  const cost = project.costs.find((item) => item.id === costId) ?? null;
+  const partner = draft.group === "partners";
+  const categories = (categoryData?.categories ?? []).filter((item) => item.type === type);
+  const accounts = (accountData?.accounts ?? []).filter((account) => account.is_active);
+
+  // ─── What the empty fields stand for ───────────────────────────────────────
+  const currency = income || have ? null : draft.currency;
+  const guess = currency && cost?.planned_rate && cost.planned_currency === currency
+    ? homeAmountFromRate({
+        originalAmount: draft.amount, rate: cost.planned_rate, rateBase: "original", feeAmount: draft.fee,
+      })?.toFixed(2) ?? ""
+    : "";
+  const total = currency ? draft.home ?? guess : draft.amount;
+  const suggestedCategory = defaults.categories[income ? "sale" : draft.group] ?? "";
+  const category = draft.category ??
+    (categories.some((item) => item.name === suggestedCategory) ? suggestedCategory : "");
+  const lastPaid = project.payments.find((payment) => payment.cost_id === costId && payment.type === type);
+  const payee = draft.payee ??
+    (income ? project.client_name : lastPaid?.payee ?? (partner ? cost?.name ?? draft.newName : null)) ?? "";
+  const accountId = draft.accountId ??
+    (accounts.some((account) => account.id === defaults.account_id) ? defaults.account_id! : NO_ACCOUNT);
+  const { picked } = draft;
+  const pickedVat = picked && (picked.vat_amount !== null
+    ? savedVatDraft({ ...picked, vat_settlement: false })
+    : picked.original_currency ? { choice: "none" as const, own: "" } : null);
+  const vat = draft.vat ?? (have ? pickedVat : null) ??
+    (cost || income ? plannedPaymentVat(project, profit, costId) : { choice: "none" as const, own: "" });
+
+  // ─── What saving would do ──────────────────────────────────────────────────
+  const check = (): {
+    errors: DraftErrors;
+    /** The project as it would become, known as soon as the money is. */
+    next?: ApiProject;
+    save?: { run: () => Promise<unknown>; done: { title: string; description: string } };
+  } => {
+    const found: DraftErrors = {};
+    if (tab === "later") {
+      const checked = costBody(draft.later, { vatOn, otherShares: otherShares(project) });
+      if (!checked.body) return { errors: checked.errors };
+      return {
+        errors: found,
+        next: withCost(project, checked.body),
+        save: {
+          run: () => send(`/api/projects/${project.id}/costs`, "POST", checked.body),
+          done: { title: "Added to the plan", description: "Reports changes only when you pay it." },
+        },
+      };
+    }
+    const amount = have ? picked?.amount ?? 0 : Number(total);
+    const fee = have ? picked?.fee_amount ?? 0 : currency ? Number(draft.fee) : 0;
+    if (have && !picked) found.picked = "Choose a payment.";
+    if (!have && !(Number(draft.amount) > 0)) found.amount = "Enter an amount.";
+    if (currency && !(amount > 0)) found.home = `Enter the ${currencyWord(money.currency).toLowerCase()}.`;
+    if (currency && amount > 0 && !(fee >= 0 && fee < amount)) found.fee = "The fee must be less than what left your account.";
+    const checkedVat = currency
+      ? { vatAmount: 0, vatSettlement: false }
+      : draftVat(vat, { amount, fee });
+    if (vatOn && amount > 0 && "error" in checkedVat) found.vat = checkedVat.error;
+    const moneyKnown = Object.keys(found).length === 0;
+    if (!have && !draft.date) found.date = "Choose a date.";
+    if (!have && !category) found.category = "Choose a category.";
+    const isNew = costId === NEW_COST;
+    if (isNew && !draft.newName.trim()) found.newName = "Enter a name.";
+    if (!moneyKnown || "error" in checkedVat) return { errors: found };
+
+    const newCost = isNew
+      ? {
+          group: draft.group,
+          name: draft.newName.trim(),
+          ...(vatOn && !currency && vat.choice === "standard"
+            ? { vatMode: "plus" as const, vatRateBasisPoints: 2000 }
+            : { vatMode: "none" as const, vatRateBasisPoints: null }),
+        }
+      : null;
+    const place = {
+      projectId: project.id,
+      ...(newCost ? { newProjectCost: newCost } : { projectCostId: costId }),
+    };
+    const vatFields = vatOn ? checkedVat : {};
+    const payment: ApiProjectPayment = {
+      id: "draft-payment", type, cost_id: newCost ? "draft" : costId, amount,
+      original_currency: have ? picked!.original_currency : currency,
+      original_amount: have ? picked!.original_amount : currency ? Number(draft.amount) : null,
+      fee_amount: fee || null,
+      vat_amount: vatOn ? checkedVat.vatAmount : null, vat_settlement: false,
+      date: draft.date, payee, category, notes: null, status: "cleared",
+    };
+    const next: ApiProject = {
+      ...project,
+      costs: newCost
+        ? [...project.costs, draftCost({
+            ...newCost, plannedAmount: 0, currency: null, rate: null, plannedVatAmount: null, shareBasisPoints: 0,
+          })]
+        : project.costs,
+      payments: [payment, ...project.payments],
+    };
+    if (Object.keys(found).length > 0) return { errors: found, next };
+    if (have) {
+      return {
+        errors: found,
+        next,
+        save: {
+          run: () => send(`/api/transactions/${picked!.id}`, "PATCH", { ...place, ...vatFields }),
+          done: { title: "Added to the project", description: "It is the same transaction, so Reports has not changed." },
+        },
+      };
+    }
+    return {
+      errors: found,
+      next,
+      save: {
+        run: () => send("/api/transactions", "POST", {
+          type, amount, date: draft.date, category, payee: payee.trim() || null,
+          accountId: accountId === NO_ACCOUNT ? null : accountId,
+          ...(currency && { originalCurrency: currency, originalAmount: Number(draft.amount), feeAmount: fee || null }),
+          ...vatFields,
+          ...place,
+        }),
+        done: { title: income ? "Payment added" : "Cost added", description: "It is in Transactions too." },
+      },
+    };
+  };
+  const checked = check();
+
+  const submit = () => {
+    setErrors(checked.errors);
+    if (!checked.save) return false;
+    void save(checked.save.run, checked.save.done).then((saved) => {
+      if (!saved) return;
+      onSaved(income ? null : tab === "later" ? draft.later.group : draft.group);
+      onClose();
+    });
+    return true;
+  };
+
+  // ─── Payments already in Sika ──────────────────────────────────────────────
+  const wanted = encodeURIComponent(useDebounce(search.trim(), 250));
+  const { data: listed, error: listError } = useApiQuery<{ payments: ApiAttachablePayment[] }>(
+    have ? `/api/projects/attachable-payments?type=${type}&search=${wanted}` : null,
+  );
+  const same = useSamePayment(tab === "paid" ? { type, amount: Number(total), date: draft.date } : null);
+  const listedPayments = listed?.payments ?? [];
+  const payments = picked && !listedPayments.some((payment) => payment.id === picked.id)
+    ? [picked, ...listedPayments]
+    : listedPayments;
+
+  const converted = currency
+    ? exchangeRate({ amount: total, feeAmount: draft.fee, originalAmount: draft.amount })
+    : null;
+
+  return (
+    <FormDialog
+      title={income ? "Money in" : "Add cost"}
+      description={project.name}
+      submit={income ? "Add payment" : "Add cost"}
+      saving={saving}
+      failure={failure}
+      onSubmit={submit}
+      onClose={onClose}
+    >
+      <Segmented<Tab>
+        label="How to add it"
+        hideLabel
+        options={income
+          ? [{ value: "paid", label: "New payment" }, { value: "have", label: "Already in Sika" }]
+          : [
+              { value: "paid", label: "Paid now" },
+              { value: "have", label: "Already in Sika" },
+              { value: "later", label: "Expected later" },
+            ]}
+        value={tab}
+        onChange={(next) => change({ tab: next, vat: null })}
+      />
+      {!income && (
+        <GroupChoice
+          value={tab === "later" ? draft.later.group : draft.group}
+          onChange={(group) => change({ ...placeIn(group), later: { ...emptyCost(group), name: draft.later.name } })}
+        />
+      )}
+
+      {tab === "later" ? (
+        <PlannedCostFields draft={draft.later} onChange={(later) => change({ later })} errors={errors} />
+      ) : (
+        <>
+          {have && (
+            <div className="space-y-2">
+              <TextField
+                label="Not on a project yet"
+                placeholder="Search by name, category or note"
+                value={search}
+                onChange={setSearch}
+              />
+              <PaymentChoice
+                payments={payments}
+                empty={listError ?? (!listed
+                  ? "Loading…"
+                  : search ? "No payments match." : "Every payment is already on a project.")}
+                picked={picked}
+                onPick={(payment) => change({ picked: payment, vat: null })}
+              />
+              <FieldError>{errors.picked}</FieldError>
+              {picked?.client_name && (
+                <p className="rounded-xl border border-border/60 bg-secondary/40 p-3 text-[13px]">
+                  This payment is tagged to {picked.client_name}. Joining the project takes that tag off, so it no
+                  longer counts in {income ? "what they have paid you back" : "what they still owe you back"}.
+                </p>
+              )}
+            </div>
+          )}
+
+          {!income && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="payment-cost">{partner ? "Who was paid" : "What it was for"}</Label>
+                <Select value={draft.costId} onValueChange={(next) => change(placeIn(draft.group, next))}>
+                  <SelectTrigger id="payment-cost"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {costsIn(draft.group).map((item) => (
+                      <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
+                    ))}
+                    <SelectItem value={NEW_COST}>{partner ? "Someone new" : "Something new"}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {draft.costId === NEW_COST && (
+                <TextField
+                  label={partner ? "Their name" : "Name this cost"}
+                  value={draft.newName}
+                  onChange={(newName) => change({ newName })}
+                  error={errors.newName}
+                  maxLength={120}
+                />
+              )}
+              {!have && (
+                <CurrencyChoice
+                  label="Paid in"
+                  value={draft.currency}
+                  onChange={(next) => change({ currency: next, home: null, fee: "" })}
+                />
+              )}
+            </>
+          )}
+
+          {!have && (currency ? (
+            <>
+              <div className="grid grid-cols-2 items-end gap-3">
+                <TextField
+                  label={`${currencyWord(currency)} the supplier gets`}
+                  type="money"
+                  value={draft.amount}
+                  onChange={(amount) => change({ amount })}
+                  error={errors.amount}
+                />
+                <TextField
+                  label={`${currencyWord(money.currency)} that left your account`}
+                  type="money"
+                  value={total}
+                  onChange={(home) => change({ home })}
+                  error={errors.home}
+                />
+              </div>
+              <TextField
+                label={`Transfer fee included in that (${currencySymbol(money.currency)}, optional)`}
+                type="money"
+                value={draft.fee}
+                onChange={(fee) => change({ fee })}
+                error={errors.fee}
+                hint={converted
+                  ? `The project's cost is the full ${formatCurrency(Number(total), money.currency)}. The rate was ${
+                      rateText(converted, currency)} to ${currencySymbol(money.currency)}1${Number(draft.fee) > 0 ? " before the fee" : ""}${
+                      cost?.planned_rate ? `, and the plan used ${rateText(cost.planned_rate, currency)}` : ""}.`
+                  : "Use the full amount from your account, with any Wise, Revolut or bank fee in it."}
+              />
+            </>
+          ) : (
+            <TextField
+              label={`${income ? "Amount received" : "Total paid"} (${currencySymbol(money.currency)})`}
+              type="money"
+              large
+              value={draft.amount}
+              onChange={(amount) => change({ amount })}
+              error={errors.amount}
+            />
+          ))}
+
+          {vatOn && !currency && (!have || picked) && (
+            <div>
+              <VatFields
+                draft={vat}
+                onChange={(next) => change({ vat: next })}
+                amount={have ? picked!.amount : draft.amount}
+                fee={have ? picked!.fee_amount : null}
+                type={type}
+                onProject
+              />
+              <FieldError>{errors.vat && `${errors.vat}.`}</FieldError>
+            </div>
+          )}
+
+          {!have && (
+            <>
+              <div className="grid grid-cols-2 items-start gap-3">
+                <TextField label="Date" type="date" value={draft.date} onChange={(date) => change({ date })} error={errors.date} />
+                <div className="space-y-1.5">
+                  <Label htmlFor="payment-account">{income ? "Paid into" : "Paid from"}</Label>
+                  <Select value={accountId} onValueChange={(next) => change({ accountId: next })}>
+                    <SelectTrigger id="payment-account"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_ACCOUNT}>Unassigned</SelectItem>
+                      {accounts.map((account) => (
+                        <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <TextField
+                  label={income ? "Received from (optional)" : "Paid to (optional)"}
+                  value={payee}
+                  onChange={(next) => change({ payee: next })}
+                  maxLength={200}
+                />
+                <div className="space-y-1.5">
+                  <Label htmlFor="payment-category">Category</Label>
+                  <Select value={category} onValueChange={(next) => change({ category: next })}>
+                    <SelectTrigger id="payment-category" aria-invalid={errors.category ? true : undefined}>
+                      <SelectValue placeholder="Choose one" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((item) => <SelectItem key={item.name} value={item.name}>{item.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <FieldError>{errors.category}</FieldError>
+                </div>
+              </div>
+              {same && (
+                <div role="status" className="space-y-2 rounded-xl border border-border/60 bg-secondary/40 p-3 text-sm">
+                  <p>
+                    <b className="font-semibold">
+                      {money.plain(Math.round(same.amount * 100))} {income ? "from" : "to"} {same.payee || same.category}
+                    </b>{" "}
+                    on {formatCalendarDate(same.date)} is already in Sika. Adding it again would count it twice.
+                  </p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => change({ tab: "have", picked: same, vat: null })}>
+                    Use that one
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      <ProfitPreview project={project} next={checked.next ?? null} owed={income ? "client" : "you"} />
+    </FormDialog>
+  );
+}
+
+/** Looks for a payment of the same amount within a week, which a bank import may have brought in. */
+function useSamePayment(payment: { type: string; amount: number; date: string } | null) {
+  const url = useDebounce(
+    payment && payment.amount > 0 && payment.date
+      ? `/api/projects/same-payment?type=${payment.type}&amount=${payment.amount}&date=${payment.date}`
+      : null,
+    250,
+  );
+  const { data } = useApiQuery<{ payment: ApiAttachablePayment | null }>(url);
+  return payment && data?.payment?.amount === payment.amount ? data.payment : null;
+}
+
+function PaymentChoice({
+  payments,
+  empty,
+  picked,
+  onPick,
+}: {
+  payments: ApiAttachablePayment[];
+  empty: string;
+  picked: ApiAttachablePayment | null;
+  onPick: (payment: ApiAttachablePayment) => void;
+}) {
+  const money = useProjectMoney();
+  if (payments.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <div role="radiogroup" aria-label="Payments not on a project yet" className="max-h-64 space-y-1.5 overflow-y-auto p-0.5">
+      {payments.map((payment) => {
+        const selected = payment.id === picked?.id;
+        return (
+          <button
+            key={payment.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onPick(payment)}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selected ? "border-foreground/40 bg-secondary" : "border-border/80 bg-card hover:border-foreground/20",
+            )}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{payment.payee || payment.category}</span>
+              <span className="block text-xs text-muted-foreground">{formatCalendarDate(payment.date)}</span>
+            </span>
+            <span className="flex-none text-right tabular-nums">
+              <span className="block font-semibold">{money.plain(Math.round(payment.amount * 100))}</span>
+              {payment.original_currency && payment.original_amount !== null && (
+                <span className="block text-xs text-muted-foreground">
+                  {formatOriginalAmount(payment.original_amount, payment.original_currency)}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

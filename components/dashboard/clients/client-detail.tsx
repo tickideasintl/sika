@@ -16,9 +16,11 @@ import {
 import { apiFetch, apiFetchBlob, useApiQuery } from "@/hooks/use-api";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
-import type { ApiClient, ApiClientService, TransactionType } from "@/types";
+import { useVatStartDate } from "@/hooks/use-vat";
+import type { ApiClient, ApiClientService, ApiProjectSummary, TransactionType } from "@/types";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
+import { PROJECT_STATUS_LABELS } from "@/lib/project-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -46,12 +48,14 @@ interface ClientActivity {
 interface ClientDetailResponse {
   client: ApiClient;
   services: ApiClientService[];
+  projects: ApiProjectSummary[];
   activity: ClientActivity[];
   activity_total: number;
 }
 
 export function ClientDetail({ clientId }: { clientId: string }) {
   const labels = usePartyLabels();
+  const vatOn = useVatStartDate() !== null;
   const router = useRouter();
   const { toast } = useToast();
   const { data, loading, error, refresh } = useApiQuery<ClientDetailResponse>(
@@ -94,7 +98,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
     );
   }
 
-  const { client, services, activity } = data;
+  const { client, services, projects, activity } = data;
   const outstanding = client.not_yet_recovered > 0;
   const hiddenActivity = data.activity_total - activity.length;
 
@@ -301,6 +305,46 @@ export function ClientDetail({ clientId }: { clientId: string }) {
           note={`${services.length} recurring ${services.length === 1 ? "service" : "services"}`}
         />
       </div>
+
+      {projects.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Projects</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Kept apart from the figures above and from the statement.{vatOn && " Amounts include VAT."}
+            </p>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ul className="divide-y divide-border/60">
+              {projects.map((project) => (
+                <li key={project.id}>
+                  <Link
+                    href={`/dashboard/projects/${project.id}`}
+                    className="block px-5 py-3.5 transition-colors hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
+                  >
+                    <span className="flex items-baseline justify-between gap-4">
+                      <span className="min-w-0 truncate text-[13px] font-medium">{project.name}</span>
+                      <span className="flex-none text-xs text-muted-foreground">{PROJECT_STATUS_LABELS[project.status]}</span>
+                    </span>
+                    <dl className="mt-2 grid grid-cols-3 gap-2 text-[13px] tabular-nums">
+                      {([
+                        ["Agreed", project.is_priced ? project.agreed_with_vat : null],
+                        ["Received", project.received_with_vat],
+                        ["Still to pay", project.is_priced ? project.client_to_pay_with_vat : null],
+                      ] as const).map(([label, value]) => (
+                        <div key={label}>
+                          <dt className="text-xs text-muted-foreground">{label}</dt>
+                          <dd className="font-semibold">{value === null ? "–" : formatCurrency(value)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

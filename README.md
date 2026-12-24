@@ -144,6 +144,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Debt statements, payments, and cost of borrowing, with PDF, CSV, or text statement import
 - ✅ Loans to other people with repayments and monthly interest
 - ✅ Costs carried for clients or people, with a PDF statement for each
+- ✅ Projects for client work, with expected profit, dollar supplier prices, and partner shares
 - ✅ VAT for UK businesses on the standard scheme, with a guide to what to set aside
 - ✅ Savings goals and dated sinking funds
 - ✅ Investments and net worth

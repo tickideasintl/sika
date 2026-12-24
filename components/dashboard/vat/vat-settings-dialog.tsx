@@ -143,7 +143,7 @@ export function VatSettingsDialog({
               <p className="text-xs text-muted-foreground">
                 The VAT page is a guide, not a VAT return, and Sika does not file anything. It does not cover partly
                 exempt sales, second-hand margin schemes or sales taxed in another country.
-                {!isOn && " Once a payment has VAT recorded, VAT cannot be turned off."}
+                {!isOn && " Once a payment or a project price has VAT, it cannot be turned off."}
               </p>
             </>
           )}

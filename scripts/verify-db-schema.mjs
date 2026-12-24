@@ -32,6 +32,9 @@ const REQUIRED_TABLES = [
   "push_subscriptions",
   "notification_deliveries",
   "backup_status",
+  "projects",
+  "project_products",
+  "project_costs",
 ];
 
 // Columns that guarantee latest migrations have been applied.
@@ -81,6 +84,9 @@ const REQUIRED_COLUMNS = [
   { table: "workspaces", column: "vat_opening_balance" },
   { table: "transactions", column: "vat_amount" },
   { table: "transactions", column: "vat_settlement" },
+  // migration 0053 — projects
+  { table: "transactions", column: "project_id" },
+  { table: "transactions", column: "project_cost_id" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

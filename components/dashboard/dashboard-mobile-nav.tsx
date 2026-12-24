@@ -20,6 +20,7 @@ import { TransactionForm } from "@/components/dashboard/transaction-form";
 import { useNotifications } from "@/hooks/use-notifications";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useVatStartDate } from "@/hooks/use-vat";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import {
   DropdownMenu,
@@ -103,6 +104,7 @@ export function DashboardTabBar() {
   const { data: notifications } = useNotifications();
   const partyLabels = usePartyLabels();
   const vatOn = useVatStartDate() !== null;
+  const isBusiness = useWorkspace().activeWorkspace?.type === "business";
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const moreItems = [...mobileMoreGroups.flatMap((group) => group.items), settingsItem];
@@ -186,7 +188,7 @@ export function DashboardTabBar() {
                   {group.heading}
                 </DropdownMenuLabel>
               )}
-              {visibleNavItems(group, vatOn).map((item) => {
+              {visibleNavItems(group, vatOn, isBusiness).map((item) => {
                 const Icon = item.icon;
                 const active = isNavItemActive(pathname, item.href);
                 const badge = item.showsNotificationBadge ? notifications?.unread : undefined;

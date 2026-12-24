@@ -1,6 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
 import { vatResponse } from "@/lib/db/vat";
+import { ProjectError } from "@/lib/project-profit";
 import { VatError } from "@/lib/vat";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
@@ -36,6 +37,8 @@ function toTransaction(row: Awaited<ReturnType<typeof txService.list>>[number]) 
     category: row.category,
     payee: row.payee ?? null,
     client_id: row.clientId ?? null,
+    project_id: row.projectId,
+    project_cost_id: row.projectCostId,
     giving_recipient_id: row.givingRecipientId ?? null,
     giving_designation_id: row.givingDesignationId ?? null,
     notes: row.notes ?? null,
@@ -171,6 +174,9 @@ export async function POST(request: NextRequest) {
       category: body.category,
       payee: body.payee ?? null,
       clientId: body.clientId ?? body.client_id ?? null,
+      projectId: body.projectId ?? body.project_id,
+      projectCostId: body.projectCostId ?? body.project_cost_id,
+      newProjectCost: body.newProjectCost,
       givingRecipientId: body.givingRecipientId ?? body.giving_recipient_id ?? null,
       givingDesignationId: body.givingDesignationId ?? body.giving_designation_id ?? null,
       notes: body.notes ?? null,
@@ -195,7 +201,8 @@ export async function POST(request: NextRequest) {
     if (
       error instanceof txService.GivingAttributionError ||
       error instanceof txService.ForeignPaymentError ||
-      error instanceof VatError
+      error instanceof VatError ||
+      error instanceof ProjectError
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

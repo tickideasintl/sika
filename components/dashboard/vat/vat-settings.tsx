@@ -83,7 +83,7 @@ export function VatSettings() {
           </div>
           {startDate && data?.vat && !data.vat.can_turn_off && (
             <p className="text-xs text-muted-foreground">
-              VAT cannot be turned off now that payments have VAT recorded, because past figures would change
+              VAT cannot be turned off now that payments or project prices have VAT, because past figures would change
               without warning.
             </p>
           )}

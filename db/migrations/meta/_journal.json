@@ -365,6 +365,13 @@
       "when": 1798102374976,
       "tag": "0051_vat_basics",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798107783937,
+      "tag": "0052_projects",
+      "breakpoints": true
     }
   ]
 }

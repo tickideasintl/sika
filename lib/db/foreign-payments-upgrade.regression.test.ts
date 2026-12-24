@@ -105,6 +105,7 @@ describe(
             ...row,
             original_currency: null, original_amount: null, fee_amount: null,
             vat_amount: null, vat_settlement: false,
+            project_id: null, project_cost_id: null,
           })),
         );
         assert.equal(await storage(), storageBefore, "the table is not rewritten");

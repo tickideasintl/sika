@@ -12,6 +12,8 @@ export interface VatDraft {
   choice: VatChoice;
   /** The VAT typed in, used only with "own". */
   own: string;
+  /** The rate behind "standard", when the price it pays was agreed at another one. */
+  basisPoints?: number;
 }
 
 export const UNCHECKED_VAT: VatDraft = { choice: "unchecked", own: "" };
@@ -29,8 +31,8 @@ const pence = (value: string | number | null | undefined) => {
 
 const mostVat = ({ amount, fee }: PaymentAmounts) => Math.max(0, pence(amount) - pence(fee));
 
-const standardVat = (payment: PaymentAmounts) =>
-  splitVat(mostVat(payment), "included", STANDARD_VAT_BASIS_POINTS).vat;
+const standardVat = (payment: PaymentAmounts, basisPoints = STANDARD_VAT_BASIS_POINTS) =>
+  splitVat(mostVat(payment), "included", basisPoints).vat;
 
 /** The VAT fields to save for a payment, or a sentence saying what is wrong. */
 export function draftVat(
@@ -41,7 +43,7 @@ export function draftVat(
   switch (draft.choice) {
     case "unchecked": return { vatAmount: null, vatSettlement: false };
     case "none": return inside(0);
-    case "standard": return inside(standardVat(payment));
+    case "standard": return inside(standardVat(payment, draft.basisPoints));
     case "all": return inside(mostVat(payment));
     case "hmrc": return { vatAmount: fromMinorUnits(pence(payment.amount)), vatSettlement: true };
     case "own": {
@@ -105,7 +107,7 @@ export function calendarQuarterStart(date: string): string {
 
 /** Why a workspace with VAT on cannot change currency, for the server and the settings to say alike. */
 export const VAT_KEEPS_POUNDS =
-  "VAT is turned on here, so this workspace has to stay in pounds. The owner can turn VAT off in Settings until a payment has VAT recorded.";
+  "VAT is turned on here, so this workspace has to stay in pounds. The owner can turn VAT off in Settings until a payment has VAT recorded or a project price uses it.";
 
 /** VAT is offered only to businesses kept in pounds. */
 export function canUseVat(workspace: { type: string; currency: string }): boolean {

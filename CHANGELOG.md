@@ -4,6 +4,33 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### Projects for client work
+
+- The new **Projects** page in business workspaces shows what you will make on a job
+  with a price. Enter what you are selling, the supplier price, and your price, then
+  add samples, shipping, partners, and any other cost
+- Each project shows the profit to expect, what the client still has to pay, what you
+  still have to pay, and how each cost compares with the plan. It also shows profit per
+  unit, how many units cover your costs, and the lowest price that does
+- Add a cost you have paid, pick a payment that is already in Transactions, or add one
+  you expect later. The form shows what it does to your profit before you save, and
+  offers a payment of the same amount from the same week so it is not entered twice
+- A supplier price can be in another currency. What is left to pay is worked out in
+  that currency, so a poor rate on the deposit shows up straight away
+- A partner can have a fixed amount, a share of the profit, or both. A share is taken
+  after every other cost, and is due once the project is finished and the client has
+  paid in full. There is no share of a loss
+- With VAT on, each price is **plus VAT**, **including VAT**, or **no VAT**. Profit
+  leaves VAT out, and what is still to pay includes it. The VAT page shows the VAT
+  your projects still have to receive and pay
+- A payment on a project is still one transaction, so Reports and budgets do not
+  change when you add it. The transaction form has a **Project** field. The client
+  comes from the project, and project money stays out of the client's totals and PDF
+  statement. The client page lists their projects separately
+- A cost with payments on it cannot be removed until they are moved, and VAT cannot be
+  turned off while a project price uses it
+- Workspace exports include projects and are now version 8
+
 ### VAT for business workspaces
 
 - For a UK business on the standard VAT scheme. The owner of a business workspace

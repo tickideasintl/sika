@@ -15,6 +15,7 @@ import type { ApiVatPayment } from "@/types";
 import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
 import * as givingRecipientsService from "./giving-recipients";
+import { type PaymentProjectInput, resolvePaymentProject } from "./projects";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import * as transactionRulesService from "./transaction-rules";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
@@ -142,6 +143,7 @@ export function vatPaymentResponse(row: typeof transactions.$inferSelect): ApiVa
     category: row.category,
     payee: row.payee,
     client_id: row.clientId,
+    project_id: row.projectId,
   };
 }
 
@@ -164,7 +166,7 @@ export interface PaginatedFilters extends ListFilters {
   cursor?: string; // createdAt ISO cursor for keyset pagination
 }
 
-export interface CreateInput extends ForeignPayment, VatInput {
+export interface CreateInput extends ForeignPayment, VatInput, PaymentProjectInput {
   amount: number;
   grossIncomeAmount?: number | null;
   date: string;
@@ -181,7 +183,7 @@ export interface CreateInput extends ForeignPayment, VatInput {
   receiptStorageId?: string | null;
 }
 
-export interface UpdateInput extends ForeignPayment, VatInput {
+export interface UpdateInput extends ForeignPayment, VatInput, PaymentProjectInput {
   amount?: number;
   grossIncomeAmount?: number | null;
   date?: string;
@@ -464,6 +466,11 @@ export async function create(workspaceId: string, input: CreateInput) {
       clientId: input.clientId ?? null,
       originalCurrency: input.originalCurrency ?? null,
     }, input);
+    const project = await resolvePaymentProject(tx, workspaceId, {
+      type: input.type,
+      clientId: input.clientId ?? null,
+      vatSettlement: vat.vatSettlement,
+    }, input);
     const [row] = await tx
       .insert(transactions)
       .values({
@@ -484,6 +491,7 @@ export async function create(workspaceId: string, input: CreateInput) {
         category: input.category,
         payee: input.payee?.trim() || null,
         clientId: input.clientId ?? null,
+        ...project,
         givingRecipientId: input.givingRecipientId ?? null,
         givingDesignationId: input.givingDesignationId ?? null,
         notes: input.notes ?? null,
@@ -721,7 +729,9 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
     }
 
     const effectiveType = input.type ?? existing.type;
-    const effectiveClientId = input.clientId === undefined ? existing.clientId : input.clientId;
+    // A project brings its own client, so joining one takes off the payment's.
+    const clientId = input.projectId && input.clientId === undefined ? null : input.clientId;
+    const effectiveClientId = clientId === undefined ? existing.clientId : clientId;
     const effectiveRecipientId =
       input.givingRecipientId === undefined
         ? existing.givingRecipientId
@@ -787,7 +797,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
 
     const changesVat = [
       input.amount, input.type, input.feeAmount, input.originalCurrency,
-      input.clientId, input.vatAmount, input.vatSettlement,
+      clientId, input.vatAmount, input.vatSettlement,
     ].some((value) => value !== undefined);
     const vat = changesVat && await resolvePaymentVat(tx, workspaceId, {
       type: effectiveType,
@@ -797,6 +807,11 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         : input.feeAmount,
       clientId: effectiveClientId,
       originalCurrency: input.originalCurrency === undefined ? existing.originalCurrency : input.originalCurrency,
+    }, input, existing);
+    const project = await resolvePaymentProject(tx, workspaceId, {
+      type: effectiveType,
+      clientId: effectiveClientId,
+      vatSettlement: vat ? vat.vatSettlement : existing.vatSettlement,
     }, input, existing);
 
     const [row] = await tx
@@ -828,7 +843,8 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         }),
         ...(input.category !== undefined && { category: input.category }),
         ...(input.payee !== undefined && { payee: input.payee?.trim() || null }),
-        ...(input.clientId !== undefined && { clientId: input.clientId ?? null }),
+        ...(clientId !== undefined && { clientId }),
+        ...project,
         ...(input.givingRecipientId !== undefined && {
           givingRecipientId: input.givingRecipientId ?? null,
         }),

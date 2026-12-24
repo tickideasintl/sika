@@ -11,7 +11,7 @@ import {
 
 const workspaceExport: WorkspaceExport = {
   format: "sika-workspace-export",
-  version: 7,
+  version: 8,
   generatedAt: "2026-08-14T10:30:00.000Z",
   workspace: {
     id: "workspace-1",
@@ -37,6 +37,9 @@ const workspaceExport: WorkspaceExport = {
     goals: [],
     goalActivities: [],
     clients: [],
+    projects: [],
+    projectProducts: [],
+    projectCosts: [],
     givingRecipients: [],
     givingDesignations: [],
     givingCommitments: [],

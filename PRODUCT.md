@@ -127,9 +127,24 @@ today; it is a position, not a measured market finding.)*
   are different answers, and payments to and from HMRC have their own mark. The VAT page
   adds up payments dated from the start date and shows roughly what to set aside, how it
   was worked out, and which payments need checking. It is a guide based on payments, not
-  a VAT return, and Sika files nothing. VAT cannot be turned off once recorded. Reports,
+  a VAT return, and Sika files nothing. VAT cannot be turned off once recorded or while a
+  project price uses it. Reports,
   budgets, safe to spend, and tithing still include VAT and say so. The Flat Rate
   Scheme, partly exempt sales, and margin schemes are not covered.
+- Projects, listed in business workspaces: a job with a price. A project has an optional
+  client, what is sold (quantity, supplier price, sale price), other costs in five groups
+  (samples, production, shipping and duty, partners, other), and a status of active,
+  finished, or cancelled. Its payments are ordinary transactions attached to it and to
+  one of its costs, never a second ledger, so attaching one changes no report. Figures
+  are worked out on read: expected profit, received less spent, what the client still has
+  to pay, what is still owed, plan against actual, profit and break-even per unit, and
+  the VAT left for HMRC. Profit leaves VAT out; amounts still to pay include it. A
+  supplier price can be in another currency at an expected rate, and what is left is
+  worked out in that currency. A partner has a fixed amount, a share of the profit after
+  every other cost, or both; a share is an estimate until the project is finished and the
+  client has paid in full, and is zero on a loss. A payment on a project has no client of
+  its own, so project money stays out of the client's totals and statement. Projects hold
+  no stock, payment stages, or invoices.
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
   CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
   another currency, or an amount with more than one reading, are refused; when a file

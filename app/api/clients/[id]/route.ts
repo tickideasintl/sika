@@ -1,6 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as clientsService from "@/lib/db/clients";
 import * as outgoingsService from "@/lib/db/recurring-outgoings";
+import * as projectsService from "@/lib/db/projects";
 import * as transactionsService from "@/lib/db/transactions";
 import { errorResponse } from "@/lib/api-errors";
 import { getCurrentUtcDate } from "@/lib/outgoings-date";
@@ -24,6 +25,7 @@ export async function GET(
 
     const client = await clientsService.getWithRollup(workspaceId, id);
     const outgoings = await outgoingsService.list(workspaceId, undefined, "expense");
+    const projects = await projectsService.list(workspaceId);
     const activity = await transactionsService.list(workspaceId, { clientId: id });
     const clientOutgoings = outgoings.filter((row) => row.clientId === id);
     const amountChangesBySchedule = await outgoingsService.loadAmountChangesBySchedule(
@@ -63,6 +65,7 @@ export async function GET(
     return NextResponse.json({
       client: toClient(client),
       services,
+      projects: projects.filter((project) => project.client_id === id).map(projectsService.summarise),
       // The rollup figures above come from the full set; only the visible list
       // is capped, and the count below lets the page say so rather than
       // silently showing a partial history.

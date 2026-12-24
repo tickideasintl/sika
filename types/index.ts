@@ -139,7 +139,11 @@ export interface ApiTransaction {
   reviewed_by_user_id: string | null
   category: string
   payee: string | null
+  /** Never set together with a project, whose client is the project's own. */
   client_id: string | null
+  project_id: string | null
+  /** What it was for on the project. Null on income means the client paid. */
+  project_cost_id: string | null
   giving_recipient_id: string | null
   giving_designation_id: string | null
   notes: string | null
@@ -148,11 +152,120 @@ export interface ApiTransaction {
   created_at: string | null
 }
 
+export type ProjectStatus = 'active' | 'finished' | 'cancelled'
+export type ProjectCostGroup = 'samples' | 'production' | 'shipping' | 'partners' | 'other'
+/** How a price was quoted. "amount" is a bill that is part VAT, and is only for costs. */
+export type ProjectVatMode = 'none' | 'plus' | 'included' | 'amount'
+
+export interface ApiProjectProduct {
+  id: string
+  name: string
+  quantity: number
+  /** As typed. Null until a price is agreed. */
+  unit_price: number | null
+  vat_mode: ProjectVatMode
+  vat_rate_basis_points: number | null
+}
+
+export interface ApiProjectCost {
+  id: string
+  group: ProjectCostGroup
+  name: string
+  /** As typed: per unit on a product's row, the fixed amount for a partner, otherwise the whole amount. */
+  planned_amount: number
+  product_id: string | null
+  /** Set together when the price is in another currency. */
+  planned_currency: string | null
+  /** Workspace currency expected for one unit of the planned currency. */
+  planned_rate: number | null
+  vat_mode: ProjectVatMode
+  vat_rate_basis_points: number | null
+  planned_vat_amount: number | null
+  share_basis_points: number
+  is_final: boolean
+}
+
+export interface ApiProjectPayment {
+  id: string
+  type: TransactionType
+  /** What it was for. Null on income means the client paid. */
+  cost_id: string | null
+  amount: number
+  original_currency: string | null
+  original_amount: number | null
+  fee_amount: number | null
+  /** Null means not checked. */
+  vat_amount: number | null
+  vat_settlement: boolean
+  date: string
+  payee: string | null
+  category: string
+  notes: string | null
+  status: TransactionStatus
+}
+
+export interface ApiProject {
+  id: string
+  name: string
+  client_id: string | null
+  client_name: string | null
+  status: ProjectStatus
+  notes: string | null
+  products: ApiProjectProduct[]
+  costs: ApiProjectCost[]
+  /** Newest first. */
+  payments: ApiProjectPayment[]
+}
+
+/** What the forms on a project start with, from the last payments like it. */
+export interface ApiProjectDefaults {
+  account_id: string | null
+  categories: Partial<Record<ProjectCostGroup | 'sale', string>>
+}
+
+/** One project in a list. Amounts leave VAT out unless their name says otherwise. */
+export interface ApiProjectSummary {
+  id: string
+  name: string
+  client_id: string | null
+  client_name: string | null
+  status: ProjectStatus
+  /** False until everything being sold has a price, so there is no profit to show. */
+  is_priced: boolean
+  sale: number
+  expected_cost: number
+  expected_profit: number
+  received_less_spent: number
+  agreed_with_vat: number
+  received_with_vat: number
+  client_to_pay_with_vat: number
+  client_to_pay_vat: number
+  you_to_pay_with_vat: number
+  you_to_pay_vat: number
+  /** How its first product was priced, which is where that client's next price starts. */
+  price_vat: { mode: ProjectVatMode; rate_basis_points: number | null } | null
+}
+
+/** A payment that is not on a project and could join one. */
+export interface ApiAttachablePayment {
+  id: string
+  type: TransactionType
+  amount: number
+  original_currency: string | null
+  original_amount: number | null
+  fee_amount: number | null
+  vat_amount: number | null
+  date: string
+  payee: string | null
+  category: string
+  client_name: string | null
+}
+
 /** The parts of a payment needed to record its VAT. */
 export type ApiVatPayment = Pick<
   ApiTransaction,
   | 'id' | 'amount' | 'original_currency' | 'original_amount' | 'fee_amount' | 'exchange_rate'
-  | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'category' | 'payee' | 'client_id'
+  | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'category' | 'payee' | 'client_id' | 'project_id'
 >
 
 /** Roughly what to set aside for HMRC, from payments dated on or after `start_date`. */
@@ -168,7 +281,9 @@ export interface ApiVatPosition {
   unchecked_count: number
   /** The newest unchecked payments. There can be more than are listed. */
   unchecked: ApiVatPayment[]
-  /** False once VAT is recorded on any payment. */
+  /** VAT in what projects still have to receive and pay, or null with no projects. */
+  projects: { to_receive: number; to_reclaim: number } | null
+  /** False once VAT is recorded on any payment or project price. */
   can_turn_off: boolean
 }
 

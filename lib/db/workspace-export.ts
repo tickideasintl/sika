@@ -26,6 +26,9 @@ import {
   loansGiven,
   notificationStates,
   onboardingStatus,
+  projectCosts,
+  projectProducts,
+  projects,
   pushNotificationPreferences,
   recurringMoneyAmountChanges,
   recurringMoneySettlements,
@@ -43,7 +46,7 @@ import {
 import { StoredObjectOwnershipError } from "./stored-objects";
 
 export const WORKSPACE_EXPORT_FORMAT = "sika-workspace-export";
-export const WORKSPACE_EXPORT_VERSION = 7;
+export const WORKSPACE_EXPORT_VERSION = 8;
 
 /**
  * User-owned, portable records included in a JSON workspace export.
@@ -60,6 +63,9 @@ export const WORKSPACE_EXPORT_DATASETS = [
   "goals",
   "goalActivities",
   "clients",
+  "projects",
+  "projectProducts",
+  "projectCosts",
   "givingRecipients",
   "givingDesignations",
   "givingCommitments",
@@ -139,6 +145,9 @@ async function readWorkspaceExport(
     goalRows,
     goalActivityRows,
     clientRows,
+    projectRows,
+    projectProductRows,
+    projectCostRows,
     recipientRows,
     designationRows,
     commitmentRows,
@@ -178,6 +187,9 @@ async function readWorkspaceExport(
     await tx.select().from(goals).where(eq(goals.workspaceId, workspaceId)),
     await tx.select().from(goalActivities).where(eq(goalActivities.workspaceId, workspaceId)),
     await tx.select().from(clients).where(eq(clients.workspaceId, workspaceId)),
+    await tx.select().from(projects).where(eq(projects.workspaceId, workspaceId)),
+    await tx.select().from(projectProducts).where(eq(projectProducts.workspaceId, workspaceId)),
+    await tx.select().from(projectCosts).where(eq(projectCosts.workspaceId, workspaceId)),
     await tx.select().from(givingRecipients).where(eq(givingRecipients.workspaceId, workspaceId)),
     await tx.select().from(givingDesignations).where(eq(givingDesignations.workspaceId, workspaceId)),
     await tx.select().from(givingCommitments).where(eq(givingCommitments.workspaceId, workspaceId)),
@@ -217,6 +229,8 @@ async function readWorkspaceExport(
       feeAmount: transactions.feeAmount,
       vatAmount: transactions.vatAmount,
       vatSettlement: transactions.vatSettlement,
+      projectId: transactions.projectId,
+      projectCostId: transactions.projectCostId,
     }).from(transactions).where(eq(transactions.workspaceId, workspaceId)),
     await tx
       .select()
@@ -272,6 +286,9 @@ async function readWorkspaceExport(
       goals: goalRows,
       goalActivities: goalActivityRows,
       clients: clientRows,
+      projects: projectRows,
+      projectProducts: projectProductRows,
+      projectCosts: projectCostRows,
       givingRecipients: recipientRows,
       givingDesignations: designationRows,
       givingCommitments: commitmentRows,
