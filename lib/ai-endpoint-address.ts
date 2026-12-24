@@ -1,5 +1,10 @@
 function normalizeAiEndpoint(endpoint: string): string {
-  const address = URL.canParse(endpoint) ? new URL(endpoint).href : endpoint;
+  let address = endpoint;
+  try {
+    address = new URL(endpoint).href;
+  } catch {
+    // Incomplete while being typed. URL.canParse is missing in Safari 16.
+  }
   return address.replace(/\/+$/, "");
 }
 

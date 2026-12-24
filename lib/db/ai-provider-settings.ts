@@ -190,12 +190,6 @@ export async function updateSettings(
 
   if (validInput.provider !== undefined) {
     updateData.provider = validInput.provider;
-    // Auto-update endpoint if switching to a known provider
-    if (validInput.provider !== "custom" && !validInput.apiEndpoint) {
-      updateData.apiEndpoint = allowedEndpointSchema.parse(
-        PROVIDER_DEFAULTS[validInput.provider].endpoint,
-      );
-    }
   }
   if (validInput.apiEndpoint !== undefined) {
     updateData.apiEndpoint = allowedEndpointSchema.parse(validInput.apiEndpoint);
@@ -222,8 +216,16 @@ export async function updateSettings(
       .where(eq(aiProviderSettings.userId, userId))
       .for("update");
 
+    const provider = validInput.provider ?? saved.provider;
+    // Auto-update endpoint if switching to a known provider
+    if (provider !== saved.provider && provider !== "custom" && !validInput.apiEndpoint) {
+      updateData.apiEndpoint = allowedEndpointSchema.parse(
+        PROVIDER_DEFAULTS[provider as AIProvider].endpoint,
+      );
+    }
+
     const keepsDestination =
-      (updateData.provider ?? saved.provider) === saved.provider &&
+      provider === saved.provider &&
       isSameAiEndpoint(updateData.apiEndpoint ?? saved.apiEndpoint, saved.apiEndpoint);
     if (!keepsDestination && updateData.apiKey === undefined) {
       updateData.apiKey = null;

@@ -132,6 +132,19 @@ describe(
         await aiSettings.updateSettings(userId, { ...openai, model: "gpt-4o-mini", isEnabled: true });
         await aiSettings.updateSettings(userId, { apiEndpoint: "https://api.openai.com/v1/" });
         await aiSettings.updateSettings(userId, { provider: "openai" });
+        assert.deepEqual(await active(), [`${openai.apiEndpoint}/`, "sk-openai"]);
+      });
+
+      it("keeps a custom address and its key when the same provider is sent again", async () => {
+        const proxy = "https://proxy.example.com/v1";
+        await aiSettings.updateSettings(userId, { apiEndpoint: proxy, apiKey: "sk-proxy" });
+        await aiSettings.updateSettings(userId, { provider: "openai" });
+        assert.deepEqual(await active(), [proxy, "sk-proxy"]);
+      });
+
+      it("keeps the key when only AI features are switched off and on", async () => {
+        await aiSettings.updateSettings(userId, { isEnabled: false });
+        await aiSettings.updateSettings(userId, { isEnabled: true });
         assert.deepEqual(await active(), [openai.apiEndpoint, "sk-openai"]);
       });
 

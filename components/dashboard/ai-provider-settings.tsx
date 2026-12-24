@@ -84,16 +84,24 @@ export function AIProviderSettings() {
   }, [fetchSettings]);
 
   const handleSave = async () => {
-    if (!settings) return;
+    if (!settings || !savedSettings) return;
 
     setSaving(true);
     try {
-      const body: Record<string, unknown> = {
-        provider: settings.provider,
-        apiEndpoint: settings.apiEndpoint,
-        model: settings.model,
-        isEnabled: settings.isEnabled,
-      };
+      const body: Record<string, unknown> = { isEnabled: settings.isEnabled };
+
+      // Left out when only the switch changed, so an out-of-date tab cannot undo a newer provider and its key.
+      // Otherwise sent together, so a key is always saved for the provider shown here.
+      if (
+        hasModifiedKey ||
+        settings.provider !== savedSettings.provider ||
+        settings.apiEndpoint !== savedSettings.apiEndpoint ||
+        settings.model !== savedSettings.model
+      ) {
+        body.provider = settings.provider;
+        body.apiEndpoint = settings.apiEndpoint;
+        body.model = settings.model;
+      }
 
       // Only include API key if it was modified; an empty value removes the saved key
       if (hasModifiedKey) {
