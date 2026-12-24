@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Client } from "pg";
+import { postgresConnection } from "@/scripts/backup-tools.mjs";
+
+const V1_0_0_MIGRATIONS = 14;
+const hasClientTools = spawnSync(process.env.PG_DUMP_BIN || "pg_dump", ["--version"]).status === 0;
+const skip = !process.env.DATABASE_URL
+  ? "requires DATABASE_URL"
+  : !hasClientTools && !process.env.CI
+    ? "requires the PostgreSQL client tools"
+    : false;
+
+describe("restoring a backup from an earlier release", { skip }, () => {
+  const databases: string[] = [];
+  let folder: string;
+  let archive: string;
+
+  function databaseUrl(name: string) {
+    const url = new URL(process.env.DATABASE_URL!);
+    url.pathname = `/${name}`;
+    return url.toString();
+  }
+
+  async function query(url: string, sql: string) {
+    const client = new Client({ connectionString: url });
+    await client.connect();
+    try {
+      return (await client.query(sql)).rows;
+    } finally {
+      await client.end();
+    }
+  }
+
+  async function createDatabase(label: string) {
+    const name = `sika_backup_test_${label}_${process.pid}`;
+    await query(process.env.DATABASE_URL!, `CREATE DATABASE ${name}`);
+    databases.push(name);
+    return name;
+  }
+
+  async function migrateTo(name: string, count: number) {
+    const migrationsFolder = join(folder, `migrations-${count}`);
+    await cp("db/migrations", migrationsFolder, { recursive: true });
+    const journalPath = join(migrationsFolder, "meta/_journal.json");
+    const journal = JSON.parse(await readFile(journalPath, "utf8"));
+    journal.entries = journal.entries.slice(0, count);
+    await writeFile(journalPath, JSON.stringify(journal));
+    const client = new Client({ connectionString: databaseUrl(name) });
+    await client.connect();
+    try {
+      await migrate(drizzle(client), { migrationsFolder });
+    } finally {
+      await client.end();
+    }
+  }
+
+  function dump(name: string, extraArgs: string[] = []) {
+    const path = join(folder, `${name}.dump`);
+    const result = spawnSync(
+      process.env.PG_DUMP_BIN || "pg_dump",
+      ["--format=custom", "--no-owner", "--no-privileges", "--file", path, ...extraArgs],
+      { env: postgresConnection(databaseUrl(name)).env as NodeJS.ProcessEnv, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return path;
+  }
+
+  function restore(path: string, name: string) {
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/restore-backup.mjs", path, "--confirm", name],
+      { env: { ...process.env, RESTORE_DATABASE_URL: databaseUrl(name) }, encoding: "utf8" },
+    );
+    return { status: result.status, output: result.stdout + result.stderr };
+  }
+
+  async function assertUntouched(name: string) {
+    const tables = await query(
+      databaseUrl(name),
+      "SELECT 1 FROM pg_tables WHERE schemaname IN ('public', 'drizzle')",
+    );
+    assert.equal(tables.length, 0);
+  }
+
+  before(async () => {
+    folder = await mkdtemp(join(tmpdir(), "sika-backup-test-"));
+    const source = await createDatabase("source");
+    await migrateTo(source, V1_0_0_MIGRATIONS);
+    await query(databaseUrl(source), `
+      INSERT INTO users (id, name, email) VALUES ('u', 'Ama', 'ama@example.test');
+      INSERT INTO workspaces (id, user_id, name, type, is_default) VALUES ('w', 'u', 'Personal', 'personal', true);
+      INSERT INTO transactions (id, user_id, workspace_id, amount, date, type, category)
+        VALUES ('t', 'u', 'w', 12.34, '2026-08-01', 'expense', 'Groceries');
+      INSERT INTO recurring_outgoings (id, user_id, workspace_id, name, amount, day_of_month)
+        VALUES ('r', 'u', 'w', 'Rent', 500, 31);
+      INSERT INTO outgoing_payment_logs (id, outgoing_id, user_id, amount, paid_at, period_month)
+        VALUES ('p', 'r', 'u', 500, '2026-08-03', '2026-08-01');
+    `);
+    archive = dump(source);
+  });
+
+  after(async () => {
+    for (const name of databases) {
+      await query(process.env.DATABASE_URL!, `DROP DATABASE IF EXISTS ${name}`);
+    }
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it("loads a 1.0.0 backup and brings it up to the current schema", async () => {
+    const target = await createDatabase("target");
+    const result = restore(archive, target);
+    assert.equal(result.status, 0, result.output);
+
+    const rows = await query(
+      databaseUrl(target),
+      "SELECT amount, category FROM transactions ORDER BY amount",
+    );
+    assert.deepEqual(rows.map((row) => row.amount), ["12.34", "500.00"]);
+    const journal = JSON.parse(await readFile("db/migrations/meta/_journal.json", "utf8"));
+    const applied = await query(databaseUrl(target), "SELECT 1 FROM drizzle.__drizzle_migrations");
+    assert.equal(applied.length, journal.entries.length);
+
+    const again = restore(archive, target);
+    assert.equal(again.status, 1);
+    assert.match(again.output, /not empty/);
+  });
+
+  it("migrates a backup from a later release that is a few migrations behind", async () => {
+    const source = await createDatabase("behind");
+    await migrateTo(source, 47);
+    const target = await createDatabase("behind_target");
+    const result = restore(dump(source), target);
+    assert.equal(result.status, 0, result.output);
+  });
+
+  it("refuses a damaged backup without touching the target", async () => {
+    const target = await createDatabase("damaged");
+    const bytes = await readFile(archive);
+    const truncated = join(folder, "truncated.dump");
+    await writeFile(truncated, bytes.subarray(0, Math.floor(bytes.length * 0.9)));
+    const text = join(folder, "text.dump");
+    await writeFile(text, "not a backup");
+    for (const path of [truncated, text]) {
+      assert.equal(restore(path, target).status, 1);
+      await assertUntouched(target);
+    }
+  });
+
+  it("refuses a 1.0.0 backup that lost one of its own tables or its data", async () => {
+    const source = await createDatabase("incomplete");
+    await migrateTo(source, V1_0_0_MIGRATIONS);
+    const target = await createDatabase("incomplete_target");
+    const withoutData = restore(
+      dump(source, ["--exclude-table-data=outgoing_payment_logs"]),
+      target,
+    );
+    assert.equal(withoutData.status, 1);
+    assert.match(withoutData.output, /without the data of these tables: outgoing_payment_logs/);
+
+    await query(databaseUrl(source), "DROP TABLE transactions");
+    const result = restore(dump(source), target);
+    assert.equal(result.status, 1);
+    assert.match(result.output, /missing required tables: transactions/);
+    await assertUntouched(target);
+  });
+
+  it("refuses backups from other applications", async () => {
+    const target = await createDatabase("foreign_target");
+    const plain = await createDatabase("foreign");
+    await query(databaseUrl(plain), "CREATE TABLE users (id text)");
+    assert.match(restore(dump(plain), target).output, /missing the Drizzle migration journal/);
+
+    const other = await createDatabase("foreign_drizzle");
+    await query(databaseUrl(other), `
+      CREATE SCHEMA drizzle;
+      CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint);
+      INSERT INTO drizzle.__drizzle_migrations (hash, created_at) VALUES ('x', 1700000000000);
+    `);
+    assert.match(restore(dump(other), target).output, /not made by this version of Sika/);
+    await assertUntouched(target);
+  });
+});

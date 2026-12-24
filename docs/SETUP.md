@@ -26,8 +26,8 @@ from a workspace owner (**Settings → Workspace members**).
 
 ### Updating an existing install
 
-Back up the database and any stored objects before updating. Keep the same
-Compose project name (normally derived from the directory name) so
+[Back up the database](./BACKUP_AND_RESTORE.md) and any stored objects before
+updating. Keep the same Compose project name (normally derived from the directory name) so
 `docker-compose.prod.yml` reuses the existing `pgdata` volume. If switching from
 the source-build Compose file, preserve the existing database password and auth
 secret, set `SIKA_SETUP_TOKEN` if missing, rename the site URL variable to

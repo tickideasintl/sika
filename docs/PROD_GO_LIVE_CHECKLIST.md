@@ -104,8 +104,9 @@ Manual checks:
 ## 6) Rollback protocol
 
 1. Check that the previous image is compatible with the current schema.
-2. If it is not, restore a known-good backup into a new database before
-   redeploying that image; keep the existing database for investigation.
+2. If it is not, load a known-good backup into a new database
+   [without upgrading it](./BACKUP_AND_RESTORE.md#restore-drill-or-disaster-recovery)
+   before redeploying that image; keep the existing database for investigation.
 3. Re-run smoke tests.
 
 ---

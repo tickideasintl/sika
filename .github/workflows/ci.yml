@@ -61,6 +61,15 @@ jobs:
 
       - run: npm ci
 
+      # The runner's own client tools are newer than the PostgreSQL 16 server,
+      # and newer tools cannot restore into it.
+      - name: Install PostgreSQL 16 client tools
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16
+          echo "PG_DUMP_BIN=/usr/lib/postgresql/16/bin/pg_dump" >> "$GITHUB_ENV"
+          echo "PG_RESTORE_BIN=/usr/lib/postgresql/16/bin/pg_restore" >> "$GITHUB_ENV"
+
       # The integration tests skip themselves without DATABASE_URL, so the
       # migration step is what makes them actually run here.
       - run: npm run db:migrate
