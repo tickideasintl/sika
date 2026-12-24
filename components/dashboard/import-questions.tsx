@@ -94,7 +94,7 @@ export function ImportQuestions({ open, rows, onAnswer }: {
                   ].filter(Boolean).join(" · ")}
                 </dd>
                 <dt className="text-muted-foreground">Already in Sika</dt>
-                <dd className="break-words tabular-nums">{describeMatch(option, row.amount)}</dd>
+                <dd className="break-words tabular-nums">{describeMatch(option)}</dd>
               </dl>
               <p className={option.blocked ? "text-sm text-expense" : "text-sm text-muted-foreground"}>
                 {option.blocked ? `This cannot be matched. ${option.blocked}` : [effect, option.note].filter(Boolean).join(" ")}

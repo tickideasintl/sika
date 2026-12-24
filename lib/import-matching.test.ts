@@ -4,7 +4,7 @@ import { openQuestions, type MatchKind, type MatchOption } from "./import-matchi
 
 function option(kind: MatchKind, id: string, distance: number): MatchOption {
   return {
-    id: `${kind}:${id}`, kind, distance, date: "2026-06-09", type: "expense", payee: null, category: null, notes: null,
+    id: `${kind}:${id}`, kind, distance, date: "2026-06-09", amount: 10, type: "expense", payee: null, category: null, notes: null,
     accountName: "Bank", otherAccountId: null, otherAccountName: null, blocked: null, note: null,
   };
 }

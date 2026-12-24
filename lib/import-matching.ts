@@ -13,6 +13,7 @@ export interface MatchOption {
   id: string;
   kind: MatchKind;
   date: string;
+  amount: number;
   /** Days between the two dates. */
   distance: number;
   type: "income" | "expense" | "giving" | null;

@@ -137,7 +137,8 @@ today; it is a position, not a measured market finding.)*
   both day first and month first, the review shows the reading and lets the user switch.
   A row can be recorded as a transfer with another account. Sika asks whether a row is
   the other side of a transfer, or a payment already typed in, and imports nothing until
-  each question is answered. Column layouts for Wise and Revolut statements are built
+  each question is answered. A fee on a transferred row is recorded as spending, apart
+  from the transfer. Column layouts for Wise and Revolut statements are built
   in but have not been checked against files from either company. Transaction
   rules can set category, tags, client, and reviewed state on future imports.
   Transactions flagged for review can be assigned to a member, and each review change is

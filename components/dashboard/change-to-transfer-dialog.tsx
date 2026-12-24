@@ -113,7 +113,7 @@ export function ChangeToTransferDialog({ transaction, accounts, onClose, onChang
                     ? "Is this the other side of the transfer?"
                     : "Is this transfer already recorded?"}
                 </p>
-                <p className="break-words tabular-nums">{describeMatch((question ?? matched)!, transaction.amount)}</p>
+                <p className="break-words tabular-nums">{describeMatch((question ?? matched)!)}</p>
                 {question?.blocked && <p className="text-expense">This cannot be matched. {question.blocked}</p>}
                 <div className="flex flex-col gap-2 sm:flex-row">
                   {!question?.blocked && (

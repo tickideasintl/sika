@@ -15,6 +15,7 @@ import {
   transactions,
 } from "@/db/schema";
 import { formatCalendarDate } from "@/lib/civil-date";
+import { formatCurrency } from "@/lib/utils";
 import {
   MATCH_WINDOW_DAYS,
   openQuestions,
@@ -44,10 +45,14 @@ interface Movement {
   date: string;
   payee: string | null;
   notes: string | null;
+  /** The part of `amount` kept as a fee, which never reaches the other account. */
+  fee?: number;
 }
 
 export interface ImportMovement extends Movement {
   fingerprint: string;
+  /** What the fingerprint is without the bank reference, as an import that did not match that column saved it. */
+  unreferenced?: string;
   /** What this row's fingerprint and date were if it was imported with day and month swapped. */
   swapped?: { fingerprint: string; date: string };
 }
@@ -70,6 +75,11 @@ interface Found {
 }
 
 const isIncoming = (type: Transaction["type"]) => type === "income";
+
+/** What moves between the accounts: a fee is spending in the account it was taken from. */
+function transferAmount({ type, amount, fee = 0 }: Movement) {
+  return Math.round((isIncoming(type) ? amount + fee : amount - fee) * 100) / 100;
+}
 
 function daysApart(left: string, right: string) {
   return Math.abs(Date.parse(left) - Date.parse(right)) / 86_400_000;
@@ -95,13 +105,17 @@ interface TransferSide {
  * The date for a transfer that replaces up to two transactions: the day the money
  * left, or the day it arrived if only that fits. Money already in a reconciled
  * balance may only be replaced by the same money on the same date, so the balance
- * that was agreed with the statement cannot move.
+ * that was agreed with the statement cannot move. Money counts from the day an
+ * account opens, so a date on the other side of that day would change its balance.
  */
 function transferDate(from: TransferSide, to: TransferSide) {
   const isOpen = ({ reconciledAt }: Account, date: string) => !reconciledAt || date > reconciledAt;
   const problem = (side: TransferSide, date: string) => {
     const { account } = side;
     const recorded = side.recorded ? side.date : null;
+    if (side.date && (side.date >= account.openingDate) !== (date >= account.openingDate)) {
+      return `${account.name} opened on ${formatCalendarDate(account.openingDate)}, so a transfer on ${formatCalendarDate(date)} would change its balance`;
+    }
     return recorded === date || (isOpen(account, date) && (!recorded || isOpen(account, recorded)))
       ? null
       : `${account.name} is reconciled through ${formatCalendarDate(account.reconciledAt!)}, so its balance on ${formatCalendarDate(recorded && !isOpen(account, recorded) ? recorded : date)} cannot change`;
@@ -182,15 +196,14 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
 /**
  * Whether spending would vanish if a payment into a debt's account stopped being
  * an expense. Something else has to record it: purchases on that account, or a
- * payment logged on the debt that reports count.
+ * payment logged on the debt that reports count. Pass the money going out.
  */
 async function debtReason(
   executor: LedgerReader,
   workspaceId: string,
-  payment: Pick<Transaction, "amount" | "date" | "type">,
+  payment: { amount: string | number; date: string },
   account: Account,
 ) {
-  if (isIncoming(payment.type)) return null;
   const [debt] = await executor
     .select({ id: debtsCredits.id, name: debtsCredits.name, paid: debtsCredits.paymentsInTransactions })
     .from(debtsCredits)
@@ -204,7 +217,7 @@ async function debtReason(
     const [logged] = await executor.select({ id: debtPayments.id }).from(debtPayments)
       .where(and(
         eq(debtPayments.debtId, debt.id),
-        eq(debtPayments.amount, payment.amount),
+        eq(debtPayments.amount, Number(payment.amount).toFixed(2)),
         gte(debtPayments.paidAt, shiftDays(payment.date, -MATCH_WINDOW_DAYS)),
         lte(debtPayments.paidAt, shiftDays(payment.date, MATCH_WINDOW_DAYS)),
       )).limit(1);
@@ -222,11 +235,13 @@ async function findOptions(
   workspaceId: string,
   accountId: string | null,
   movements: ImportMovement[] | Movement[],
-  { payments, onlyOtherAccountId, ignoreId, includeImportedTransfers = false, recordsPurchases = false }: {
+  { payments, onlyOtherAccountId, ignoreId, recorded = false, includeImportedTransfers = false, recordsPurchases = false }: {
     /** Whether to look for the same payment typed into this account. */
     payments: boolean;
     onlyOtherAccountId?: string;
     ignoreId?: string;
+    /** Whether the account's balance already counts these movements. */
+    recorded?: boolean;
     /** Whether a transfer already linked to a file row could still be this movement. */
     includeImportedTransfers?: boolean;
     /** Whether these movements include spending on this account. */
@@ -240,7 +255,7 @@ async function findOptions(
   if (movements.length === 0) return { accounts, byLine };
   const account = accountId ? accounts.get(accountId) : undefined;
 
-  const amounts = [...new Set(movements.map(({ amount }) => amount.toFixed(2)))];
+  const amounts = [...new Set(movements.flatMap((row) => [row.amount, transferAmount(row)]).map((amount) => amount.toFixed(2)))];
   const dates = movements.map(({ date }) => date).sort();
   const first = shiftDays(dates[0], -MATCH_WINDOW_DAYS);
   const last = shiftDays(dates.at(-1)!, MATCH_WINDOW_DAYS);
@@ -284,7 +299,7 @@ async function findOptions(
     const options = new Map<string, FoundOption>();
     const add = (
       kind: MatchKind,
-      record: { id: string; date: string } & Partial<Pick<Transaction, "type" | "payee" | "category" | "notes" | "accountId">>,
+      record: { id: string; date: string; amount: string } & Partial<Pick<Transaction, "type" | "payee" | "category" | "notes" | "accountId">>,
       found: Pick<FoundOption, "transaction" | "transfer">,
       other: Account | undefined,
       blocked: string | null = null,
@@ -297,6 +312,7 @@ async function findOptions(
           id,
           kind,
           date: record.date,
+          amount: Number(record.amount),
           distance: daysApart(record.date, row.date),
           type: record.type ?? null,
           payee: record.payee ?? null,
@@ -324,34 +340,40 @@ async function findOptions(
       if (transfer) add("transfer", transfer, { transfer }, otherAccount(transfer), null);
     }
     const incoming = isIncoming(row.type);
+    const moved = transferAmount(row);
+    const unreferenced = "unreferenced" in row ? row.unreferenced : undefined;
+    const feeNote = row.fee ? `Its fee of ${formatCurrency(row.fee, account?.currency)} is added as spending.` : null;
     const near = (date: string) => daysApart(date, row.date) <= MATCH_WINDOW_DAYS;
 
-    for (const transfer of transfersByAmount.get(toMinorUnits(row.amount)) ?? []) {
+    for (const transfer of moved > 0 ? transfersByAmount.get(toMinorUnits(moved)) ?? [] : []) {
       const mine = incoming ? transfer.toAccountId : transfer.fromAccountId;
       const taken = incoming ? transfer.toImportFingerprint : transfer.fromImportFingerprint;
-      if (mine !== accountId || (taken && !includeImportedTransfers) || !near(transfer.date)) continue;
+      if (mine !== accountId || (taken && taken !== unreferenced && !includeImportedTransfers) || !near(transfer.date)) continue;
       const other = otherAccount(transfer);
       if (onlyOtherAccountId && other?.id !== onlyOtherAccountId) continue;
-      add("transfer", transfer, { transfer }, other);
+      add("transfer", transfer, { transfer }, other, null, taken ? null : feeNote);
     }
 
-    for (const candidate of nearbyByAmount.get(toMinorUnits(row.amount)) ?? []) {
-      if (candidate.id === ignoreId || !near(candidate.date)) continue;
-      if (candidate.accountId === accountId) {
-        // Giving is compared by direction: a bank file cannot tell a gift from any other payment.
-        const same = payments && !candidate.importFingerprint && isIncoming(candidate.type) === incoming;
-        if (same) add("payment", candidate, { transaction: candidate }, undefined);
-        continue;
-      }
+    for (const candidate of payments ? nearbyByAmount.get(toMinorUnits(row.amount)) ?? [] : []) {
+      // Giving is compared by direction: a bank file cannot tell a gift from any other payment.
+      const same = candidate.accountId === accountId && isIncoming(candidate.type) === incoming && near(candidate.date)
+        && (!candidate.importFingerprint || candidate.importFingerprint === unreferenced);
+      if (same) add("payment", candidate, { transaction: candidate }, undefined);
+    }
+
+    for (const candidate of moved > 0 ? nearbyByAmount.get(toMinorUnits(moved)) ?? [] : []) {
+      if (candidate.id === ignoreId || candidate.accountId === accountId || !near(candidate.date)) continue;
       const other = candidate.accountId ? accounts.get(candidate.accountId) : undefined;
       if (!account || !other || isIncoming(candidate.type) === incoming) continue;
       if (onlyOtherAccountId && other.id !== onlyOtherAccountId) continue;
       if (other.currency !== account.currency) continue;
       let blocked = reasons.get(candidate.id) ?? null;
-      if (!blocked && !recordsPurchases) blocked = await debtReason(executor, workspaceId, candidate, account);
+      if (!blocked && !(incoming && recordsPurchases)) {
+        blocked = await debtReason(executor, workspaceId, incoming ? candidate : row, incoming ? account : other);
+      }
       if (!blocked) {
         try {
-          const mine = { account, date: row.date, recorded: Boolean(ignoreId) };
+          const mine = { account, date: row.date, recorded };
           const theirs = { account: other, date: candidate.date, recorded: true };
           transferDate(incoming ? theirs : mine, incoming ? mine : theirs);
         } catch (error) {
@@ -359,7 +381,7 @@ async function findOptions(
           blocked = error.message;
         }
       }
-      add("side", candidate, { transaction: candidate }, other, blocked);
+      add("side", candidate, { transaction: candidate }, other, blocked, feeNote);
     }
     if (options.size > 0) byLine.set(row.lineNumber, options);
   }
@@ -373,8 +395,13 @@ function toQuestions({ byLine }: Found): MatchQuestion[] {
   }));
 }
 
-function importOptions(rows: ImportMovement[]) {
-  return { payments: true, recordsPurchases: rows.some(({ type }) => !isIncoming(type)) };
+/** Only rows that stay as spending count as purchases on the account. */
+function importOptions(rows: ImportMovement[], answers: ImportAnswers = {}) {
+  return {
+    payments: true,
+    recordsPurchases: rows.some(({ type, lineNumber }) =>
+      !isIncoming(type) && !answers[lineNumber]?.match && !answers[lineNumber]?.transferAccountId),
+  };
 }
 
 /**
@@ -451,7 +478,7 @@ async function insertTransfer(
     workspaceId,
     fromAccountId: from.account.id,
     toAccountId: to.account.id,
-    amount: row.amount.toFixed(2),
+    amount: transferAmount(row).toFixed(2),
     date: transferDate(from, to),
     notes: describe(row),
     fromImportFingerprint: incoming ? theirs.fingerprint : row.fingerprint,
@@ -460,8 +487,36 @@ async function insertTransfer(
   return transfer;
 }
 
-/** The transaction becomes part of a transfer, so it no longer counts as income, spending or giving. */
-async function removeTransaction(tx: LedgerTransaction, row: Transaction) {
+/** Record what a file row's fee cost, once its transfer moves the rest. Skipped with the row next time. */
+async function insertFee(tx: LedgerTransaction, workspaceId: string, userId: string, account: Account, row: ImportMovement) {
+  if (!row.fee) return;
+  await tx.insert(transactions).values({
+    id: crypto.randomUUID(),
+    userId,
+    workspaceId,
+    accountId: account.id,
+    amount: row.fee.toFixed(2),
+    date: row.date,
+    type: "expense",
+    category: "Uncategorized",
+    status: "cleared",
+    needsReview: true,
+    payee: row.payee,
+    notes: ["Transfer fee", row.notes?.trim()].filter(Boolean).join(" · "),
+    importFingerprint: `${row.fingerprint}:fee`,
+  });
+}
+
+/**
+ * The transaction becomes part of a transfer, so it no longer counts as income,
+ * spending or giving. Documents are added without the ledger lock, so the reasons
+ * to keep it are checked again once the row itself is locked.
+ */
+async function removeTransaction(tx: LedgerTransaction, { id, workspaceId }: Transaction) {
+  const [row] = await tx.select().from(transactions).where(eq(transactions.id, id)).for("update");
+  if (!row) throw new TransferMatchError("The transaction no longer exists.");
+  const reason = (await reasonsToKeep(tx, workspaceId, [row])).get(id);
+  if (reason) throw new TransferMatchError(reason);
   await releaseReserves(tx, row);
   await tx.delete(transactions).where(eq(transactions.id, row.id));
 }
@@ -497,7 +552,7 @@ export async function applyImportAnswers<Row extends ImportMovement>(
   recorded: Set<string>,
   answers: ImportAnswers,
 ): Promise<AnsweredImport<Row>> {
-  const found = await findOptions(tx, workspaceId, accountId, rows, importOptions(rows));
+  const found = await findOptions(tx, workspaceId, accountId, rows, importOptions(rows, answers));
   const relevant: ImportAnswers = Object.fromEntries(
     rows.flatMap(({ lineNumber }) => (answers[lineNumber] ? [[lineNumber, answers[lineNumber]]] : [])),
   );
@@ -531,6 +586,10 @@ export async function applyImportAnswers<Row extends ImportMovement>(
         const other = found.accounts.get(answer.transferAccountId!);
         if (!account) throw new TransferMatchError("Choose which account this file is from to record transfers.");
         if (!other || other.id === account.id) throw new TransferMatchError("Choose another of your accounts.");
+        if (transferAmount(row) <= 0) throw new TransferMatchError("It is only a fee, so nothing was transferred.");
+        const debt = isIncoming(row.type) ? null : await debtReason(tx, workspaceId, row, other);
+        if (debt) throw new TransferMatchError(debt);
+        await insertFee(tx, workspaceId, userId, account, row);
         await insertTransfer(tx, workspaceId, userId, row,
           { account, date: row.date, recorded: false },
           { account: other, date: null, recorded: false, fingerprint: null });
@@ -555,12 +614,15 @@ async function applyMatch(
 ) {
   const account = accountId ? accounts.get(accountId) : undefined;
   if (transfer) {
+    const taken = isIncoming(row.type) ? transfer.toImportFingerprint : transfer.fromImportFingerprint;
+    if (!taken) await insertFee(tx, workspaceId, userId, account!, row);
     await claimTransferSide(tx, transfer, isIncoming(row.type), row.fingerprint);
     return;
   }
   if (!transaction) throw new TransferMatchError("The transaction no longer exists.");
   if (option.kind === "side") {
     await removeTransaction(tx, transaction);
+    await insertFee(tx, workspaceId, userId, account!, row);
     await insertTransfer(tx, workspaceId, userId, row, { account: account!, date: row.date, recorded: false }, {
       account: accounts.get(transaction.accountId!)!,
       date: transaction.date,
@@ -614,7 +676,7 @@ export async function getTransferOptions(workspaceId: string, id: string, chosen
   const { row, accountId, movement, blocked } = await loadForChange(db, workspaceId, id, chosenAccountId);
   if (blocked || !accountId) return { blocked, options: [] };
   const found = await findOptions(db, workspaceId, accountId, [movement], {
-    payments: false, ignoreId: id, includeImportedTransfers: !row.importFingerprint,
+    payments: false, ignoreId: id, recorded: row.accountId !== null, includeImportedTransfers: !row.importFingerprint,
   });
   return { blocked, options: toQuestions(found)[0]?.options ?? [] };
 }
@@ -637,7 +699,8 @@ export async function changeToTransfer(workspaceId: string, id: string, input: T
     const account = await assertInWorkspace(workspaceId, accountId, tx);
     const other = await assertInWorkspace(workspaceId, otherAccountId, tx);
     const found = await findOptions(tx, workspaceId, accountId, [movement], {
-      payments: false, onlyOtherAccountId: otherAccountId, ignoreId: id, includeImportedTransfers: !row.importFingerprint,
+      payments: false, onlyOtherAccountId: otherAccountId, ignoreId: id, recorded: row.accountId !== null,
+      includeImportedTransfers: !row.importFingerprint,
     });
     if (openQuestions(toQuestions(found), { 0: { match: matchId, declined } }).size > 0) {
       throw new TransferMatchError(
@@ -647,7 +710,7 @@ export async function changeToTransfer(workspaceId: string, id: string, input: T
     const match = matchId ? found.byLine.get(0)?.get(matchId) : undefined;
     if (matchId && !match) throw new TransferMatchError("The other side has changed. Close this and try again.");
     if (match?.option.blocked) throw new TransferMatchError(match.option.blocked);
-    const debt = await debtReason(tx, workspaceId, row, other);
+    const debt = isIncoming(row.type) ? null : await debtReason(tx, workspaceId, row, other);
     if (debt) throw new TransferMatchError(debt);
 
     const mine = { account, date: row.date, recorded: row.accountId !== null };

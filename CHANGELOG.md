@@ -24,7 +24,8 @@ All notable changes to Sika will be documented in this file.
   same QIF file again offers to correct dates that were saved the wrong way round
 - CSV files can use dates such as 07/12/2026 as well as 2026-12-07
 - CSV columns for the original currency, original amount, and fee can be matched. Say
-  whether the fee is already in the amount or charged on top
+  whether the fee is already in the amount or charged on top. When a row with a fee is
+  a transfer, the other account gets what arrived and the fee is kept as spending
 - Sika recognises Wise balance statements and Revolut statements and matches their
   columns for you to check. Revolut payments that were reverted or are still pending
   are left out. Wise's transaction history does not show what each payment did to your

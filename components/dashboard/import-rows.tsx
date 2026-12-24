@@ -7,7 +7,7 @@ import { formatOriginalAmount } from "@/lib/foreign-payment";
 import type { ImportAnswers, MatchOption } from "@/lib/import-matching";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
 import type { TransactionImportPreviewRow } from "@/lib/transaction-import";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import type { ApiFinancialAccount } from "@/types";
 import { describeMatch, formatDay } from "./match-description";
 
@@ -54,7 +54,7 @@ export function ImportRows({ rows, review, open, answers, otherAccounts, onAnswe
       return (
         <span className="flex items-center justify-between gap-2">
           <span className="min-w-0 text-xs text-muted-foreground">
-            Same as {option ? describeMatch(option, row.normalized.amount) : "one already in Sika"}
+            Same as {option ? describeMatch(option) : "one already in Sika"}
           </span>
           {undo}
         </span>
@@ -121,6 +121,7 @@ export function ImportRows({ rows, review, open, answers, otherAccounts, onAnswe
                     `Row ${row.lineNumber}`,
                     item ? formatDay(item.date) : row.mapped.date,
                     item && item.category !== "Uncategorized" ? item.category : null,
+                    item?.fee ? `Includes ${formatCurrency(item.fee)} fee` : null,
                     item?.payee ? item.notes : null,
                   ].filter(Boolean).join(" · ")}
                 </p>

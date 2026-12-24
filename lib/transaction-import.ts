@@ -59,6 +59,8 @@ export interface TransactionImportValidatedRow {
   originalCurrency?: string | null;
   originalAmount?: number | null;
   feeAmount?: number | null;
+  /** The fee inside `amount`, in the home currency. A transfer moves the rest. */
+  fee?: number;
 }
 
 export interface TransactionImportDates extends Pick<FileDates, "order" | "ambiguous" | "mixed" | "example"> {
@@ -279,11 +281,9 @@ function mapRow(
 
 /** The original currency, amount and fee of a row, under the rules for payments typed in by hand. */
 function readForeignPayment(
-  headers: string[],
-  mappings: TransactionImportMapping,
-  { source, mapped }: ReturnType<typeof mapRow>,
+  { mapped }: ReturnType<typeof mapRow>,
   amount: number,
-  addedFee: number,
+  fee: number,
   currency: string,
 ): { payment: Pick<TransactionImportValidatedRow, "originalCurrency" | "originalAmount" | "feeAmount">; error?: string } {
   const originalCurrency = mapped.originalCurrency?.trim().toUpperCase() ?? "";
@@ -306,16 +306,8 @@ function readForeignPayment(
     if (!fitsDecimals(originalAmount, decimals)) {
       return refuse(`The original amount has too many decimal places for ${originalCurrency}`);
     }
-    let feeAmount = addedFee;
-    if (/[1-9]/.test(mapped.includedFee ?? "")) {
-      const fee = readFileAmount(mapped.includedFee!);
-      const feeCurrency = feeCurrencyColumn(headers, mappings.includedFee!);
-      // A fee in another currency cannot be shown as part of the home amount, which stays right without it.
-      const inHome = !checkCurrencies([...fee.currencies, feeCurrency && source[feeCurrency]], currency).foreign;
-      if (inHome) feeAmount = Math.abs(fee.value);
-    }
-    if (feeAmount >= amount) return refuse("The fee must be less than the full amount");
-    return { payment: { originalCurrency, originalAmount, ...(feeAmount > 0 && { feeAmount }) } };
+    if (fee >= amount && fee > 0) return refuse("The fee must be less than the full amount");
+    return { payment: { originalCurrency, originalAmount, ...(fee > 0 && { feeAmount: fee }) } };
   } catch (error) {
     if (!(error instanceof UnreadableAmountError)) throw error;
     return refuse(error.message);
@@ -431,6 +423,20 @@ function validateMappedRow(
     }
   }
 
+  let includedFee = 0;
+  if (!addedFee && /[1-9]/.test(mapped.includedFee ?? "")) {
+    try {
+      const fee = readFileAmount(mapped.includedFee!);
+      const feeCurrency = feeCurrencyColumn(headers, mappings.includedFee!);
+      // A fee in another currency cannot be shown as part of the home amount, which stays right without it.
+      const inHome = !checkCurrencies([...fee.currencies, feeCurrency && source[feeCurrency]], currency).foreign;
+      if (inHome) includedFee = Math.abs(fee.value);
+    } catch (error) {
+      if (!(error instanceof UnreadableAmountError)) throw error;
+      return { errors: [error.message], ...stated };
+    }
+  }
+
   let type: "expense" | "giving" | "income" = inferredType;
   if (mapped.type?.trim()) {
     try {
@@ -460,7 +466,9 @@ function validateMappedRow(
 
   const date = dates.read(mapped.date ?? "");
   if (!date) return { errors: [dates.problem(mapped.date ?? "")], ...stated };
-  const { payment, error: paymentError } = readForeignPayment(headers, mappings, row, amount, addedFee, currency);
+  const fee = addedFee || includedFee;
+  // Money received has already had its fee taken off, so the rate must not take it off again.
+  const { payment, error: paymentError } = readForeignPayment(row, amount, type === "income" ? 0 : fee, currency);
   if (paymentError) return { errors: [paymentError], ...stated };
   const payee = [mappings.payee, ...(mappings.payee ? layout?.payeeColumns ?? [] : [])]
     .map((header) => (header ? source[header]?.trim() : "")).find(Boolean);
@@ -493,6 +501,7 @@ function validateMappedRow(
       notes: parsed.data.notes ?? null,
       externalId: candidate.externalId,
       receiptStorageId: null,
+      ...(fee > 0 && { fee }),
     },
     errors: [],
     ...stated,

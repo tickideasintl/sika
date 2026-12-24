@@ -217,6 +217,8 @@ export interface ImportInput extends ForeignPayment {
   needsReview?: boolean;
   /** The row's date with day and month swapped, when an earlier import may have read it that way. */
   swappedDate?: string;
+  /** The fee inside `amount`, in the home currency. */
+  fee?: number;
 }
 
 interface ImportCandidate
@@ -275,11 +277,13 @@ function importFingerprints(accountId: string | null) {
 function prepareImportCandidates(accountId: string | null, rows: ImportInput[]) {
   const fingerprint = importFingerprints(accountId);
   const swappedFingerprint = importFingerprints(accountId);
+  const unreferencedFingerprint = importFingerprints(accountId);
   return rows.map(({ swappedDate, ...row }): ImportCandidate => {
     const swapped = swappedDate
       ? { fingerprint: swappedFingerprint({ ...row, date: swappedDate }), date: swappedDate }
       : undefined;
-    return { ...row, fingerprint: fingerprint(row), swapped };
+    const unreferenced = unreferencedFingerprint({ ...row, externalId: null });
+    return { ...row, fingerprint: fingerprint(row), swapped, ...(row.externalId && { unreferenced }) };
   });
 }
 

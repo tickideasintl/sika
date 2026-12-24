@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accountTransfers, transactions, users } from "@/db/schema";
+import { accountTransfers, transactionDocuments, transactions, users } from "@/db/schema";
 import { openQuestions, type ImportAnswers, type MatchKind } from "@/lib/import-matching";
 import { analyzeQifImport } from "@/lib/structured-transaction-import";
 import { analyzeTransactionImport, type TransactionImportAnalysis } from "@/lib/transaction-import";
@@ -354,6 +354,118 @@ describe("importing transfers", { skip: process.env.DATABASE_URL ? false : "requ
       );
       await changeToTransfer(b.id, loose.id, { otherAccountId: b.wise.id, accountId: b.bank.id });
       assert.deepEqual(await b.read(), { income: 0, expenses: 0, bank: 600, wise: 400, netWorth: 1000 });
+    });
+  });
+
+  describe("fees, opening dates and debts", () => {
+    const fees = { addedFee: "Fee" };
+    const withFee = (text: string, mapping: Record<string, string> = fees) => toRows(analyzeTransactionImport(text, mapping, "GBP"));
+
+    it("moves only what arrives and keeps the fee as spending, in either order", async () => {
+      const right = { income: 0, expenses: 2, bank: 898, wise: 100, netWorth: 998 };
+      const sent = withFee("Date,Amount,Fee,Notes\n2026-06-09,-100.00,2.00,To Wise");
+      const included = withFee("Date,Amount,Fee,Notes\n2026-06-09,-102.00,2.00,To Wise", { includedFee: "Fee" });
+      const arrived = csv("Date,Amount,Notes\n2026-06-09,100.00,From bank");
+
+      const marked = await books();
+      const mark = { 2: { transferAccountId: marked.wise.id } };
+      await importAnswering(marked.id, marked.bank.id, sent, [], mark);
+      assert.deepEqual(await marked.read(), right);
+      assert.deepEqual((await importAnswering(marked.id, marked.wise.id, arrived, ["transfer"])).asked, ["transfer"]);
+      assert.deepEqual((await importAnswering(marked.id, marked.bank.id, sent)).result.duplicateLineNumbers, [2]);
+      assert.deepEqual(await marked.read(), right);
+
+      for (const rows of [sent, included]) {
+        const second = await books();
+        await importAnswering(second.id, second.wise.id, arrived);
+        assert.deepEqual((await importAnswering(second.id, second.bank.id, rows, ["side"])).asked, ["side"]);
+        assert.deepEqual(await second.read(), right);
+        const first = await books();
+        await accountsService.createTransfer(first.id, {
+          fromAccountId: first.bank.id, toAccountId: first.wise.id, amount: 100, date: "2026-06-09",
+        });
+        await importAnswering(first.id, first.bank.id, rows, ["transfer"]);
+        assert.deepEqual(await first.read(), right);
+      }
+    });
+
+    it("takes a fee off money received once, for the balance and for the rate", async () => {
+      const b = await books();
+      const text = "Date,Amount,Fee,Sent in,Sent\n2026-06-09,80.00,2.00,USD,100.00\n2026-06-10,5.00,3.00,USD,6.25";
+      const rows = withFee(text, { addedFee: "Fee", originalCurrency: "Sent in", originalAmount: "Sent" });
+      assert.deepEqual(rows.map(({ amount, feeAmount }) => [amount, feeAmount ?? null]), [[78, null], [2, null]]);
+      await importAnswering(b.id, b.bank.id, rows);
+      assert.equal((await b.read()).bank, 1080);
+    });
+
+    it("dates a transfer so both balances still count it", async () => {
+      const b = await books();
+      const late = await accountsService.create(b.id, {
+        name: "Late", accountClass: "asset", accountType: "checking", currency: "GBP", openingBalance: 0, openingDate: "2026-06-10",
+      });
+      await importAnswering(b.id, b.bank.id, csv(BANK));
+      await importAnswering(b.id, late.id, csv("Date,Amount\n2026-06-11,400.00"), ["side"]);
+      assert.equal((await accountsService.getById(b.id, late.id)).currentBalance, 400);
+      assert.equal((await transfersOf(b.id))[0].date, "2026-06-11");
+      assert.deepEqual([(await b.read()).bank, (await b.read()).netWorth], [600, 1000]);
+    });
+
+    it("keeps the only record of spending on a debt, whichever file comes first", async () => {
+      const b = await books();
+      const card = await b.account("Card", 300, true);
+      await debtsService.create(b.id, {
+        name: "Barclaycard", debtType: "credit_card", currentBalance: 300, financialAccountId: card.id, paymentsInTransactions: true,
+      });
+      const [credit, debit] = [csv("Date,Amount,Notes\n2026-06-12,100.00,Paid"), csv("Date,Amount,Notes\n2026-06-12,-100.00,Card")];
+      await importAnswering(b.id, card.id, credit);
+      await assert.rejects(importAnswering(b.id, b.bank.id, debit, ["side"]), /only record of this spending on Barclaycard/);
+      await assert.rejects(
+        importAnswering(b.id, b.bank.id, debit, [], { 2: { transferAccountId: card.id } }), /only record of this spending on Barclaycard/,
+      );
+      await importAnswering(b.id, b.bank.id, debit);
+      assert.equal((await b.read()).expenses, 100);
+    });
+
+    it("matches a transaction that had no account past its chosen account's reconciled date", async () => {
+      const b = await books();
+      const loose = await txService.create(b.id, { amount: 400, date: "2026-06-09", type: "expense", category: "Other" });
+      const { id } = await txService.create(b.id, { amount: 400, date: "2026-06-11", type: "income", category: "Other", accountId: b.wise.id });
+      await accountsService.reconcile(b.id, b.bank.id, { statementDate: "2026-06-10", statementBalance: 1000 });
+      await accountsService.reconcile(b.id, b.wise.id, { statementDate: "2026-06-11", statementBalance: 400 });
+      const { options } = await getTransferOptions(b.id, loose.id, b.bank.id);
+      assert.deepEqual([options[0].id, options[0].blocked], [`side:${id}`, null]);
+      await changeToTransfer(b.id, loose.id, { otherAccountId: b.wise.id, accountId: b.bank.id, match: options[0].id });
+      assert.equal((await transfersOf(b.id))[0].date, "2026-06-11");
+      const bank = await accountsService.assertInWorkspace(b.id, b.bank.id);
+      assert.equal(await accountsService.balanceAt(bank, "2026-06-10"), 1000);
+    });
+
+    it("keeps a transaction when a document arrives while it is being changed", async () => {
+      const b = await books();
+      const gift = await txService.create(b.id, { amount: 50, date: "2026-06-09", type: "giving", category: "Tithe", accountId: b.bank.id });
+      let changing: Promise<unknown> | undefined;
+      await db.transaction(async (tx) => {
+        await tx.select().from(transactions).where(eq(transactions.id, gift.id)).for("update");
+        changing = changeToTransfer(b.id, gift.id, { otherAccountId: b.wise.id });
+        changing.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await tx.insert(transactionDocuments).values({
+          id: crypto.randomUUID(), userId, workspaceId: b.id, transactionId: gift.id, storageKey: `${b.id}/gift.pdf`, fileName: "gift.pdf",
+        });
+      });
+      await assert.rejects(changing!, /receipt or document attached/);
+      assert.ok(await txService.getById(b.id, gift.id));
+    });
+
+    it("asks about rows imported before their bank reference was matched", async () => {
+      const b = await books();
+      const text = "Date,Amount,Description,TransferWise ID,Running Balance\n2026-06-10,-25.00,Paper,CARD-9,10.00";
+      const before = toRows(analyzeTransactionImport(text, { externalId: null }, "GBP"));
+      await importAnswering(b.id, b.wise.id, before);
+      const { asked, result } = await importAnswering(b.id, b.wise.id, csv(text), ["payment"]);
+      assert.deepEqual([asked, result.importedIds], [["payment"], []]);
+      assert.deepEqual((await importAnswering(b.id, b.wise.id, csv(text))).result.duplicateLineNumbers, [2]);
+      assert.equal((await b.read()).expenses, 25);
     });
   });
 
