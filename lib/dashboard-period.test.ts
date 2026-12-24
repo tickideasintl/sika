@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   budgetApiPeriod,
   budgetBandTitle,
+  budgetRegisterHref,
   currentBudgetsPath,
   parseDashboardPeriod,
   registerHref,
@@ -51,6 +52,29 @@ describe("registerHref", () => {
     assert.equal(
       registerHref({ type: "expense", category: "Food & Dining" }),
       "/dashboard/transactions?type=expense&category=Food+%26+Dining",
+    );
+  });
+});
+
+describe("budgetRegisterHref", () => {
+  it("opens the budget's own dates, not the dashboard's trailing window", () => {
+    assert.equal(
+      budgetRegisterHref({
+        type: "expense",
+        category: "Food & Dining",
+        start_date: "2026-12-01",
+        end_date: "2026-12-31",
+      }),
+      "/dashboard/transactions?type=expense&category=Food+%26+Dining&startDate=2026-12-01&endDate=2026-12-31",
+    );
+    assert.equal(
+      budgetRegisterHref({
+        type: "income",
+        category: "Salary",
+        start_date: "2026-01-01",
+        end_date: "2026-12-31",
+      }),
+      "/dashboard/transactions?type=income&category=Salary&startDate=2026-01-01&endDate=2026-12-31",
     );
   });
 });

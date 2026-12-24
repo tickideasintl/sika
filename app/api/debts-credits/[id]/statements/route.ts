@@ -110,6 +110,7 @@ export async function POST(
       notes: body.notes,
       paymentEvidence: body.paymentEvidence,
       recordStatementPayment: body.recordStatementPayment,
+      paymentsInTransactions: body.paymentsInTransactions ?? body.payments_in_transactions,
     });
 
     return NextResponse.json({ id: statement.id });

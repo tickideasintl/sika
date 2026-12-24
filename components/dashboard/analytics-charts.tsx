@@ -18,7 +18,12 @@ import { formatCurrency } from "@/lib/utils";
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
-import { buildMonthlySeries, buildReportChartAxis, type MonthlySeriesPoint } from "@/lib/report-series";
+import {
+  averageMonthlySpend,
+  buildMonthlySeries,
+  buildReportChartAxis,
+  type MonthlySeriesPoint,
+} from "@/lib/report-series";
 
 type Period = "weekly" | "monthly" | "quarterly" | "yearly" | "custom";
 type ComparisonMode = "previous-period" | "previous-year";
@@ -61,6 +66,7 @@ interface AnalyticsData {
   safeToSpendBreakdown: SafeToSpendBreakdown;
   spendingPrediction: SpendingPrediction;
   transactionCount: number;
+  firstRecordDate: string | null;
   expensesByCategoryArray: { name: string; value: number }[];
   givingsByCategoryArray: { name: string; value: number }[];
   incomeByCategoryArray: { name: string; value: number }[];
@@ -321,13 +327,6 @@ export function AnalyticsCharts() {
     }));
   }, [analytics]);
 
-  /** Spend per month actually covered by the window, not per calendar month. */
-  const averageMonthlySpend = useMemo(() => {
-    if (!analytics) return 0;
-    const months = Math.max(1, monthSeries.length);
-    return analytics.totalExpenses / months;
-  }, [analytics, monthSeries]);
-
   const netBalance = useMemo(() => {
     if (!analytics) return 0;
     return analytics.netBalance;
@@ -385,8 +384,8 @@ export function AnalyticsCharts() {
       ...analytics.incomeByCategoryArray.map((item) => [item.name, "Income", item.value.toString()]),
       ...analytics.expensesByCategoryArray.map((item) => [item.name, "Expense", item.value.toString()]),
       ...analytics.givingsByCategoryArray.map((item) => [item.name, "Giving", item.value.toString()]),
-      // Typed as its own row type, not Expense: the debt payment is already
-      // counted above and this interest sits inside it.
+      // Typed as its own row type, not Expense: the debt payment, or the
+      // transactions that record it, is counted above and this sits inside it.
       ...(cost && cost.interest > 0
         ? [["Interest charged", "Cost of borrowing", cost.interest.toString()]]
         : []),
@@ -615,7 +614,13 @@ export function AnalyticsCharts() {
             />
             <SummaryRow
               label="Average monthly spend"
-              value={formatCurrency(averageMonthlySpend)}
+              value={formatCurrency(
+                averageMonthlySpend(
+                  analytics.totalExpenses,
+                  analytics.period,
+                  analytics.firstRecordDate,
+                ),
+              )}
             />
             {/* Kept is neutral: a surplus is not giving. */}
             <SummaryRow

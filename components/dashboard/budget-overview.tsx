@@ -13,9 +13,8 @@ import { SectionHeading } from "@/components/dashboard/panel";
 import {
   budgetApiPeriod,
   budgetBandTitle,
+  budgetRegisterHref,
   currentBudgetsPath,
-  dashboardDateRange,
-  registerHref,
   type DashboardPeriod,
 } from "@/lib/dashboard-period";
 
@@ -34,7 +33,6 @@ function BudgetSkeleton() {
 
 export function BudgetOverview({ period }: { period: DashboardPeriod }) {
   const grain = budgetApiPeriod(period);
-  const range = dashboardDateRange(period);
   const { data, loading } = useApiQuery<{ budgets: ApiBudget[] }>(
     currentBudgetsPath(period),
   );
@@ -48,6 +46,8 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
       .map((budget) => ({
         id: budget.id,
         category: budget.category,
+        start_date: budget.start_date,
+        end_date: budget.end_date,
         amount: budget.amount,
         spent: budget.spent,
         remaining: budget.remaining,
@@ -142,12 +142,7 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
                 : "bg-foreground/70";
           const href = giving
             ? "/dashboard/giving"
-            : registerHref({
-                type: "expense",
-                category: budget.category,
-                startDate: range.startDate,
-                endDate: range.endDate,
-              });
+            : budgetRegisterHref(budget);
           const remainder = giving
             ? budget.remaining >= 0
               ? `${formatCurrency(budget.remaining)} to target`

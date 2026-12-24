@@ -344,6 +344,13 @@
       "when": 1798036184641,
       "tag": "0048_stewardship_allocations",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798073676796,
+      "tag": "0049_debt_payments_in_transactions",
+      "breakpoints": true
     }
   ]
 }

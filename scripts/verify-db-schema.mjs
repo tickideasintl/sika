@@ -70,6 +70,8 @@ const REQUIRED_COLUMNS = [
   // migration 0046 — recurring payment lifecycle and amount changes
   { table: "recurring_outgoings", column: "start_date" },
   { table: "recurring_outgoings", column: "end_date" },
+  // migration 0049 — debt payments already recorded as transactions
+  { table: "debts_credits", column: "payments_in_transactions" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

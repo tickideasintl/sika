@@ -32,6 +32,7 @@ export async function GET(
         start_date: row.startDate,
         end_date: row.endDate,
         notes: row.notes,
+        payments_in_transactions: row.paymentsInTransactions,
         is_active: row.isActive,
         created_at: row.createdAt,
         updated_at: row.updatedAt,
@@ -91,6 +92,9 @@ export async function PATCH(
         endDate: body.endDate ?? body.end_date,
       }),
       ...(body.notes !== undefined && { notes: body.notes }),
+      ...((body.paymentsInTransactions ?? body.payments_in_transactions) !== undefined && {
+        paymentsInTransactions: body.paymentsInTransactions ?? body.payments_in_transactions,
+      }),
       ...(body.isActive !== undefined && { isActive: body.isActive }),
       ...(body.is_active !== undefined && { isActive: body.is_active }),
     };

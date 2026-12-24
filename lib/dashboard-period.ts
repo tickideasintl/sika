@@ -1,6 +1,7 @@
 import { localDateString } from "@/lib/civil-date";
 import { completedMonths, getDateRange } from "@/lib/db/helpers";
 import type { DateRange } from "@/lib/db/helpers";
+import type { ApiBudget } from "@/types";
 
 export type DashboardPeriod = "week" | "month" | "quarter" | "year";
 
@@ -61,6 +62,18 @@ export function budgetBandTitle(
   if (period === "quarter") return `${prefix} this quarter`;
   if (period === "year") return `${prefix} this year`;
   return `${prefix} this month`;
+}
+
+/** The transactions a budget counts: its own category and dates, whatever the page shows. */
+export function budgetRegisterHref(
+  budget: Pick<ApiBudget, "type" | "category" | "start_date" | "end_date">,
+): string {
+  return registerHref({
+    type: budget.type,
+    category: budget.category,
+    startDate: budget.start_date,
+    endDate: budget.end_date,
+  });
 }
 
 export function registerHref(filters: {
