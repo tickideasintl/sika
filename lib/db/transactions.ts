@@ -80,6 +80,7 @@ async function assertForeignPayment(
   amount: number,
   { originalCurrency, originalAmount, feeAmount }: ForeignPayment,
   executor: LedgerReader,
+  storedCurrency: string | null = null,
 ) {
   if (originalCurrency == null && originalAmount == null) {
     if (feeAmount != null) {
@@ -101,6 +102,8 @@ async function assertForeignPayment(
   if (feeAmount != null && (amount < 0.01 || toMinorUnits(feeAmount) >= toMinorUnits(amount))) {
     throw new ForeignPaymentError("The fee must be less than the full amount");
   }
+  // A workspace can change currency later, which must not block other edits to the payment.
+  if (originalCurrency === storedCurrency) return;
   const [workspace] = await executor
     .select({ currency: workspaces.currency })
     .from(workspaces)
@@ -751,7 +754,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         originalCurrency: input.originalCurrency === undefined ? stored.original_currency : input.originalCurrency,
         originalAmount: input.originalAmount === undefined ? stored.original_amount : input.originalAmount,
         feeAmount: input.feeAmount === undefined ? stored.fee_amount : input.feeAmount,
-      }, tx);
+      }, tx, stored.original_currency);
     }
 
     const [row] = await tx

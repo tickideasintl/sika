@@ -13,7 +13,7 @@ All notable changes to Sika will be documented in this file.
   your own currency, fee included. They do not move when exchange rates do, and no
   existing figure changes when you upgrade
 - If you only know the rate, Sika fills in the total and keeps the payment pending
-  until you enter the real one
+  until you enter and confirm the real one
 - Transactions show the original amount beneath your own currency. Select it to see
   the rate and fee
 - Scanning a receipt in another currency fills in that currency and leaves the total

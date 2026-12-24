@@ -65,9 +65,9 @@ export function ForeignPaymentFields({
       (a, b) => Number(b === "USD") - Number(a === "USD"),
     );
     return [...new Set([...(lastCurrency ? [lastCurrency] : []), ...common, ...ORIGINAL_CURRENCIES])]
-      .filter((code) => code !== homeCurrency)
+      .filter((code) => code !== homeCurrency || code === currency)
       .map((code) => ({ code, label: `${code} · ${names.of(code)}` }));
-  }, [homeCurrency, lastCurrency]);
+  }, [currency, homeCurrency, lastCurrency]);
 
   const home = currencySymbol(homeCurrency);
   const step = String(10 ** -originalCurrencyDecimals(currency));

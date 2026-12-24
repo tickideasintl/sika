@@ -7,7 +7,7 @@ import { GET as lastCurrency } from "@/app/api/transactions/last-original-curren
 import { GET as readTransaction, PATCH } from "@/app/api/transactions/[id]/route";
 import { GET as listTransactions, POST } from "@/app/api/transactions/route";
 import { db } from "@/db/client";
-import { transactions, users } from "@/db/schema";
+import { transactions, users, workspaces as workspaceTable } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { statementCsv, statementHtml } from "@/lib/transaction-statement";
 import { getAnalytics } from "./analytics";
@@ -202,6 +202,17 @@ describe("payments in other currencies", { skip: !process.env.DATABASE_URL }, ()
     assert.equal((await edit({ notes: "Invoice 7" })).body.transaction.original_amount, 500);
     const plain = await edit({ originalCurrency: null, originalAmount: null, feeAmount: null });
     assert.deepEqual([plain.status, plain.body.transaction.original_currency, plain.body.transaction.amount], [200, null, 397.02]);
+  });
+
+  it("keeps a payment editable after its workspace changes to the same currency", async () => {
+    const { workspaceId } = await books();
+    const { id } = (await send("POST", { ...supplier, ...dollars, feeAmount: 2.14 })).body;
+    await db.update(workspaceTable).set({ currency: "USD" }).where(eq(workspaceTable.id, workspaceId));
+    const edited = await send("PATCH", { ...dollars, feeAmount: 2.14, amount: 396.46, notes: "Invoice 7" }, id);
+    assert.deepEqual([edited.status, edited.body.transaction.notes], [200, "Invoice 7"]);
+    assert.equal((await send("PATCH", { originalCurrency: "EUR" }, id)).status, 200);
+    assert.equal((await send("PATCH", { ...dollars }, id)).status, 400, "choosing it afresh is still refused");
+    assert.equal((await send("POST", { ...supplier, ...dollars })).status, 400);
   });
 
   it("enforces the pairing, sign and fee rules in the database", async () => {

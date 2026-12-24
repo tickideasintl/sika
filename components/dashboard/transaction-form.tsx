@@ -243,8 +243,11 @@ export function TransactionForm({
         : current;
       return {
         ...prev,
-        amount: scanned.amount || (scanned.original ? "" : prev.amount),
-        foreign: scanned.original ? { ...EMPTY_FOREIGN_PAYMENT, ...scanned.original } : prev.foreign,
+        // Details typed before the scan must not outlive a total they do not belong to.
+        amount: scanned.amount || (scanned.original || scanned.unreadCurrency ? "" : prev.amount),
+        foreign: scanned.original
+          ? { ...EMPTY_FOREIGN_PAYMENT, ...scanned.original }
+          : scanned.amount || scanned.unreadCurrency ? null : prev.foreign,
         date: data.date || prev.date,
         type: "expense",
         category: scannedCategory?.name ??
@@ -470,12 +473,7 @@ export function TransactionForm({
                 className="h-12 text-lg font-semibold tabular-nums"
                 value={homeAmount}
                 readOnly={Boolean(foreign?.rate)}
-                onChange={(e) => setFormData((prev) => ({
-                  ...prev,
-                  amount: e.target.value,
-                  // The real total has arrived, so the payment is no longer waiting for it.
-                  status: prev.foreign && transaction?.status === "pending" ? "cleared" : prev.status,
-                }))}
+                onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
                 required
               />
               {foreign?.rate ? (
@@ -483,11 +481,25 @@ export function TransactionForm({
                   Worked out from the rate. Saved as pending until you enter the real total.
                 </p>
               ) : foreign && transaction?.status === "pending" ? (
-                <p className="text-xs text-muted-foreground">
-                  {formData.status === "pending"
-                    ? "Pending. Enter the real total once your account shows it."
-                    : "Will be marked as cleared when you save."}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                  <p>
+                    {formData.status === "pending"
+                      ? "Pending. Enter the real total once your account shows it."
+                      : "Will be marked as cleared when you save."}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-8 px-0 text-xs"
+                    onClick={() => setFormData((prev) => ({
+                      ...prev,
+                      status: prev.status === "pending" ? "cleared" : "pending",
+                    }))}
+                  >
+                    {formData.status === "pending" ? "This is the real total" : "Keep it pending"}
+                  </Button>
+                </div>
               ) : null}
               {!foreign && (
                 <Button
