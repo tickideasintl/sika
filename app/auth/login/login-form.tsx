@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { withCallbackUrl } from "@/lib/auth-redirect";
 import { useToast } from "@/hooks/use-toast";
 
 export function LoginForm({
@@ -111,7 +112,7 @@ export function LoginForm({
       {canEmailReset ? (
         <p className="mt-5 text-[13.5px]">
           <Link
-            href="/auth/forgot-password"
+            href={withCallbackUrl("/auth/forgot-password", callbackUrl)}
             className="font-medium text-brand transition-colors hover:text-foreground"
           >
             Forgot your password?

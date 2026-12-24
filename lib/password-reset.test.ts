@@ -209,6 +209,25 @@ describe("password change and reset", () => {
     assert.equal((await reset(tokenFrom(otherLink), OLD_PASSWORD)).status, 400);
   });
 
+  it("keeps where to go after signing in, but not a different landing page", async () => {
+    const landingFor = async (redirectTo: string) => {
+      const count = mail.messages.length;
+      await request("/request-password-reset", { email, redirectTo });
+      await waitFor(() => mail.messages.length > count);
+      return new URL(mail.messages.at(-1)!.match(/https:\/\/\S+\/api\/auth\/reset-password\/\S+/)![0])
+        .searchParams.get("callbackURL");
+    };
+    const invitation = encodeURIComponent("/auth/signup?invite=abc");
+    assert.equal(
+      await landingFor(`/auth/reset-password?callbackUrl=${invitation}`),
+      `/auth/reset-password?callbackUrl=${invitation}`,
+    );
+    assert.equal(
+      await landingFor(`/somewhere-else?callbackUrl=${encodeURIComponent("https://evil.example")}`),
+      "/auth/reset-password",
+    );
+  });
+
   it("refuses an expired link", async () => {
     const link = await requestLink();
     await db

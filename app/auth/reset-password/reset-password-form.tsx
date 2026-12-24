@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { withCallbackUrl } from "@/lib/auth-redirect";
 import { useToast } from "@/hooks/use-toast";
 
-export function ResetPasswordForm({ token }: { token: string }) {
+export function ResetPasswordForm({ token, callbackUrl }: { token: string; callbackUrl: string }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -27,12 +28,12 @@ export function ResetPasswordForm({ token }: { token: string }) {
     try {
       const { error } = await authClient.resetPassword({ newPassword: password, token });
       if (error?.code === "INVALID_TOKEN") {
-        router.replace("/auth/reset-password");
+        router.replace(withCallbackUrl("/auth/reset-password", callbackUrl));
         return;
       }
       if (error) throw new Error(error.message);
       toast({ title: "Password changed", description: "Sign in with your new password." });
-      router.replace("/auth/login");
+      router.replace(withCallbackUrl("/auth/login", callbackUrl));
       router.refresh();
     } catch (error: unknown) {
       toast({

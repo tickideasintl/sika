@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sanitizeCallbackUrl, withCallbackUrl } from "@/lib/auth-redirect";
 import { emailNotificationsConfigured } from "@/lib/email-notifications";
 import { ResetPasswordForm } from "./reset-password-form";
 
@@ -7,10 +8,11 @@ export const dynamic = "force-dynamic";
 export default async function ResetPasswordPage({
   searchParams,
 }: {
-  searchParams: Promise<{ token?: string }>;
+  searchParams: Promise<{ token?: string; callbackUrl?: string }>;
 }) {
-  const { token } = await searchParams;
-  if (token) return <ResetPasswordForm token={token} />;
+  const { token, callbackUrl: requestedCallbackUrl } = await searchParams;
+  const callbackUrl = sanitizeCallbackUrl(requestedCallbackUrl);
+  if (token) return <ResetPasswordForm token={token} callbackUrl={callbackUrl} />;
 
   const canEmailReset = emailNotificationsConfigured();
   return (
@@ -23,7 +25,7 @@ export default async function ResetPasswordPage({
       </p>
       <p className="mt-7 text-[13.5px] text-muted-foreground">
         <Link
-          href={canEmailReset ? "/auth/forgot-password" : "/auth/login"}
+          href={withCallbackUrl(canEmailReset ? "/auth/forgot-password" : "/auth/login", callbackUrl)}
           className="font-medium text-brand transition-colors hover:text-foreground"
         >
           {canEmailReset ? "Request a new link" : "Back to sign in"}

@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { withCallbackUrl } from "@/lib/auth-redirect";
 import { useToast } from "@/hooks/use-toast";
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ callbackUrl }: { callbackUrl: string }) {
   const [email, setEmail] = useState("");
   const [requestedFor, setRequestedFor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,7 +21,10 @@ export function ForgotPasswordForm() {
     setLoading(true);
     try {
       const address = email.trim();
-      const { error } = await authClient.requestPasswordReset({ email: address });
+      const { error } = await authClient.requestPasswordReset({
+        email: address,
+        redirectTo: withCallbackUrl("/auth/reset-password", callbackUrl),
+      });
       if (error) throw new Error(error.message);
       setRequestedFor(address);
     } catch (error: unknown) {
@@ -79,7 +83,7 @@ export function ForgotPasswordForm() {
         </>
       )}
       <p className="mt-7 text-[13.5px] text-muted-foreground">
-        <Link href="/auth/login" className="font-medium text-brand transition-colors hover:text-foreground">
+        <Link href={withCallbackUrl("/auth/login", callbackUrl)} className="font-medium text-brand transition-colors hover:text-foreground">
           Back to sign in
         </Link>
       </p>

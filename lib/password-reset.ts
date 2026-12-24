@@ -3,6 +3,7 @@ import { and, eq, like } from "drizzle-orm";
 import { db } from "@/db/client";
 import { verifications } from "@/db/schema";
 import { deliveryConfiguration, escapeHtml } from "@/lib/email-notifications";
+import { sanitizeCallbackUrl, withCallbackUrl } from "@/lib/auth-redirect";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const RESET_LINK_LIFETIME_SECONDS = 60 * 60;
@@ -28,7 +29,11 @@ export async function sendPasswordResetEmail({
 
   const config = deliveryConfiguration();
   const link = new URL(url);
-  link.searchParams.set("callbackURL", "/auth/reset-password");
+  // Anyone can request a reset, so the landing page is fixed here. Only the
+  // destination after signing in comes from the request.
+  const requested = new URL(link.searchParams.get("callbackURL") ?? "", config.siteUrl);
+  const callbackUrl = sanitizeCallbackUrl(requested.searchParams.get("callbackUrl"));
+  link.searchParams.set("callbackURL", withCallbackUrl("/auth/reset-password", callbackUrl));
 
   await nodemailer.createTransport(config.smtpUrl).sendMail({
     from: config.from,
