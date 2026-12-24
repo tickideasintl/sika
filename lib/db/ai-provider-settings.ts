@@ -90,6 +90,17 @@ export const PROVIDER_DEFAULTS: Record<AIProvider, { endpoint: string; models: s
   },
 };
 
+const KEYED_PROVIDER_ORIGINS = new Set(
+  (["openai", "openrouter", "groq", "together"] as const).map(
+    (provider) => new URL(PROVIDER_DEFAULTS[provider].endpoint).origin,
+  ),
+);
+
+/** Known hosted providers always need a key; any other endpoint may work without one. */
+export function endpointRequiresApiKey(endpoint: string): boolean {
+  return URL.canParse(endpoint) && KEYED_PROVIDER_ORIGINS.has(new URL(endpoint).origin);
+}
+
 // Kept out of ./validation: that module is bundled for the browser and this check needs node:net.
 const allowedEndpointSchema = z.string().superRefine((value, ctx) => {
   const message = getAiEndpointError(value);

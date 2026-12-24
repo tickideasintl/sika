@@ -246,7 +246,13 @@ export function AIProviderSettings() {
                 setApiKeyInput(e.target.value);
                 setHasModifiedKey(true);
               }}
-              placeholder={settings.hasApiKey ? "••••••••••••••••" : "Enter your API key"}
+              placeholder={
+                settings.hasApiKey
+                  ? "••••••••••••••••"
+                  : settings.provider === "ollama" || settings.provider === "custom"
+                    ? "Optional"
+                    : "Enter your API key"
+              }
             />
             <Button
               type="button"
@@ -266,7 +272,9 @@ export function AIProviderSettings() {
           <p className="text-xs text-muted-foreground">
             {settings.hasApiKey && !hasModifiedKey
               ? "API key is saved. Enter a new one to replace it."
-              : "Your API key is encrypted and stored securely."}
+              : settings.provider === "ollama" || settings.provider === "custom"
+                ? "Leave this blank if your provider needs no key. A key you enter is encrypted."
+                : "Your API key is encrypted and stored securely."}
           </p>
         </div>
 

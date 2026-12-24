@@ -11,6 +11,9 @@ import { assertStoredObjectInWorkspace, registerStoredObject, retireUnreferenced
 // S3-compatible storage helper
 // ---------------------------------------------------------------------------
 
+/** An unreachable endpoint otherwise holds the request open for minutes. */
+const RECEIPT_UPLOAD_TIMEOUT_MS = 30_000;
+
 /** Lazily-initialised singleton – avoids recreating the client per request. */
 let _s3Client: S3Client | null = null;
 
@@ -83,6 +86,7 @@ export async function uploadReceipt(
   buffer: Buffer,
   mimeType: string,
   workspaceId: string,
+  timeoutMs = RECEIPT_UPLOAD_TIMEOUT_MS,
 ): Promise<UploadResult> {
   const client = getS3Client();
   const bucket = getBucket();
@@ -96,6 +100,7 @@ export async function uploadReceipt(
       Body: buffer,
       ContentType: mimeType,
     }),
+    { abortSignal: AbortSignal.timeout(timeoutMs) },
   );
 
   await recordUploadOwnership(workspaceId, key);
