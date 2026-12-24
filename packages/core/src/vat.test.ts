@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { splitVat, STANDARD_VAT_BASIS_POINTS, vatOwed } from "./vat";
+import { splitPayment, splitVat, STANDARD_VAT_BASIS_POINTS, vatOwed } from "./vat";
 
 describe("VAT split", () => {
   it("adds VAT to a price quoted plus VAT", () => {
@@ -40,6 +40,20 @@ describe("VAT split", () => {
     assert.throws(() => splitVat(-1, "plus", STANDARD_VAT_BASIS_POINTS), RangeError);
     assert.throws(() => splitVat(1.5, "plus", STANDARD_VAT_BASIS_POINTS), RangeError);
     assert.throws(() => splitVat(100, "plus", -1), RangeError);
+  });
+});
+
+describe("a payment without its VAT", () => {
+  it("takes off the VAT recorded, and nothing when nobody has checked", () => {
+    assert.deepEqual(splitPayment("5760.00", "960.00"), { net: 480_000, vat: 96_000, gross: 576_000 });
+    assert.deepEqual(splitPayment(1504, 1284), { net: 22_000, vat: 128_400, gross: 150_400 });
+    for (const none of [null, undefined, "0.00", 0]) {
+      assert.deepEqual(splitPayment("5760.00", none), { net: 576_000, vat: 0, gross: 576_000 });
+    }
+  });
+
+  it("comes to nothing when all of it is VAT", () => {
+    assert.equal(splitPayment("1240.00", "1240.00").net, 0);
   });
 });
 

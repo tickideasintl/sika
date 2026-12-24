@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toMinorUnits } from "./money";
+import { splitPayment } from "./vat";
 
 export const TOTAL_BASIS_POINTS = 10_000;
 export const CHRISTIAN_STEWARDSHIP_PRESET = {
@@ -112,6 +113,10 @@ export interface IncomeCandidate {
   tags?: string[];
   amount: string | number;
   grossIncomeAmount?: string | number | null;
+  /** The VAT inside the amount, which is never set aside from. */
+  vatAmount?: string | number | null;
+  /** Money back from HMRC, which is not income on any basis. */
+  vatSettlement?: boolean;
 }
 
 export interface Eligibility {
@@ -124,6 +129,7 @@ export function isEligibleIncome(income: IncomeCandidate, plan: Eligibility, pre
   if (income.type !== "income" || (!preview && !["cleared", "reconciled"].includes(income.status))) {
     return false;
   }
+  if (income.vatSettlement) return false;
   const category = income.category?.trim().toLowerCase() ?? "";
   const classification = [category, ...(income.tags ?? []).map((tag) => tag.trim().toLowerCase())];
   if (classification.some((value) => /\btransfers?\b/.test(value))) return false;
@@ -136,6 +142,6 @@ export function isEligibleIncome(income: IncomeCandidate, plan: Eligibility, pre
 }
 
 export function getIncomeBasisMinor(income: IncomeCandidate, plan: Eligibility) {
-  const amount = plan.incomeBasis === "gross" ? income.grossIncomeAmount : income.amount;
-  return amount == null ? null : toMinorUnits(amount);
+  if (plan.incomeBasis === "net") return splitPayment(income.amount, income.vatAmount).net;
+  return income.grossIncomeAmount == null ? null : toMinorUnits(income.grossIncomeAmount);
 }

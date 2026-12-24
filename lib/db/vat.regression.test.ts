@@ -326,8 +326,8 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
       const end = await position(id);
       assert.deepEqual([end.collected, end.reclaimed, end.owed], [2400, 1530, 870]);
       const report = await getAnalytics(id, "custom", quarter);
-      assert.deepEqual([report.totalIncome, report.totalExpenses], [14400, 10354.4], "reports still include VAT");
-      assert.equal(Number((report.netBalance - end.owed).toFixed(2)), 3175.6);
+      assert.deepEqual([report.totalIncome, report.totalExpenses], [12000, 8824.4], "reports leave VAT out");
+      assert.equal(Number(report.netBalance.toFixed(2)), 3175.6);
     });
 
     it("takes back VAT on refunds in both directions", async () => {
@@ -377,7 +377,7 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
   });
 
   describe("everywhere else", () => {
-    it("changes no report, balance or reserve", async () => {
+    it("comes out of reports and reserves, and leaves the balance", async () => {
       const id = await books();
       const bank = await accounts.create(id, {
         name: "Bank", accountClass: "asset", accountType: "checking", currency: "GBP", openingBalance: 100, openingDate: START,
@@ -385,16 +385,18 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
       await applyChristianStewardshipPreset(id, START);
       const sale = await ledger.create(id, { ...received, accountId: bank.id, amount: 5760 });
       const cost = await ledger.create(id, { ...paid, accountId: bank.id, amount: 420 });
-      const figures = async () => ({
-        report: await getAnalytics(id, "custom", quarter),
-        balance: (await accounts.getById(id, bank.id)).currentBalance,
-        reserves: (await getReserveSummary(id)).map(({ reservedMinor }) => reservedMinor),
-      });
-      const before = await figures();
-      assert.ok(before.reserves.some((reserved) => reserved === 57_600));
+      const figures = async () => {
+        const { totalIncome, totalExpenses } = await getAnalytics(id, "custom", quarter);
+        return {
+          report: [totalIncome, totalExpenses],
+          balance: (await accounts.getById(id, bank.id)).currentBalance,
+          reserves: (await getReserveSummary(id)).map(({ reservedMinor }) => reservedMinor),
+        };
+      };
+      assert.deepEqual(await figures(), { report: [5760, 420], balance: 5440, reserves: [57_600, 28_800] });
       await ledger.update(id, sale.id, { vatAmount: 960 });
       await ledger.update(id, cost.id, { vatAmount: 70 });
-      assert.deepEqual(await figures(), before);
+      assert.deepEqual(await figures(), { report: [4800, 350], balance: 5440, reserves: [48_000, 24_000] });
     });
 
     it("adds VAT to the export and the statement", async () => {

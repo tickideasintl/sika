@@ -146,7 +146,7 @@ describe("projects", { skip: !process.env.DATABASE_URL }, () => {
       return totals;
     };
     const before = await reports();
-    assert.ok(before.totalExpenses === 80 && before.totalIncome === 300);
+    assert.ok(before.totalExpenses === 80 && before.totalIncome === 250);
     for (const [id, place] of [
       [spent, { projectId: first, projectCostId: cost }],
       [received, { projectId: first }],

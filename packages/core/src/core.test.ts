@@ -160,6 +160,9 @@ describe("stewardship", () => {
     assert.equal(getIncomeBasisMinor(income, eligibility), 1234);
     assert.equal(getIncomeBasisMinor(income, { ...eligibility, incomeBasis: "gross" }), 1500);
     assert.equal(getIncomeBasisMinor({ ...income, grossIncomeAmount: null }, { ...eligibility, incomeBasis: "gross" }), null);
+    assert.equal(getIncomeBasisMinor({ ...income, vatAmount: "2.04" }, eligibility), 1030);
+    assert.equal(getIncomeBasisMinor({ ...income, vatAmount: "2.04" }, { ...eligibility, incomeBasis: "gross" }), 1500);
+    assert.equal(isEligibleIncome({ ...income, vatSettlement: true }, eligibility, true), false);
   });
 });
 

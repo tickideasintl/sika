@@ -10,7 +10,7 @@ import { PushNotificationSettings } from "@/components/dashboard/push-notificati
 import { EmailNotificationSettings } from "@/components/dashboard/email-notification-settings";
 import { BackupStatusSettings } from "@/components/dashboard/backup-status-settings";
 import { PasswordSettings } from "@/components/dashboard/password-settings";
-import { VatIncludedNote } from "@/components/dashboard/vat/vat-included-note";
+import { BudgetVatNote } from "@/components/dashboard/vat/budget-vat-note";
 import { VatSettings } from "@/components/dashboard/vat/vat-settings";
 import { WorkspaceCurrencySettings } from "@/components/dashboard/workspace-currency-settings";
 import { WorkspaceMembersSettings } from "@/components/dashboard/workspace-members-settings";
@@ -48,7 +48,7 @@ export default function SettingsPage() {
                 Set monthly, quarterly, or yearly targets for expenses and giving.
               </p>
             </div>
-            <VatIncludedNote />
+            <BudgetVatNote />
             <BudgetManagement />
           </section>
 

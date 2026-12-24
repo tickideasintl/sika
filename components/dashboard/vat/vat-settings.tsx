@@ -67,7 +67,7 @@ export function VatSettings() {
         <CardContent className="space-y-4">
           {startDate && (
             <p className="text-sm text-muted-foreground">
-              Reports, budgets, safe to spend and tithing still include VAT for now.
+              Reports, budgets, safe to spend and tithing leave out the VAT you have recorded.
             </p>
           )}
           <div className="flex flex-wrap gap-2">

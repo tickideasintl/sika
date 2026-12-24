@@ -92,7 +92,18 @@ describe(
         const storage = async () =>
           (await client.query("select pg_relation_filenode('transactions') as node")).rows[0].node;
 
-        const [totalsBefore, rowsBefore, storageBefore] = [await totals(), await rows(), await storage()];
+        // Reports now read the VAT columns, which this database does not have yet. It borrows
+        // empty ones while the figures are read, and gives them back before anything is compared.
+        await client.query(`
+          alter table transactions add column vat_amount numeric(10, 2), add column vat_settlement boolean default false not null;
+          alter table workspaces add column vat_start_date date, add column vat_opening_balance numeric(14, 2) default '0' not null;
+        `);
+        const totalsBefore = await totals();
+        await client.query(`
+          alter table transactions drop column vat_amount, drop column vat_settlement;
+          alter table workspaces drop column vat_start_date, drop column vat_opening_balance;
+        `);
+        const [rowsBefore, storageBefore] = [await rows(), await storage()];
         assert.ok(totalsBefore.month.totalExpenses > 0 && totalsBefore.month.totalIncome > 0);
         assert.equal("original_currency" in rowsBefore[0], false);
 

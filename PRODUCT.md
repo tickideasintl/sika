@@ -128,9 +128,13 @@ today; it is a position, not a measured market finding.)*
   adds up payments dated from the start date and shows roughly what to set aside, how it
   was worked out, and which payments need checking. It is a guide based on payments, not
   a VAT return, and Sika files nothing. VAT cannot be turned off once recorded or while a
-  project price uses it. Reports,
-  budgets, safe to spend, and tithing still include VAT and say so. The Flat Rate
-  Scheme, partly exempt sales, and margin schemes are not covered.
+  project price uses it. Reports, budgets, projected income, safe to spend, and
+  stewardship allocations count each payment without its VAT, so payments to and from
+  HMRC count as nothing and a payment nobody has checked counts in full. Safe to spend
+  also takes off a refund HMRC still owes. Account balances, days of runway, matching,
+  statements, client totals, and amounts still to pay keep the full amount, because they
+  follow the bank. Net worth does not show VAT owed. The Flat Rate Scheme, partly exempt
+  sales, and margin schemes are not covered.
 - Projects, listed in business workspaces: a job with a price. A project has an optional
   client, what is sold (quantity, supplier price, sale price), other costs in five groups
   (samples, production, shipping and duty, partners, other), and a status of active,
@@ -177,7 +181,8 @@ today; it is a position, not a measured market finding.)*
   is configured, and a list of gifts that have none; and an annual summary by recipient
   and fund with CSV export. Optional **stewardship allocations** set aside a share of
   cleared income in named reserves; a reserve is not a gift until one is recorded
-  against it. These are personal records, not official tax receipts.
+  against it. Changing the VAT on income corrects what it set aside, never a gift already
+  recorded. These are personal records, not official tax receipts.
 - Recurring money (expected income, expense, or giving on a day of the month), settled
   only through Transactions: logging a payment creates one, and an imported transaction
   can match one. The Outgoings page creates monthly expenses only; income, giving, and

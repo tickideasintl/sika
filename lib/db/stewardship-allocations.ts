@@ -21,7 +21,10 @@ type JournalEntry = typeof incomeAllocations.$inferInsert;
 type AllocationWriter = Pick<LedgerTransaction, "select" | "insert">;
 type PlanVersion = Plan & { buckets: Bucket[] };
 type PlanInput = z.input<typeof allocationPlanInputSchema>;
-type Income = Pick<Transaction, "amount" | "grossIncomeAmount" | "category" | "date" | "status" | "type" | "tags">;
+type Income = Pick<
+  Transaction,
+  "amount" | "grossIncomeAmount" | "vatAmount" | "vatSettlement" | "category" | "date" | "status" | "type" | "tags"
+>;
 
 export class StewardshipError extends Error {}
 
@@ -127,6 +130,22 @@ function calculated(income: Income, version: PlanVersion, preview = false) {
 export function previewIncomeAllocations(income: Income, versions: PlanVersion[]) {
   const plan = applicablePlan(versions, income.date);
   return plan ? calculated(income, plan, true) : null;
+}
+
+/**
+ * Whether a plan already covers this income: it has entries, or was recorded after opt-in.
+ * Checking the VAT on earlier income must not start setting money aside from it.
+ */
+export async function isIncomeSinceOptIn(tx: AllocationWriter, income: Transaction) {
+  const [entry] = await tx.select({ id: incomeAllocations.id }).from(incomeAllocations).where(and(
+    eq(incomeAllocations.workspaceId, income.workspaceId),
+    eq(incomeAllocations.sourceTransactionId, income.id),
+  )).limit(1);
+  if (entry) return true;
+  const [first] = await tx.select({ createdAt: allocationPlanVersions.createdAt }).from(allocationPlanVersions)
+    .where(and(eq(allocationPlanVersions.workspaceId, income.workspaceId), eq(allocationPlanVersions.isActive, true)))
+    .orderBy(asc(allocationPlanVersions.createdAt)).limit(1);
+  return first !== undefined && income.createdAt >= first.createdAt;
 }
 
 export async function syncIncomeAllocation(

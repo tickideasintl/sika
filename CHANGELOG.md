@@ -77,9 +77,24 @@ All notable changes to Sika will be documented in this file.
 - Payments to and from HMRC have their own mark, so paying your VAT bill lowers what
   you owe. You can add one on the VAT page, or mark one that is already in
   Transactions
-- **Reports, budgets, safe to spend, and tithing still include VAT for now**, and
-  they count payments to and from HMRC as spending and income. Those screens say so
-  while VAT is on
+- **Reports, budgets, projected income, safe to spend, and tithing leave VAT out.** A
+  £5,760.00 deposit with £960.00 of VAT counts as £4,800.00 of income and sets aside
+  £480.00 of tithe at 10%. Payments to and from HMRC count as neither income nor
+  spending, and a payment you have not checked counts in full. The share of income you
+  give is worked out the same way
+- **Your budgets keep the amounts you set.** In a workspace with VAT on, spending
+  against them will look lower than before, and so will income received against a
+  projection. Change the amount of any budget that allowed for VAT
+- Safe to spend also takes off a VAT refund HMRC still owes you, because you cannot
+  spend it until it arrives
+- Payments from before the day VAT starts count in full until you add their VAT in
+  Transactions. Until then, safe to spend can include VAT you owed for earlier quarters
+- Changing the VAT or the HMRC mark on income corrects what it set aside for giving. If
+  you recorded VAT before this update, upgrading corrects those set-asides once. Gifts
+  you have recorded do not change, so if you gave more than the corrected amount, the
+  difference counts towards your next one
+- Account balances, days of runway, imports, statements, client totals, and what is
+  still to pay keep the full amount
 - VAT cannot be turned off once a payment has VAT recorded, because past figures
   would change without warning. The Flat Rate Scheme is not covered yet
 - Transaction statements for a workspace with VAT on have new VAT columns. Workspace

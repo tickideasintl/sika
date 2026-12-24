@@ -21,6 +21,8 @@ export async function GET() {
       const preview = previewIncomeAllocations({
         amount: row.outstandingAmount.toFixed(2),
         grossIncomeAmount: null,
+        vatAmount: null,
+        vatSettlement: false,
         category: row.category ?? "Uncategorized",
         date: row.dueDate,
         status: "pending",

@@ -11,6 +11,7 @@ import {
 } from "./validation";
 import { computeBudgetUsage } from "./helpers";
 import { getNextBudgetRange, getRolledBudgetAmount } from "@/lib/budget-periods";
+import { amountWithoutVat } from "./vat";
 import { ownerUserId } from "./workspaces";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -133,7 +134,7 @@ export async function copyForward(
     let nextAmount = Number(existing.amount);
     if (options.carryRemaining) {
       const [{ total }] = await tx
-        .select({ total: sql<string>`coalesce(sum(${transactions.amount}), 0)` })
+        .select({ total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)` })
         .from(transactions)
         .where(
           and(
@@ -264,7 +265,7 @@ export async function getWithSpending(
     matchingBudgets.map(async (budget) => {
       const [{ total }] = await db
         .select({
-          total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+          total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
         })
         .from(transactions)
         .where(

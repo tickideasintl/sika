@@ -178,7 +178,7 @@ export function HmrcPaymentDialog({
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              Reports, budgets and giving still count this as {type === "income" ? "income" : "spending"} for now.
+              Reports, budgets and giving leave this out, because it is not {type === "income" ? "income" : "spending"}.
             </p>
           </div>
           <DialogFooter className="-bottom-4 sm:-bottom-6">
