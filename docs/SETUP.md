@@ -263,6 +263,17 @@ For exact production command order, use:
 - Verify S3 credentials and bucket exist.
 - Check that the bucket policy allows PutObject.
 
+### Receipt scan cannot reach Ollama
+- Set `SIKA_ALLOW_PRIVATE_AI_ENDPOINTS=true` and restart Sika (with Compose, run
+  `up -d` again). It lets any signed-in user point the server at internal hosts, so
+  use it only on trusted installs.
+- In Docker, the default `http://localhost:11434/v1` is Sika's own container. Run
+  Ollama as a container on the same Compose network and enter
+  `http://ollama:11434/v1` in Settings, using that container's name.
+- If Ollama runs on the Docker host instead, enter the host's network address. Ollama
+  must listen on it (`OLLAMA_HOST`), not only on `127.0.0.1`; keep that port off
+  untrusted networks because Ollama has no login.
+
 ### Build fails
 - Ensure `next.config.js` has `output: "standalone"`.
 

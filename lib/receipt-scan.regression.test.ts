@@ -168,6 +168,17 @@ describe("receipt scan route", () => {
     assert.deepEqual(aiAuthorization, [undefined, "Bearer user-key"]);
   });
 
+  it("does not send a saved key after the provider or the address changes", async () => {
+    await updateSettings(userId, { apiKey: "user-key" });
+    await updateSettings(userId, { provider: "custom", apiEndpoint: `${ai.url}/v1` });
+    assert.equal((await scan()).status, 200);
+
+    await updateSettings(userId, { apiKey: "user-key" });
+    await updateSettings(userId, { apiEndpoint: `${ai.url}/other/v1` });
+    assert.equal((await scan()).status, 200);
+    assert.deepEqual(aiAuthorization, [undefined, undefined]);
+  });
+
   it("asks for a key when a keyless request is refused", async () => {
     aiStatus = 401;
     const { status, body } = await scan();
