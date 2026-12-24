@@ -4,6 +4,7 @@ import { GivingDocumentReview } from "@/components/dashboard/giving/giving-docum
 import { AnnualGivingSummary } from "@/components/dashboard/giving/annual-giving-summary";
 import { StewardshipAllocations } from "@/components/dashboard/giving/stewardship-allocations";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { VatIncludedNote } from "@/components/dashboard/vat/vat-included-note";
 
 export default function GivingPage() {
   return (
@@ -13,6 +14,7 @@ export default function GivingPage() {
         Keep recipient and fund names separate from broad giving categories, so every gift can
         retain both its purpose and where it went.
       </p>
+      <VatIncludedNote />
       <StewardshipAllocations />
       <GivingCommitments />
       <GivingDocumentReview />

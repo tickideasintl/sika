@@ -2,6 +2,8 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { workspaceMemberships, workspaces } from "@/db/schema";
 import { userIdSchema, idSchema, workspaceCreateSchema, workspaceIdSchema, workspaceUpdateSchema } from "./validation";
+import { lockWorkspaceLedger } from "./ledger-lock";
+import { assertWorkspaceFitsVat } from "./vat";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -53,6 +55,8 @@ export async function list(userId: string) {
       type: workspaces.type,
       currency: workspaces.currency,
       envelopeBudgetingEnabled: workspaces.envelopeBudgetingEnabled,
+      vatStartDate: workspaces.vatStartDate,
+      vatOpeningBalance: workspaces.vatOpeningBalance,
       isDefault: sql<boolean>`${workspaces.userId} = ${userId} and ${workspaces.isDefault}`,
       createdAt: workspaces.createdAt,
       updatedAt: workspaces.updatedAt,
@@ -218,28 +222,36 @@ export async function update(userId: string, id: string, input: UpdateInput) {
   idSchema.parse(id);
   const validInput = workspaceUpdateSchema.parse(input);
 
-  const [existing] = await db
-    .select()
-    .from(workspaces)
-    .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    await lockWorkspaceLedger(tx, id);
+    const [existing] = await tx
+      .select()
+      .from(workspaces)
+      .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error("Workspace not found or unauthorized");
+    if (existing.vatStartDate) {
+      assertWorkspaceFitsVat({
+        type: validInput.type ?? existing.type,
+        currency: validInput.currency ?? existing.currency,
+      });
+    }
 
-  if (!existing) throw new Error("Workspace not found or unauthorized");
-
-  const [row] = await db
-    .update(workspaces)
-    .set({
-      ...(validInput.name !== undefined && { name: validInput.name }),
-      ...(validInput.type !== undefined && { type: validInput.type }),
-      ...(validInput.currency !== undefined && { currency: validInput.currency }),
-      ...(validInput.envelopeBudgetingEnabled !== undefined && {
-        envelopeBudgetingEnabled: validInput.envelopeBudgetingEnabled,
-      }),
-      updatedAt: new Date(),
-    })
-    .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
-    .returning();
-  return row;
+    const [row] = await tx
+      .update(workspaces)
+      .set({
+        ...(validInput.name !== undefined && { name: validInput.name }),
+        ...(validInput.type !== undefined && { type: validInput.type }),
+        ...(validInput.currency !== undefined && { currency: validInput.currency }),
+        ...(validInput.envelopeBudgetingEnabled !== undefined && {
+          envelopeBudgetingEnabled: validInput.envelopeBudgetingEnabled,
+        }),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
+      .returning();
+    return row;
+  });
 }
 
 /** Delete a workspace. Cannot delete the default workspace. */

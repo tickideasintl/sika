@@ -29,14 +29,17 @@ import {
   NO_GIVING_RECIPIENT,
 } from "./giving/giving-picker";
 import { GivingSupportingDocuments } from "./giving/giving-supporting-documents";
+import { VatFields } from "./vat/vat-fields";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
+import { useVatStartDate } from "@/hooks/use-vat";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
 import { currencySymbol } from "@/lib/foreign-payment";
 import { moneyTypeTone } from "@/lib/money-type";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn } from "@/lib/utils";
+import { draftVat, savedVatDraft, UNCHECKED_VAT, type VatDraft } from "@/lib/vat";
 import type {
   ApiFinancialAccount,
   ApiTransaction,
@@ -103,6 +106,7 @@ export function TransactionForm({
 }: TransactionFormProps) {
   const { toast } = useToast();
   const homeCurrency = useWorkspaceCurrency();
+  const vatOn = useVatStartDate() !== null;
   // Gate lookups on `open` so mounted-but-closed forms in page headers never
   // fire extra API requests on every dashboard navigation.
   const { data: catData } = useApiQuery<{ categories: ApiCategory[] }>(
@@ -134,6 +138,7 @@ export function TransactionForm({
   const [formData, setFormData] = useState({
     amount: "",
     foreign: null as ForeignPaymentDraft | null,
+    vat: UNCHECKED_VAT,
     grossIncomeAmount: "",
     date: localDateString(),
     type: defaultType,
@@ -157,6 +162,8 @@ export function TransactionForm({
   const originalCurrency = foreign?.currency ||
     (lastCurrency && lastCurrency !== homeCurrency ? lastCurrency : homeCurrency === "USD" ? "EUR" : "USD");
   const homeAmount = foreign?.rate ? draftHomeAmount(foreign) : formData.amount;
+  const showVat = vatOn && formData.type !== "giving";
+  const isHmrcPayment = showVat && formData.vat.choice === "hmrc";
   // An amount worked out from a rate is a guess until the real one is entered.
   const status: TransactionStatus = foreign?.rate ? "pending" : formData.status;
 
@@ -180,6 +187,7 @@ export function TransactionForm({
               fee: transaction.fee_amount?.toString() ?? "",
             }
           : null,
+        vat: savedVatDraft(transaction),
         grossIncomeAmount: transaction.gross_income_amount?.toString() ?? "",
         date: transaction.date,
         type: transaction.type,
@@ -202,6 +210,7 @@ export function TransactionForm({
     setFormData({
       amount: "",
       foreign: null,
+      vat: UNCHECKED_VAT,
       grossIncomeAmount: "",
       date: localDateString(),
       type: defaultType,
@@ -248,6 +257,7 @@ export function TransactionForm({
         foreign: scanned.original
           ? { ...EMPTY_FOREIGN_PAYMENT, ...scanned.original }
           : scanned.amount || scanned.unreadCurrency ? null : prev.foreign,
+        vat: UNCHECKED_VAT,
         date: data.date || prev.date,
         type: "expense",
         category: scannedCategory?.name ??
@@ -288,10 +298,17 @@ export function TransactionForm({
       return;
     }
 
+    const vat = showVat ? draftVat(formData.vat, { amount, fee: foreign?.fee }) : null;
+    if (vat && "error" in vat) {
+      toast({ title: "Check the VAT", description: vat.error, variant: "destructive" });
+      return;
+    }
+
     setLoading(true);
     try {
       const payload = {
         amount,
+        ...vat,
         ...(foreign
           ? {
               originalCurrency,
@@ -300,7 +317,7 @@ export function TransactionForm({
             }
           : transaction?.original_currency && { originalCurrency: null, originalAmount: null, feeAmount: null }),
         ...(formData.type === "income" && {
-          grossIncomeAmount: formData.grossIncomeAmount ? Number(formData.grossIncomeAmount) : null,
+          grossIncomeAmount: formData.grossIncomeAmount && !isHmrcPayment ? Number(formData.grossIncomeAmount) : null,
         }),
         date: formData.date,
         type: formData.type,
@@ -367,6 +384,7 @@ export function TransactionForm({
           ...prev,
           amount: "",
           foreign: prev.foreign && { ...EMPTY_FOREIGN_PAYMENT, currency: originalCurrency },
+          vat: UNCHECKED_VAT,
           grossIncomeAmount: "",
           payee: "",
           notes: "",
@@ -434,6 +452,7 @@ export function TransactionForm({
                             foreign: prev.foreign && option.value === "income"
                               ? { ...prev.foreign, fee: "" }
                               : prev.foreign,
+                            vat: option.value === "giving" ? UNCHECKED_VAT : prev.vat,
                             category: "",
                             givingRecipientId: NO_GIVING_RECIPIENT,
                             givingDesignationId: NO_GIVING_DESIGNATION,
@@ -501,7 +520,7 @@ export function TransactionForm({
                   </Button>
                 </div>
               ) : null}
-              {!foreign && (
+              {!foreign && !isHmrcPayment && (
                 <Button
                   type="button"
                   variant="link"
@@ -534,7 +553,18 @@ export function TransactionForm({
               />
             )}
 
-            {formData.type === "income" && (
+            {showVat && (
+              <VatFields
+                draft={formData.vat}
+                onChange={(vat: VatDraft) => setFormData((prev) => ({ ...prev, vat }))}
+                amount={homeAmount}
+                fee={foreign?.fee}
+                type={formData.type}
+                allowHmrc={!foreign && formData.clientId === NO_CLIENT}
+              />
+            )}
+
+            {formData.type === "income" && !isHmrcPayment && (
               <details open={formData.grossIncomeAmount ? true : undefined} className="text-sm">
                 <summary className="cursor-pointer text-muted-foreground">Gross income for stewardship (optional)</summary>
                 <div className="mt-2 space-y-1.5">
@@ -778,7 +808,7 @@ export function TransactionForm({
                       givingDesignationId: value,
                     }))}
                   />
-                ) : (
+                ) : !isHmrcPayment && (
                   <ClientPicker
                     value={formData.clientId}
                     onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}

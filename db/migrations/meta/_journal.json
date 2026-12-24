@@ -358,6 +358,13 @@
       "when": 1798097288017,
       "tag": "0050_foreign_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798102374976,
+      "tag": "0051_vat_basics",
+      "breakpoints": true
     }
   ]
 }

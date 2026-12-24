@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useApiQuery } from "@/hooks/use-api";
 import { usePartyLabels } from "@/hooks/use-party-labels";
+import { useVatStartDate } from "@/hooks/use-vat";
 import type { ApiClient, RebillMode } from "@/types";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,6 +56,7 @@ export function RebillFields({
   idPrefix?: string;
 }) {
   const labels = usePartyLabels();
+  const vatOn = useVatStartDate() !== null;
   const { data } = useApiQuery<{ clients: ApiClient[] }>("/api/clients?active=true");
   const clients = data?.clients ?? [];
 
@@ -137,6 +139,8 @@ export function RebillFields({
             </Select>
             <p className="text-xs text-muted-foreground">
               {rebillModeHint(value.rebillMode)}
+              {vatOn && value.rebillMode === "at_cost" &&
+                ". This is what you paid. If you add VAT, your invoice will be higher."}
             </p>
           </div>
 

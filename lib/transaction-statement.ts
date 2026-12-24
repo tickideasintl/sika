@@ -20,11 +20,15 @@ export type StatementTransaction = {
   originalCurrency?: string | null;
   originalAmount?: string | null;
   feeAmount?: string | null;
+  vatAmount?: string | null;
+  vatSettlement?: boolean;
 };
 
 export type TransactionStatement = {
   workspaceName: string;
   currency: string;
+  /** Set when the workspace has VAT on. Other statements keep their usual columns. */
+  showVat?: boolean;
   transactions: StatementTransaction[];
 };
 
@@ -78,6 +82,12 @@ function foreignPayment(transaction: StatementTransaction) {
   };
 }
 
+function vatText({ type, vatAmount, vatSettlement, currency }: StatementTransaction) {
+  if (type === "giving") return "";
+  if (vatSettlement) return "HMRC payment";
+  return vatAmount == null ? "Not checked" : `${vatAmount} ${htmlText(currency)}`;
+}
+
 function csvCell(value: string) {
   return `"${value.replace(/"/g, '""')}"`;
 }
@@ -87,11 +97,12 @@ function csvText(value: string | null) {
   return csvCell(/^(?:\s*[=+@-]|[\t\r\n])/.test(text) ? `'${text}` : text);
 }
 
-export function statementCsv({ transactions }: TransactionStatement) {
+export function statementCsv({ transactions, showVat }: TransactionStatement) {
   const header = [
     "date", "description", "category", "account", "account_id", "direction",
     "type", "signed_amount", "currency", "transaction_id", "status", "notes",
     "original_currency", "original_amount", "fee_amount", "exchange_rate",
+    ...(showVat ? ["vat_amount", "vat_settlement"] : []),
   ];
   const rows = transactions.map((transaction) => {
     const { description, direction, signedAmount } = statementRow(transaction);
@@ -103,6 +114,7 @@ export function statementCsv({ transactions }: TransactionStatement) {
       csvText(transaction.id), csvCell(transaction.status), csvText(transaction.notes),
       csvCell(foreign?.currency ?? ""), csvCell(foreign?.amount ?? ""),
       csvCell(foreign?.fee ?? ""), csvCell(foreign?.rate ?? ""),
+      ...(showVat ? [csvCell(transaction.vatAmount ?? ""), csvCell(String(transaction.vatSettlement ?? false))] : []),
     ].join(",");
   });
   return [header.join(","), ...rows].join("\r\n") + "\r\n";
@@ -149,7 +161,7 @@ export function statementHtml(statement: TransactionStatement, range: StatementR
           foreign?.rate ?? "",
         ].map((cell) => `<td class="amount">${cell}</td>`).join("")
       : "";
-    return `<tr><td>${transaction.date}</td><td>${htmlText(description)}</td><td>${htmlText(transaction.category)}</td><td>${htmlText(transaction.accountName) || "Unassigned"}</td><td>${transaction.type}</td><td class="amount">${signedAmount} ${htmlText(transaction.currency)}</td><td>${transaction.status}</td>${foreignCells}</tr>`;
+    return `<tr><td>${transaction.date}</td><td>${htmlText(description)}</td><td>${htmlText(transaction.category)}</td><td>${htmlText(transaction.accountName) || "Unassigned"}</td><td>${transaction.type}</td><td class="amount">${signedAmount} ${htmlText(transaction.currency)}</td><td>${transaction.status}</td>${foreignCells}${statement.showVat ? `<td class="amount">${vatText(transaction)}</td>` : ""}</tr>`;
   });
   return `<!doctype html>
 <html lang="en">
@@ -176,10 +188,10 @@ th, td { text-align: left; padding: .55em; border-bottom: 1px solid #ccc; vertic
 <thead><tr><th scope="col">Currency</th><th scope="col" class="amount">Incoming</th><th scope="col" class="amount">Outgoing</th><th scope="col" class="amount">Net</th></tr></thead>
 <tbody>${totals.join("\n")}</tbody>
 </table>
-<p>Includes pending, cleared and reconciled transactions. Outgoing includes expenses and giving. Account transfers are not included.</p>
+<p>Includes pending, cleared and reconciled transactions. Outgoing includes expenses and giving. Account transfers are not included.${statement.showVat ? " Amounts include VAT, and payments to and from HMRC are counted." : ""}</p>
 <h2>Transactions (${rows.length})</h2>
 ${rows.length ? `<div class="table-wrap"><table>
-<thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="amount">Signed amount</th><th scope="col">Status</th>${showForeign ? '<th scope="col" class="amount">Original amount</th><th scope="col" class="amount">Fee included</th><th scope="col" class="amount">Rate</th>' : ""}</tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="amount">Signed amount</th><th scope="col">Status</th>${showForeign ? '<th scope="col" class="amount">Original amount</th><th scope="col" class="amount">Fee included</th><th scope="col" class="amount">Rate</th>' : ""}${statement.showVat ? '<th scope="col" class="amount">VAT included</th>' : ""}</tr></thead>
 <tbody>${rows.join("\n")}</tbody>
 </table></div>` : "<p>No transactions in this period.</p>"}
 </body>

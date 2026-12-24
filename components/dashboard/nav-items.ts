@@ -8,6 +8,7 @@ import {
   HeartHandshake,
   Landmark,
   LayoutDashboard,
+  Percent,
   Repeat,
   Settings,
   WalletCards,
@@ -33,6 +34,8 @@ export interface NavItem {
    * `lib/party-labels.ts`.
    */
   usesPartyLabel?: boolean;
+  /** Listed only in workspaces with VAT turned on. */
+  requiresVat?: boolean;
 }
 
 export interface NavGroup {
@@ -87,6 +90,7 @@ export const navGroups: NavGroup[] = [
       },
       { href: "/dashboard/giving", icon: HeartHandshake, label: "Giving" },
       { href: "/dashboard/reports", icon: BarChart3, label: "Reports", mobileTab: true },
+      { href: "/dashboard/vat", icon: Percent, label: "VAT", requiresVat: true },
     ],
   },
   {
@@ -115,6 +119,11 @@ export const allNavItems: NavItem[] = [
   ...navGroups.flatMap((group) => group.items),
   settingsItem,
 ];
+
+/** The items a group shows in a workspace, given whether VAT is on there. */
+export function visibleNavItems(group: NavGroup, vatOn: boolean): NavItem[] {
+  return group.items.filter((item) => vatOn || !item.requiresVat);
+}
 
 export function isNavItemActive(pathname: string, href: string): boolean {
   return pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));

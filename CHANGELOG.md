@@ -4,6 +4,29 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### VAT for business workspaces
+
+- For a UK business on the standard VAT scheme. The owner of a business workspace
+  kept in pounds can turn VAT on in **Settings → VAT**, with the date to count from
+  and what was owed to HMRC on that day. It is off until you turn it on, and nothing
+  changes in workspaces that leave it off
+- Record the VAT inside a payment: none, 20%, all of it, or an amount you enter. A
+  payment nobody has looked at yet says **VAT not checked**, which is different from
+  **No VAT**
+- The new **VAT** page shows roughly what to set aside, how it is worked out, and
+  which payments still need checking. It is a guide, not a VAT return. It is based on
+  payments rather than invoices, so your return can be higher or lower
+- Payments to and from HMRC have their own mark, so paying your VAT bill lowers what
+  you owe. You can add one on the VAT page, or mark one that is already in
+  Transactions
+- **Reports, budgets, safe to spend, and tithing still include VAT for now**, and
+  they count payments to and from HMRC as spending and income. Those screens say so
+  while VAT is on
+- VAT cannot be turned off once a payment has VAT recorded, because past figures
+  would change without warning. The Flat Rate Scheme is not covered yet
+- Transaction statements for a workspace with VAT on have new VAT columns. Workspace
+  exports include VAT and are now version 7
+
 ### Payments in other currencies
 
 - Record a payment sent or received in another currency. Choose **Paid in another
@@ -20,7 +43,7 @@ All notable changes to Sika will be documented in this file.
   that left your account for you to enter
 - Transaction statements have new columns for the original currency, original amount,
   fee, and rate. In CSV files they come after the existing columns. Workspace exports
-  include the same details and are now version 6
+  include the same details
 
 ### Fixed
 

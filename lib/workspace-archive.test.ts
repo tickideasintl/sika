@@ -11,7 +11,7 @@ import {
 
 const workspaceExport: WorkspaceExport = {
   format: "sika-workspace-export",
-  version: 6,
+  version: 7,
   generatedAt: "2026-08-14T10:30:00.000Z",
   workspace: {
     id: "workspace-1",
@@ -21,6 +21,8 @@ const workspaceExport: WorkspaceExport = {
     currency: "GBP",
     envelopeBudgetingEnabled: false,
     categoriesSeeded: true,
+    vatStartDate: null,
+    vatOpeningBalance: "0.00",
     isDefault: true,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),

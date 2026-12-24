@@ -20,6 +20,10 @@ export interface Workspace {
   type: "personal" | "business";
   currency: string;
   envelope_budgeting_enabled: boolean;
+  /** Null while VAT is off. */
+  vat_start_date: string | null;
+  /** Owed to HMRC on the start date. Below zero when HMRC owed the business. */
+  vat_opening_balance: number;
   role: "owner" | "editor" | "viewer";
   is_default: boolean;
   created_at: string | null;

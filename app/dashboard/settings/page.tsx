@@ -10,6 +10,8 @@ import { PushNotificationSettings } from "@/components/dashboard/push-notificati
 import { EmailNotificationSettings } from "@/components/dashboard/email-notification-settings";
 import { BackupStatusSettings } from "@/components/dashboard/backup-status-settings";
 import { PasswordSettings } from "@/components/dashboard/password-settings";
+import { VatIncludedNote } from "@/components/dashboard/vat/vat-included-note";
+import { VatSettings } from "@/components/dashboard/vat/vat-settings";
 import { WorkspaceMembersSettings } from "@/components/dashboard/workspace-members-settings";
 
 const sections: SettingsSection[] = [
@@ -20,6 +22,7 @@ const sections: SettingsSection[] = [
   { id: "transaction-rules", label: "Transaction rules" },
   { id: "notifications", label: "Notifications" },
   { id: "ai-provider", label: "AI provider" },
+  { id: "vat", label: "VAT" },
   { id: "workspace-members", label: "Workspace members" },
   { id: "password", label: "Password" },
   { id: "data-resilience", label: "Data resilience" },
@@ -43,6 +46,7 @@ export default function SettingsPage() {
                 Set monthly, quarterly, or yearly targets for expenses and giving.
               </p>
             </div>
+            <VatIncludedNote />
             <BudgetManagement />
           </section>
 
@@ -106,6 +110,8 @@ export default function SettingsPage() {
           <section id="ai-provider" tabIndex={-1} className="scroll-mt-6">
             <AIProviderSettings />
           </section>
+
+          <VatSettings />
 
           <section id="workspace-members" tabIndex={-1} className="scroll-mt-6">
             <WorkspaceMembersSettings />
