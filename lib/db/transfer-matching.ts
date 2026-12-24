@@ -165,7 +165,11 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
             ? "It is recorded as a gift from your giving reserve."
             : documented.has(row.id) || row.receiptStorageId
               ? "It has a receipt or document attached, which a transfer cannot keep. Remove that first."
-              : row.originalCurrency
+              : row.vatSettlement
+                ? "It is marked as a payment to or from HMRC. Change its VAT first if it was not."
+                : Number(row.vatAmount) > 0
+                ? `It has £${Number(row.vatAmount).toFixed(2)} of VAT recorded, and a transfer has none. Change its VAT first if it was not a sale or a purchase.`
+                : row.originalCurrency
                 ? `It is a payment in ${row.originalCurrency}. A transfer moves the same amount between two of your accounts.`
                 : row.status === "pending"
                   ? "It is still pending. Mark it as cleared first."

@@ -10,11 +10,12 @@ import {
 import { SikaLogo } from "@/components/sika-logo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
-import { isNavItemActive, navGroups, settingsItem } from "@/components/dashboard/nav-items";
+import { isNavItemActive, navGroups, settingsItem, visibleNavItems } from "@/components/dashboard/nav-items";
 import { AccountMenu, type AccountUser } from "@/components/dashboard/account-menu";
 import { useDueOutgoingsCount } from "@/hooks/use-due-outgoings";
 import { useNotifications } from "@/hooks/use-notifications";
 import { usePartyLabels } from "@/hooks/use-party-labels";
+import { useVatStartDate } from "@/hooks/use-vat";
 import { cn } from "@/lib/utils";
 
 const itemClasses =
@@ -63,6 +64,7 @@ export function DashboardSidebar({ user }: { user: AccountUser }) {
   const dueCount = useDueOutgoingsCount();
   const { data: notifications } = useNotifications();
   const partyLabels = usePartyLabels();
+  const vatOn = useVatStartDate() !== null;
 
   const initial = (user.name || user.email).charAt(0).toUpperCase();
 
@@ -89,7 +91,7 @@ export function DashboardSidebar({ user }: { user: AccountUser }) {
                 {group.heading}
               </p>
             )}
-            {group.items.map((item) => (
+            {visibleNavItems(group, vatOn).map((item) => (
               <NavLink
                 key={item.href}
                 href={item.href}

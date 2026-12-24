@@ -140,6 +140,38 @@ describe("restoring a backup from an earlier release", { skip }, () => {
     assert.equal(result.status, 0, result.output);
   });
 
+  it("keeps the VAT setting and the VAT on payments", async () => {
+    const journal = JSON.parse(await readFile("db/migrations/meta/_journal.json", "utf8"));
+    const source = await createDatabase("vat");
+    await migrateTo(source, journal.entries.length);
+    await query(databaseUrl(source), `
+      INSERT INTO users (id, name, email) VALUES ('u', 'Ama', 'ama@example.test');
+      INSERT INTO workspaces (id, user_id, name, type, is_default, vat_start_date, vat_opening_balance)
+        VALUES ('w', 'u', 'Business', 'business', true, '2026-10-01', -12.50);
+      INSERT INTO transactions (id, user_id, workspace_id, amount, date, type, category, vat_amount, vat_settlement)
+        VALUES ('checked', 'u', 'w', 420, '2026-11-01', 'expense', 'Testing', 70, false),
+               ('hmrc', 'u', 'w', 1240, '2026-11-05', 'expense', 'VAT', 1240, true),
+               ('none', 'u', 'w', 34, '2026-11-06', 'expense', 'Labels', 0, false),
+               ('unchecked', 'u', 'w', 5, '2026-11-07', 'expense', 'Labels', null, false);
+    `);
+    const target = await createDatabase("vat_target");
+    const result = restore(dump(source), target);
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(
+      await query(databaseUrl(target), "SELECT vat_start_date::text, vat_opening_balance FROM workspaces"),
+      [{ vat_start_date: "2026-10-01", vat_opening_balance: "-12.50" }],
+    );
+    assert.deepEqual(
+      await query(databaseUrl(target), "SELECT id, vat_amount, vat_settlement FROM transactions ORDER BY id"),
+      [
+        { id: "checked", vat_amount: "70.00", vat_settlement: false },
+        { id: "hmrc", vat_amount: "1240.00", vat_settlement: true },
+        { id: "none", vat_amount: "0.00", vat_settlement: false },
+        { id: "unchecked", vat_amount: null, vat_settlement: false },
+      ],
+    );
+  });
+
   it("refuses a damaged backup without touching the target", async () => {
     const target = await createDatabase("damaged");
     const bytes = await readFile(archive);

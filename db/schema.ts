@@ -216,6 +216,12 @@ export const workspaces = pgTable(
      * here rather than on the user because every workspace needs its own set.
      */
     categoriesSeeded: boolean("categories_seeded").notNull().default(false),
+    // Empty means VAT is off. The opening balance is what was owed to HMRC on
+    // that date for earlier quarters, below zero when HMRC owed the business.
+    vatStartDate: date("vat_start_date", { mode: "string" }),
+    vatOpeningBalance: decimal("vat_opening_balance", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
     isDefault: boolean("is_default").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -818,6 +824,11 @@ export const transactions = pgTable(
     originalCurrency: text("original_currency"),
     originalAmount: decimal("original_amount", { precision: 19, scale: 4 }),
     feeAmount: decimal("fee_amount", { precision: 10, scale: 2 }),
+    // VAT inside `amount` that is paid over to HMRC or reclaimed. Null means
+    // nobody has checked yet, which is not the same as 0, meaning there is none.
+    vatAmount: decimal("vat_amount", { precision: 10, scale: 2 }),
+    // A payment to or from HMRC for VAT, so all of it is VAT.
+    vatSettlement: boolean("vat_settlement").notNull().default(false),
     status: transactionStatusEnum("status").notNull().default("cleared"),
     needsReview: boolean("needs_review").notNull().default(false),
     assignedToUserId: text("assigned_to_user_id").references(() => users.id, {
@@ -874,6 +885,14 @@ export const transactions = pgTable(
     check(
       "chk_transactions_fee_amount",
       sql`${t.feeAmount} is null or (${t.originalAmount} is not null and ${t.feeAmount} > 0 and ${t.feeAmount} < ${t.amount})`,
+    ),
+    check(
+      "chk_transactions_vat_amount",
+      sql`${t.vatAmount} is null or (${t.vatAmount} >= 0 and ${t.vatAmount} <= ${t.amount} and ${t.type} <> 'giving')`,
+    ),
+    check(
+      "chk_transactions_vat_settlement",
+      sql`not ${t.vatSettlement} or (${t.vatAmount} is not null and ${t.vatAmount} = ${t.amount} and ${t.clientId} is null)`,
     ),
     uniqueIndex("idx_transactions_workspace_import_fingerprint").on(
       t.workspaceId,

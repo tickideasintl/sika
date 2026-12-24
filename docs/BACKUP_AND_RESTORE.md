@@ -16,8 +16,8 @@ is a useful portable copy of one workspace, but is not a database restore image.
 
 ## Requirements
 
-- Node.js 24 and a checkout of the Sika version you are running or upgrading to, with
-  `npm ci` run in it
+- Node.js 24 and a checkout of the Sika release you are running, with `npm ci` run in
+  it. See [Match the tools to your release](#match-the-tools-to-your-release)
 - PostgreSQL 16 `pg_dump` and `pg_restore` available on `PATH`. Newer versions cannot
   restore into a PostgreSQL 16 server. If you have several installed, set
   `PG_DUMP_BIN` and `PG_RESTORE_BIN` to the version 16 programs
@@ -27,6 +27,25 @@ is a useful portable copy of one workspace, but is not a database restore image.
 The dump command passes credentials through PostgreSQL environment variables, not
 command-line arguments. Protect the archive as sensitive data: it includes account
 and session records.
+
+### Match the tools to your release
+
+A fresh `git clone` holds unreleased work, while Compose runs the latest release. The
+backup tools must come from the release you run: newer ones can restore a database to a
+schema your release does not know, and your release's own tools then refuse to back it
+up. With the published image running, go to your Sika checkout and switch it to the same
+release:
+
+```bash
+version=$(docker compose -f docker-compose.prod.yml exec -T sika \
+  node -p "require('./package.json').version")
+git fetch --tags
+git checkout "v$version"
+npm ci
+```
+
+Repeat this after every update. If Sika is not running, use `run --rm --no-deps` in place
+of `exec`. If you build Sika from source, check out the commit you deployed instead.
 
 ## Create and validate a backup
 
@@ -67,8 +86,9 @@ docker compose -f docker-compose.prod.yml exec -T db \
 ```
 
 When upgrading from 1.0.0, take this dump while the old stack is still running and
-leave out `-f docker-compose.prod.yml`. The current commands accept backups from
-1.0.0 and later.
+leave out `-f docker-compose.prod.yml`. 1.0.0 has no backup commands, so check out the
+release you are upgrading to and validate the dump with that. The commands accept
+backups from 1.0.0 and later.
 
 Keep and copy off-host only a successfully validated archive. If using backup
 monitoring with this manual path, report success only after validation.

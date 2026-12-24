@@ -13,9 +13,12 @@ import type {
 import { useToast } from "@/hooks/use-toast";
 import { useDebounce } from "@/hooks/use-debounce";
 import { apiFetch, useApiQuery } from "@/hooks/use-api";
+import { useVatStartDate } from "@/hooks/use-vat";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { formatCurrency, cn } from "@/lib/utils";
 import { formatOriginalAmount } from "@/lib/foreign-payment";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
+import { vatCaption } from "@/lib/vat";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChangeToTransferDialog } from "./change-to-transfer-dialog";
 import { ForeignPaymentDetails } from "./foreign-payment-details";
 import { TransactionForm } from "./transaction-form";
+import { VatDialog } from "./vat/vat-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 const PAGE_SIZE = 20;
@@ -81,6 +85,8 @@ const TX_COLUMNS = "minmax(0,1fr) 130px 100px 110px 128px";
 
 export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const { toast } = useToast();
+  const vatStartDate = useVatStartDate();
+  const canEditVat = useWorkspace().activeWorkspace?.role !== "viewer";
   const { data: accountData } = useApiQuery<{ accounts: ApiFinancialAccount[] }>(
     "/api/financial-accounts",
   );
@@ -117,6 +123,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [transferring, setTransferring] = useState<ApiTransaction | null>(null);
   const [foreignDetails, setForeignDetails] = useState<ApiTransaction | null>(null);
+  const [vatPayment, setVatPayment] = useState<ApiTransaction | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -337,6 +344,25 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
     if (type === "expense") return <ArrowDownRight className={cls} />;
     if (type === "income") return <TrendingUp className={cls} />;
     return <ArrowUpRight className={cls} />;
+  };
+
+  const renderVat = (transaction: ApiTransaction) => {
+    const caption = vatStartDate && vatCaption(transaction, vatStartDate, (amount) => formatCurrency(amount, "GBP"));
+    if (!caption) return null;
+    if (!canEditVat) {
+      return <span className="block py-1 text-xs font-normal text-muted-foreground">{caption}</span>;
+    }
+    return (
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`${caption}, change VAT for ${transaction.payee || transaction.category}`}
+        className="block w-full rounded-sm py-1 text-right text-xs font-normal text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => setVatPayment(transaction)}
+      >
+        {caption}
+      </button>
+    );
   };
 
   const displayPage = page + 1;
@@ -724,6 +750,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                             {formatOriginalAmount(transaction.original_amount, transaction.original_currency)}
                           </button>
                         )}
+                        {renderVat(transaction)}
                       </span>
 
                       <span className="col-span-2 flex items-center justify-end gap-1 xl:col-auto">
@@ -797,6 +824,9 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
       </Card>
 
       <ForeignPaymentDetails transaction={foreignDetails} onClose={() => setForeignDetails(null)} />
+      {vatPayment && (
+        <VatDialog payment={vatPayment} onClose={() => setVatPayment(null)} onSaved={() => loadPage(page)} />
+      )}
 
       {transferring && (
         <ChangeToTransferDialog

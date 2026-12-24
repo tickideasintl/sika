@@ -1,5 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
+import { vatResponse } from "@/lib/db/vat";
+import { VatError } from "@/lib/vat";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
@@ -22,6 +24,7 @@ function toTransaction(row: Awaited<ReturnType<typeof txService.list>>[number]) 
     amount: Number(row.amount),
     gross_income_amount: row.grossIncomeAmount == null ? null : Number(row.grossIncomeAmount),
     ...txService.foreignPaymentResponse(row),
+    ...vatResponse(row),
     date: row.date,
     type: row.type,
     account_id: row.accountId ?? null,
@@ -159,6 +162,8 @@ export async function POST(request: NextRequest) {
       originalCurrency: body.originalCurrency ?? body.original_currency,
       originalAmount: body.originalAmount ?? body.original_amount,
       feeAmount: body.feeAmount ?? body.fee_amount,
+      vatAmount: body.vatAmount ?? body.vat_amount,
+      vatSettlement: body.vatSettlement ?? body.vat_settlement,
       date: body.date,
       type: body.type,
       accountId: body.accountId ?? body.account_id,
@@ -189,7 +194,8 @@ export async function POST(request: NextRequest) {
     }
     if (
       error instanceof txService.GivingAttributionError ||
-      error instanceof txService.ForeignPaymentError
+      error instanceof txService.ForeignPaymentError ||
+      error instanceof VatError
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

@@ -15,6 +15,7 @@ import * as outgoingsService from "./recurring-outgoings";
 import { applyChristianStewardshipPreset, getReserveSummary } from "./stewardship-allocations";
 import * as txService from "./transactions";
 import { changeToTransfer, getTransferOptions } from "./transfer-matching";
+import { getVatPosition, updateVatSettings } from "./vat";
 import * as workspacesService from "./workspaces";
 import { settle } from "@/lib/recurring-money-occurrences";
 
@@ -353,6 +354,85 @@ describe("importing transfers", { skip: process.env.DATABASE_URL ? false : "requ
       );
       await changeToTransfer(b.id, loose.id, { otherAccountId: b.wise.id, accountId: b.bank.id });
       assert.deepEqual(await b.read(), { income: 0, expenses: 0, bank: 600, wise: 400, netWorth: 1000 });
+    });
+  });
+
+  describe("with VAT turned on", () => {
+    const withVat = async () => {
+      const b = await books();
+      await updateVatSettings(userId, b.id, { startDate: "2026-06-01", openingBalance: 0 });
+      const vat = async () => {
+        const { collected, reclaimed, paidToHmrc, owed, uncheckedCount } = (await getVatPosition(b.id))!;
+        return { collected, reclaimed, paidToHmrc, owed, uncheckedCount };
+      };
+      return { ...b, vat };
+    };
+    const NONE = { collected: 0, reclaimed: 0, paidToHmrc: 0, owed: 0, uncheckedCount: 0 };
+
+    it("never turns a payment with VAT or an HMRC mark into a transfer", async () => {
+      const paid = { amount: 400, date: "2026-06-09", type: "expense" as const, category: "Other" };
+      for (const [vat, reason, position] of [
+        [{ vatAmount: 66.67 }, /has £66\.67 of VAT recorded/, { ...NONE, reclaimed: 66.67, owed: -66.67 }],
+        [{ vatSettlement: true }, /marked as a payment to or from HMRC/, { ...NONE, paidToHmrc: 400, owed: -400 }],
+      ] as const) {
+        const b = await withVat();
+        const { id } = await txService.create(b.id, { ...paid, ...vat, accountId: b.bank.id });
+        assert.match((await getTransferOptions(b.id, id)).blocked ?? "", reason);
+        await assert.rejects(changeToTransfer(b.id, id, { otherAccountId: b.wise.id }), reason);
+
+        const rows = csv(WISE);
+        const { questions = [] } = await review(b.id, b.wise.id, rows);
+        assert.match(questions[0].options[0].blocked ?? "", reason);
+        await assert.rejects(importAnswering(b.id, b.wise.id, rows, ["side"]), reason);
+        assert.deepEqual(await b.vat(), position);
+        assert.equal((await transfersOf(b.id)).length, 0);
+
+        await txService.update(b.id, id, { vatAmount: 0, vatSettlement: false });
+        await changeToTransfer(b.id, id, { otherAccountId: b.wise.id });
+        assert.deepEqual(await b.vat(), NONE);
+      }
+    });
+
+    it("leaves nothing to check on the VAT page once both sides are one transfer", async () => {
+      const b = await withVat();
+      await importAnswering(b.id, b.bank.id, csv(BANK));
+      assert.equal((await b.vat()).uncheckedCount, 1);
+      await importAnswering(b.id, b.wise.id, csv(WISE), ["side"]);
+      assert.deepEqual(await b.vat(), { ...NONE, uncheckedCount: 1 }, "only the supplier payment");
+    });
+
+    it("keeps VAT and HMRC marks someone entered when a file row is matched to them", async () => {
+      const b = await withVat();
+      const typed = { date: "2026-06-08", type: "expense" as const, category: "Other", accountId: b.bank.id };
+      const entered = [
+        await txService.create(b.id, { ...typed, amount: 120, vatAmount: 20, status: "pending" }),
+        await txService.create(b.id, { ...typed, amount: 60, vatAmount: 0 }),
+        await txService.create(b.id, { ...typed, amount: 250, vatSettlement: true }),
+      ];
+      const before = await b.vat();
+      assert.deepEqual(before, { ...NONE, reclaimed: 20, paidToHmrc: 250, owed: -270 });
+      const file = csv("Date,Amount,Notes\n2026-06-10,-120.00,PAPER\n2026-06-10,-60.00,POST\n2026-06-10,-250.00,HMRC VAT");
+      const { asked, result } = await importAnswering(b.id, b.bank.id, file, ["payment"]);
+      assert.deepEqual([asked, result.importedIds], [["payment", "payment", "payment"], []]);
+      assert.deepEqual(await b.vat(), before);
+      const vatOf = async (id: string) => {
+        const row = (await txService.getById(b.id, id))!;
+        return [row.vatAmount, row.vatSettlement];
+      };
+      assert.deepEqual(
+        await Promise.all(entered.map(({ id }) => vatOf(id))), [["20.00", false], ["0.00", false], ["250.00", true]],
+      );
+    });
+
+    it("keeps VAT when the date of an earlier import is corrected", async () => {
+      const qif = "!Type:Bank\nD07/06/2026\nT-120.00\nMStationery\n^";
+      const b = await withVat();
+      const read = (order: "day" | "month") => toRows(analyzeQifImport(qif, "GBP", order));
+      const { result } = await importAnswering(b.id, b.bank.id, read("month"));
+      await txService.update(b.id, result.importedIds[0], { vatAmount: 20 });
+      await importAnswering(b.id, b.bank.id, read("day"), ["misdated"]);
+      assert.deepEqual(await b.vat(), { ...NONE, reclaimed: 20, owed: -20 });
+      assert.equal((await txService.getById(b.id, result.importedIds[0]))?.date, "2026-06-07");
     });
   });
 

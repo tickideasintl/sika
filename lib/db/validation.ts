@@ -390,10 +390,37 @@ const foreignPaymentFields = {
     .nullish(),
 };
 
+const vatFields = {
+  vatAmount: z
+    .number()
+    .min(0, "VAT cannot be below zero")
+    .max(99_999_999.99, "The VAT is too large")
+    .refine((vat) => fitsDecimals(vat, 2), "VAT can have at most 2 decimal places")
+    .nullish(),
+  vatSettlement: z.boolean().optional(),
+};
+
+export const possibleHmrcPaymentSchema = z.object({
+  type: z.enum(["income", "expense"]),
+  amount: amountSchema,
+  date: dateStringSchema,
+});
+
+export const vatSettingsSchema = z.object({
+  startDate: boundedDateSchema.nullable(),
+  openingBalance: z
+    .number()
+    .min(-999_999_999_999.99, "That amount is too large")
+    .max(999_999_999_999.99, "That amount is too large")
+    .refine((amount) => fitsDecimals(Math.abs(amount), 2), "The amount can have at most 2 decimal places")
+    .optional(),
+});
+
 export const transactionCreateSchema = z.object({
   amount: amountSchema,
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
   ...foreignPaymentFields,
+  ...vatFields,
   date: dateStringSchema,
   type: transactionTypeSchema,
   accountId: idSchema.nullish(),
@@ -412,6 +439,7 @@ export const transactionUpdateSchema = z.object({
   amount: amountSchema.optional(),
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
   ...foreignPaymentFields,
+  ...vatFields,
   date: dateStringSchema.optional(),
   type: transactionTypeSchema.optional(),
   accountId: idSchema.nullish(),

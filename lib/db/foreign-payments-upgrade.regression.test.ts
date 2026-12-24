@@ -101,7 +101,11 @@ describe(
         assert.deepEqual(await totals(), totalsBefore);
         assert.deepEqual(
           await rows(),
-          rowsBefore.map((row) => ({ ...row, original_currency: null, original_amount: null, fee_amount: null })),
+          rowsBefore.map((row) => ({
+            ...row,
+            original_currency: null, original_amount: null, fee_amount: null,
+            vat_amount: null, vat_settlement: false,
+          })),
         );
         assert.equal(await storage(), storageBefore, "the table is not rewritten");
       } finally {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { RebillShapeError } from "@/lib/rebill";
+import { VatError } from "@/lib/vat";
 
 /**
  * Map a thrown error to the response shape the API already uses: 401 for auth,
@@ -40,8 +41,8 @@ export function errorResponse(
     );
   }
 
-  // Carries a sentence written for the user, so it answers 400 rather than 500.
-  if (error instanceof RebillShapeError) {
+  // These carry a sentence written for the user, so they answer 400 rather than 500.
+  if (error instanceof RebillShapeError || error instanceof VatError) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 

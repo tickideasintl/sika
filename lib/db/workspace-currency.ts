@@ -17,6 +17,7 @@ import {
   transactions,
   workspaces,
 } from "@/db/schema";
+import { VAT_KEEPS_POUNDS } from "@/lib/vat";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
 import { currencySchema, homeCurrencySchema, idSchema, userIdSchema } from "./validation";
 
@@ -69,10 +70,17 @@ export async function lockOwnedWorkspace(tx: LedgerTransaction, userId: string, 
   return workspace;
 }
 
-/** Call after `lockOwnedWorkspace`, in the same transaction. */
-export async function assertCurrencyCanChange(tx: LedgerTransaction, workspaceId: string, currency: string) {
+type LockedWorkspace = Awaited<ReturnType<typeof lockOwnedWorkspace>>;
+
+function assertVatIsOff(workspace: LockedWorkspace) {
+  if (workspace.vatStartDate) throw new WorkspaceCurrencyError(VAT_KEEPS_POUNDS);
+}
+
+/** Pass the workspace from `lockOwnedWorkspace`, in the same transaction. */
+export async function assertCurrencyCanChange(tx: LedgerTransaction, workspace: LockedWorkspace, currency: string) {
   homeCurrencySchema.parse(currency);
-  if (await holdsMoneyRecords(workspaceId, tx)) {
+  assertVatIsOff(workspace);
+  if (await holdsMoneyRecords(workspace.id, tx)) {
     throw new WorkspaceCurrencyError(
       "This workspace already holds money records, so its currency is fixed. If the wrong currency was chosen, the owner can correct the label in Settings.",
     );
@@ -124,6 +132,7 @@ export async function correctCurrencyLabel(userId: string, workspaceId: string, 
     const workspace = await lockOwnedWorkspace(tx, userId, workspaceId);
     if (currency !== workspace.currency) {
       homeCurrencySchema.parse(currency);
+      assertVatIsOff(workspace);
       const [payment] = await tx.select({ id: transactions.id }).from(transactions)
         .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.originalCurrency, currency)))
         .limit(1);

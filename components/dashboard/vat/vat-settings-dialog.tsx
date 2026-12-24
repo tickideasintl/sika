@@ -1,0 +1,163 @@
+"use client";
+
+import { type FormEvent, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Segmented } from "@/components/dashboard/vat/segmented";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useWorkspace, type Workspace } from "@/contexts/workspace-context";
+import { apiFetch } from "@/hooks/use-api";
+import { useToast } from "@/hooks/use-toast";
+import { localDateString } from "@/lib/civil-date";
+import { calendarQuarterStart } from "@/lib/vat";
+
+export function saveVatSettings(workspaceId: string, settings: { startDate: string | null; openingBalance?: number }) {
+  return apiFetch(`/api/workspaces/${workspaceId}/vat`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  });
+}
+
+export function VatSettingsDialog({
+  workspace,
+  onClose,
+  onSaved,
+}: {
+  workspace: Workspace;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
+  const { refreshWorkspaces } = useWorkspace();
+  const { toast } = useToast();
+  const isOn = workspace.vat_start_date !== null;
+  const [scheme, setScheme] = useState<"standard" | "flat">("standard");
+  const [startDate, setStartDate] = useState(
+    () => workspace.vat_start_date ?? calendarQuarterStart(localDateString()),
+  );
+  const [owedBy, setOwedBy] = useState<"me" | "hmrc">(workspace.vat_opening_balance < 0 ? "hmrc" : "me");
+  const [opening, setOpening] = useState(() => (isOn ? Math.abs(workspace.vat_opening_balance).toFixed(2) : ""));
+  const [saving, setSaving] = useState(false);
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const amount = Number(opening) || 0;
+      await saveVatSettings(workspace.id, {
+        startDate,
+        openingBalance: owedBy === "hmrc" && amount > 0 ? -amount : amount,
+      });
+      toast({ title: isOn ? "VAT settings saved" : "VAT is on" });
+      refreshWorkspaces();
+      onSaved?.();
+      onClose();
+    } catch (error) {
+      toast({
+        title: "VAT settings not saved",
+        description: error instanceof Error ? error.message : "Try again.",
+        variant: "destructive",
+      });
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{isOn ? "VAT settings" : "Turn on VAT"}</DialogTitle>
+          <DialogDescription>{workspace.name}</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <Segmented
+            label="Your VAT scheme"
+            options={[{ value: "standard", label: "Standard" }, { value: "flat", label: "Flat Rate" }]}
+            value={scheme}
+            onChange={setScheme}
+          />
+          {scheme === "flat" ? (
+            <div role="status" className="space-y-2 rounded-xl border border-border/60 bg-secondary/40 p-4 text-sm">
+              <p className="font-semibold">Sika does not cover the Flat Rate Scheme yet.</p>
+              <p>
+                You pay HMRC a set share of your sales and usually cannot reclaim VAT on what you buy, so these
+                figures would be wrong. Leave VAT off, enter the full amounts, and ask your accountant what to
+                set aside.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="vat-start-date">Count VAT from</Label>
+                <Input
+                  id="vat-start-date"
+                  type="date"
+                  aria-describedby="vat-start-hint"
+                  value={startDate}
+                  onChange={(event) => setStartDate(event.target.value)}
+                  required
+                />
+                <p id="vat-start-hint" className="text-xs text-muted-foreground">
+                  Use the first day of your current VAT quarter.{" "}
+                  {!isOn && "We have suggested the start of this calendar quarter, but yours may start in another month. "}
+                  Your last VAT return shows the dates.
+                </p>
+              </div>
+              <Segmented
+                label="On that day, for earlier quarters"
+                options={[{ value: "me", label: "I owed HMRC" }, { value: "hmrc", label: "HMRC owed me" }]}
+                value={owedBy}
+                onChange={setOwedBy}
+              />
+              <div className="space-y-1.5">
+                <Label htmlFor="vat-opening">How much (£)</Label>
+                <Input
+                  id="vat-opening"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  className="tabular-nums"
+                  value={opening}
+                  onChange={(event) => setOpening(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">Leave it at zero if everything was settled.</p>
+              </div>
+              <div className="space-y-2 rounded-xl border border-border/60 bg-secondary/40 p-4 text-sm">
+                <p className="font-semibold">Other figures still include VAT for now</p>
+                <p>
+                  Reports, budgets, safe to spend and tithing keep using full amounts, and they count payments to
+                  and from HMRC as spending and income. A later update will take VAT out of them.
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The VAT page is a guide, not a VAT return, and Sika does not file anything. It does not cover partly
+                exempt sales, second-hand margin schemes or sales taxed in another country.
+                {!isOn && " Once a payment has VAT recorded, VAT cannot be turned off."}
+              </p>
+            </>
+          )}
+          <DialogFooter className="-bottom-4 sm:-bottom-6">
+            <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" className="h-11" disabled={saving || scheme === "flat"}>
+              {saving && <Loader2 className="size-4 animate-spin" />}
+              {isOn ? "Save" : "Turn on VAT"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -11,6 +11,7 @@ import {
   workspaceMemberships,
   workspaces,
 } from "@/db/schema";
+import type { ApiVatPayment } from "@/types";
 import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
 import * as givingRecipientsService from "./giving-recipients";
@@ -21,6 +22,7 @@ import { ownerUserId } from "./workspaces";
 import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
 import { listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
+import { resolvePaymentVat, vatResponse, type VatInput } from "./vat";
 import {
   idSchema,
   limitSchema,
@@ -129,6 +131,21 @@ export function foreignPaymentResponse(
   };
 }
 
+/** A payment as the VAT page shows it. */
+export function vatPaymentResponse(row: typeof transactions.$inferSelect): ApiVatPayment {
+  return {
+    id: row.id,
+    amount: Number(row.amount),
+    ...foreignPaymentResponse(row),
+    ...vatResponse(row),
+    date: row.date,
+    type: row.type,
+    category: row.category,
+    payee: row.payee,
+    client_id: row.clientId,
+  };
+}
+
 export interface ListFilters {
   type?: TransactionType;
   accountId?: string;
@@ -148,7 +165,7 @@ export interface PaginatedFilters extends ListFilters {
   cursor?: string; // createdAt ISO cursor for keyset pagination
 }
 
-export interface CreateInput extends ForeignPayment {
+export interface CreateInput extends ForeignPayment, VatInput {
   amount: number;
   grossIncomeAmount?: number | null;
   date: string;
@@ -165,7 +182,7 @@ export interface CreateInput extends ForeignPayment {
   receiptStorageId?: string | null;
 }
 
-export interface UpdateInput extends ForeignPayment {
+export interface UpdateInput extends ForeignPayment, VatInput {
   amount?: number;
   grossIncomeAmount?: number | null;
   date?: string;
@@ -454,6 +471,13 @@ export async function create(workspaceId: string, input: CreateInput) {
     }
     await assertStoredObjectInWorkspace(workspaceId, input.receiptStorageId, tx);
     await assertForeignPayment(workspaceId, input.amount, input, tx);
+    const vat = await resolvePaymentVat(tx, workspaceId, {
+      type: input.type,
+      amount: input.amount,
+      feeAmount: input.feeAmount ?? null,
+      clientId: input.clientId ?? null,
+      originalCurrency: input.originalCurrency ?? null,
+    }, input);
     const [row] = await tx
       .insert(transactions)
       .values({
@@ -466,6 +490,7 @@ export async function create(workspaceId: string, input: CreateInput) {
         originalCurrency: input.originalCurrency ?? null,
         originalAmount: input.originalAmount == null ? null : String(input.originalAmount),
         feeAmount: input.feeAmount == null ? null : String(input.feeAmount),
+        ...vat,
         date: input.date,
         type: input.type,
         accountId: input.accountId ?? null,
@@ -780,6 +805,20 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       }, tx, stored.original_currency);
     }
 
+    const changesVat = [
+      input.amount, input.type, input.feeAmount, input.originalCurrency,
+      input.clientId, input.vatAmount, input.vatSettlement,
+    ].some((value) => value !== undefined);
+    const vat = changesVat && await resolvePaymentVat(tx, workspaceId, {
+      type: effectiveType,
+      amount: input.amount ?? Number(existing.amount),
+      feeAmount: input.feeAmount === undefined
+        ? (existing.feeAmount == null ? null : Number(existing.feeAmount))
+        : input.feeAmount,
+      clientId: effectiveClientId,
+      originalCurrency: input.originalCurrency === undefined ? existing.originalCurrency : input.originalCurrency,
+    }, input, existing);
+
     const [row] = await tx
       .update(transactions)
       .set({
@@ -791,6 +830,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         ...(input.feeAmount !== undefined && {
           feeAmount: input.feeAmount === null ? null : String(input.feeAmount),
         }),
+        ...vat,
         ...(effectiveType !== "income" ? { grossIncomeAmount: null } : input.grossIncomeAmount !== undefined
           ? { grossIncomeAmount: input.grossIncomeAmount === null ? null : String(input.grossIncomeAmount) }
           : {}),
