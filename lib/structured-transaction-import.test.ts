@@ -57,7 +57,7 @@ Nqif-1
 Dnot-a-date
 T10.00
 PBroken
-^`);
+^`, "GBP", "month");
 
     assert.equal(result.totalRows, 2);
     assert.equal(result.validRowCount, 1);

@@ -4,6 +4,34 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### Importing transfers
+
+- **Money moved between your own accounts no longer has to count as income and
+  spending.** When you check a file, each row can be marked as a transfer to or from
+  another of your accounts. If the other side is already in Sika, it asks whether
+  they are the same transfer and records it once, whichever file you import first
+- Sika also asks when a row looks like a payment you typed in: same account, same
+  amount, same direction, within five days. Saying yes keeps your entry, with its
+  category and VAT. Nothing is matched until you say so, and the import waits until
+  every question is answered
+- **Change to a transfer** on a transaction puts right a top-up that was imported as
+  spending and income. Sika says why when a transaction has to stay as it is, for
+  example because it has VAT recorded or belongs to a client. A balance you have
+  reconciled never changes
+- **Dates in QIF files were always read month first**, so 7 December could be saved as
+  12 July. Sika now works out the order from the file, and when either reading is
+  possible it shows you how the dates will be read and lets you switch. Importing the
+  same QIF file again offers to correct dates that were saved the wrong way round
+- CSV files can use dates such as 07/12/2026 as well as 2026-12-07
+- CSV columns for the original currency, original amount, and fee can be matched. Say
+  whether the fee is already in the amount or charged on top. When a row with a fee is
+  a transfer, the other account gets what arrived and the fee is kept as spending. Deleting that transfer removes its fee
+- Sika recognises Wise balance statements and Revolut statements and matches their
+  columns for you to check. Revolut payments that were reverted or are still pending
+  are left out. Wise's transaction history does not show what each payment did to your
+  balance, so Sika asks for the balance statement instead
+- The review lists every row in the file, not only the first six
+
 ### VAT for business workspaces
 
 - For a UK business on the standard VAT scheme. The owner of a business workspace

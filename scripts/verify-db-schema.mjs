@@ -81,6 +81,9 @@ const REQUIRED_COLUMNS = [
   { table: "workspaces", column: "vat_opening_balance" },
   { table: "transactions", column: "vat_amount" },
   { table: "transactions", column: "vat_settlement" },
+  // migration 0052 — which file row each side of a transfer came from
+  { table: "account_transfers", column: "from_import_fingerprint" },
+  { table: "account_transfers", column: "to_import_fingerprint" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

@@ -127,6 +127,7 @@ export class UnreadableAmountError extends Error {
 
 const plain = /^\d*(?:\.\d{1,2})?$/;
 const exactDecimal = /^\d*(?:\.\d{1,2}0*)?$/;
+const thousandths = /^\d*\.\d{3}$/;
 const thousands = /^[1-9]\d{0,2}([,'’ ])\d{3}(?:\1\d{3})*(\.\d{1,2})?$/;
 const lakhs = /^[1-9]\d?(?:,\d{2})+,\d{3}(\.\d{1,2})?$/;
 
@@ -139,8 +140,9 @@ export interface FileAmount {
  * Read an amount that has only one sensible reading, or throw. `definedPoint`
  * is for formats that fix the point as the decimal mark (OFX, CAMT.053), where
  * trailing zeros are harmless but a lone comma may itself be a decimal mark.
+ * `decimals` is 3 for currencies such as dinars, where 1.234 has one reading.
  */
-export function readFileAmount(raw: string, { definedPoint = false } = {}): FileAmount {
+export function readFileAmount(raw: string, { definedPoint = false, decimals = 2 } = {}): FileAmount {
   const unreadable = () => new UnreadableAmountError(raw);
   let text = raw.trim().replace(/[\u2212\u2013]/g, "-").replace(/\s+/g, " ");
   let minuses = 0;
@@ -171,6 +173,7 @@ export function readFileAmount(raw: string, { definedPoint = false } = {}): File
 
   const grouped = thousands.exec(number)?.[2] ?? lakhs.exec(number)?.[1];
   const readable = (definedPoint ? exactDecimal : plain).test(number)
+    || (decimals === 3 && thousandths.test(number))
     || (thousands.test(number) || lakhs.test(number)) && (!definedPoint || grouped !== undefined);
   if (!readable) throw unreadable();
 

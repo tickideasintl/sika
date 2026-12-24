@@ -365,6 +365,13 @@
       "when": 1798102374976,
       "tag": "0051_vat_basics",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798106956197,
+      "tag": "0052_import_transfers",
+      "breakpoints": true
     }
   ]
 }
