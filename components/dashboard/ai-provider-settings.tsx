@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { isSameAiEndpoint } from "@/lib/ai-endpoint-address";
 
 type AIProvider = "openai" | "openrouter" | "groq" | "together" | "ollama" | "custom";
 
@@ -45,11 +46,14 @@ const PROVIDER_DESCRIPTIONS: Record<AIProvider, string> = {
   custom: "Any OpenAI-compatible API endpoint",
 };
 
+const SAVED_KEY_MASK = "••••••••••••••••";
+
 export function AIProviderSettings() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
   const [defaults, setDefaults] = useState<Record<AIProvider, ProviderDefaults> | null>(null);
   const [showApiKey, setShowApiKey] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -62,6 +66,7 @@ export function AIProviderSettings() {
       if (!response.ok) throw new Error("Failed to fetch settings");
       const data = await response.json();
       setSettings(data.settings);
+      setSavedSettings(data.settings);
       setDefaults(data.defaults);
     } catch (error) {
       toast({
@@ -79,16 +84,24 @@ export function AIProviderSettings() {
   }, [fetchSettings]);
 
   const handleSave = async () => {
-    if (!settings) return;
+    if (!settings || !savedSettings) return;
 
     setSaving(true);
     try {
-      const body: Record<string, unknown> = {
-        provider: settings.provider,
-        apiEndpoint: settings.apiEndpoint,
-        model: settings.model,
-        isEnabled: settings.isEnabled,
-      };
+      const body: Record<string, unknown> = { isEnabled: settings.isEnabled };
+
+      // Left out when only the switch changed, so an out-of-date tab cannot undo a newer provider and its key.
+      // Otherwise sent together, so a key is always saved for the provider shown here.
+      if (
+        hasModifiedKey ||
+        settings.provider !== savedSettings.provider ||
+        settings.apiEndpoint !== savedSettings.apiEndpoint ||
+        settings.model !== savedSettings.model
+      ) {
+        body.provider = settings.provider;
+        body.apiEndpoint = settings.apiEndpoint;
+        body.model = settings.model;
+      }
 
       // Only include API key if it was modified; an empty value removes the saved key
       if (hasModifiedKey) {
@@ -106,6 +119,7 @@ export function AIProviderSettings() {
       if (!response.ok) throw new Error(data?.error || "Failed to save settings");
 
       setSettings(data.settings);
+      setSavedSettings(data.settings);
       setHasModifiedKey(false);
       setApiKeyInput("");
 
@@ -125,15 +139,18 @@ export function AIProviderSettings() {
   };
 
   const handleProviderChange = (provider: AIProvider) => {
-    if (!settings || !defaults) return;
+    if (!settings || !savedSettings || !defaults) return;
 
+    const isSavedProvider = provider === savedSettings.provider;
     const defaultConfig = defaults[provider];
     setSettings({
       ...settings,
       provider,
-      apiEndpoint: defaultConfig.endpoint,
-      model: defaultConfig.models[0] || "",
+      apiEndpoint: isSavedProvider ? savedSettings.apiEndpoint : defaultConfig.endpoint,
+      model: isSavedProvider ? savedSettings.model : defaultConfig.models[0] || "",
     });
+    setApiKeyInput("");
+    setHasModifiedKey(false);
   };
 
   if (loading) {
@@ -152,7 +169,7 @@ export function AIProviderSettings() {
     );
   }
 
-  if (!settings || !defaults) {
+  if (!settings || !savedSettings || !defaults) {
     return (
       <Card>
         <CardContent className="p-6">
@@ -163,6 +180,38 @@ export function AIProviderSettings() {
   }
 
   const availableModels = defaults[settings.provider]?.models || [];
+
+  const keyIsOptional = settings.provider === "ollama" || settings.provider === "custom";
+  const providerChanged = settings.provider !== savedSettings.provider;
+  const savedKeyApplies =
+    savedSettings.hasApiKey &&
+    !providerChanged &&
+    isSameAiEndpoint(settings.apiEndpoint, savedSettings.apiEndpoint);
+  const savedKeyDropped = savedSettings.hasApiKey && !savedKeyApplies;
+  const showsSavedKey = savedKeyApplies && !hasModifiedKey;
+
+  let keyHint = keyIsOptional
+    ? "Leave this blank if your provider needs no key. A key you enter is encrypted."
+    : "Your API key is encrypted and stored securely.";
+  if (showsSavedKey) {
+    keyHint = "API key is saved. Enter a new one to replace it, or clear it to remove it.";
+  } else if (savedKeyApplies && !apiKeyInput) {
+    keyHint = "Saving will remove the saved API key.";
+  } else if (savedKeyDropped && !apiKeyInput) {
+    const savedFor = providerChanged
+      ? PROVIDER_LABELS[savedSettings.provider]
+      : savedSettings.apiEndpoint;
+    keyHint = `Your saved key is for ${savedFor}, so it will not be used here and saving will remove it. ${
+      keyIsOptional
+        ? "Enter a new key only if this provider needs one."
+        : `Enter a new key for ${providerChanged ? PROVIDER_LABELS[settings.provider] : "this address"}.`
+    }`;
+  } else if (!keyIsOptional && !apiKeyInput) {
+    keyHint =
+      settings.provider === "openai"
+        ? "No key is saved. OpenAI needs one, unless this server already provides it."
+        : `No key is saved. ${PROVIDER_LABELS[settings.provider]} needs one.`;
+  }
 
   return (
     <Card>
@@ -241,18 +290,13 @@ export function AIProviderSettings() {
             <Input
               id="apiKey"
               type={showApiKey ? "text" : "password"}
-              value={hasModifiedKey ? apiKeyInput : settings.hasApiKey ? "••••••••••••••••" : ""}
+              aria-describedby="apiKeyHint"
+              value={showsSavedKey ? SAVED_KEY_MASK : apiKeyInput}
               onChange={(e) => {
-                setApiKeyInput(e.target.value);
+                setApiKeyInput(e.target.value.replaceAll("•", ""));
                 setHasModifiedKey(true);
               }}
-              placeholder={
-                settings.hasApiKey && !hasModifiedKey
-                  ? "••••••••••••••••"
-                  : settings.provider === "ollama" || settings.provider === "custom"
-                    ? "Optional"
-                    : "Enter your API key"
-              }
+              placeholder={keyIsOptional ? "Optional" : "Enter your API key"}
             />
             <Button
               type="button"
@@ -269,14 +313,12 @@ export function AIProviderSettings() {
               )}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {settings.hasApiKey && !hasModifiedKey
-              ? "API key is saved. Enter a new one to replace it, or clear it to remove it."
-              : settings.hasApiKey && !apiKeyInput
-                ? "Saving will remove the saved API key."
-                : settings.provider === "ollama" || settings.provider === "custom"
-                  ? "Leave this blank if your provider needs no key. A key you enter is encrypted."
-                  : "Your API key is encrypted and stored securely."}
+          <p
+            id="apiKeyHint"
+            aria-live="polite"
+            className={savedKeyDropped && !apiKeyInput ? "text-xs text-foreground" : "text-xs text-muted-foreground"}
+          >
+            {keyHint}
           </p>
         </div>
 
@@ -332,6 +374,11 @@ export function AIProviderSettings() {
             <p className="mt-1 text-muted-foreground">
               Make sure Ollama is running locally. Install vision models with:{" "}
               <code className="rounded bg-background px-1">ollama pull llava</code>
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              If Sika runs in Docker, <code className="rounded bg-background px-1">localhost</code> is
+              Sika&apos;s own container, so enter an address that container can reach. See
+              Troubleshooting in docs/SETUP.md.
             </p>
           </div>
         )}
