@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/utils";
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
+import { useVatStartDate } from "@/hooks/use-vat";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import {
   averageMonthlySpend,
@@ -46,6 +47,7 @@ interface SafeToSpendBreakdown {
   committedExpenses: number;
   activeGoalsAllocation: number;
   stewardshipReserves: number;
+  vatRefundOwed: number;
   remaining: number;
 }
 
@@ -256,6 +258,7 @@ function CategoryList({
 
 export function AnalyticsCharts() {
   const { toast } = useToast();
+  const vatOn = useVatStartDate() !== null;
   const [period, setPeriod] = useState<Period>("yearly");
   const [comparisonMode, setComparisonMode] =
     useState<ComparisonMode>("previous-period");
@@ -507,6 +510,7 @@ export function AnalyticsCharts() {
       {periodSummary && (
         <p className="text-sm text-muted-foreground">
           Comparing <span className="font-medium text-foreground">{periodSummary.current}</span> with <span className="font-medium text-foreground">{periodSummary.previous}</span>
+          {vatOn && ". VAT is left out, so these can differ from the full amounts in Transactions and statements."}
         </p>
       )}
 
@@ -727,6 +731,13 @@ export function AnalyticsCharts() {
               value={`−${formatCurrency(analytics.safeToSpendBreakdown.stewardshipReserves)}`}
               tone="text-obligation"
             />
+            {analytics.safeToSpendBreakdown.vatRefundOwed > 0 && (
+              <SummaryRow
+                label="VAT refund HMRC still owes you"
+                value={`−${formatCurrency(analytics.safeToSpendBreakdown.vatRefundOwed)}`}
+                tone="text-obligation"
+              />
+            )}
             <SummaryRow
               label="Remaining"
               value={formatCurrency(analytics.safeToSpendBreakdown.remaining)}

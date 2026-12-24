@@ -11,6 +11,8 @@ import pg from "pg";
 // migration. The services bind to DATABASE_URL on import, so they load after it
 // points at that database.
 const LAST_BEFORE = "0051_vat_basics";
+// 0054 corrects what these payments with VAT set aside, which has a test of its own.
+const PROJECTS = "0053_projects";
 const migrations = path.join(process.cwd(), "db/migrations");
 const june = { startDate: "2026-06-01", endDate: "2026-06-30" };
 
@@ -22,6 +24,7 @@ describe(
     const databaseName = `sika_projects_upgrade_${crypto.randomUUID().replaceAll("-", "")}`;
     let admin: pg.Client;
     let folder: string;
+    let keepMigrationsUpTo: (tag: string) => Promise<void>;
     let endPool: (() => Promise<void>) | undefined;
 
     before(async () => {
@@ -36,10 +39,12 @@ describe(
       await cp(migrations, folder, { recursive: true });
       const journalPath = path.join(folder, "meta/_journal.json");
       const journal = JSON.parse(await readFile(journalPath, "utf8"));
-      const last = journal.entries.findIndex(({ tag }: { tag: string }) => tag === LAST_BEFORE);
-      assert.ok(last > 0 && last < journal.entries.length - 1);
-      journal.entries.length = last + 1;
-      await writeFile(journalPath, JSON.stringify(journal));
+      keepMigrationsUpTo = async (upTo) => {
+        const last = journal.entries.findIndex(({ tag }: { tag: string }) => tag === upTo);
+        assert.ok(last > 0 && last < journal.entries.length - 1);
+        await writeFile(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, last + 1) }));
+      };
+      await keepMigrationsUpTo(LAST_BEFORE);
     });
 
     after(async () => {
@@ -121,7 +126,8 @@ describe(
         assert.ok(Number(totalsBefore.budgets[0][1]) > 0 && totalsBefore.reserves[0] > 0 && totalsBefore.clients[0].fronted > 0);
         assert.equal("project_id" in rowsBefore[0], false);
 
-        await migrate(drizzle(client), { migrationsFolder: migrations });
+        await keepMigrationsUpTo(PROJECTS);
+        await migrate(drizzle(client), { migrationsFolder: folder });
 
         assert.deepEqual(await totals(), totalsBefore);
         assert.deepEqual(

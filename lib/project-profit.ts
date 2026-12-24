@@ -1,5 +1,5 @@
 import { toMinorUnits } from "@sika/core/money";
-import { splitVat, type VatSplit } from "@sika/core/vat";
+import { splitPayment, splitVat, type VatSplit } from "@sika/core/vat";
 import type {
   ApiProject,
   ApiProjectCost,
@@ -79,11 +79,8 @@ export function splitPrice(
 /** A unit price in whole pence, for showing. Totals multiply the price as typed. */
 export const unitPence = (unitPrice: number) => multiplied(fourPlaces(unitPrice), 100, FOUR_PLACES);
 
-function paymentSplit(payment: Pick<ApiProjectPayment, "amount" | "vat_amount">): VatSplit {
-  const gross = toMinorUnits(payment.amount);
-  const vat = payment.vat_amount == null ? 0 : toMinorUnits(payment.vat_amount);
-  return { net: gross - vat, vat, gross };
-}
+const paymentSplit = (payment: Pick<ApiProjectPayment, "amount" | "vat_amount">) =>
+  splitPayment(payment.amount, payment.vat_amount);
 
 /** The bill less what was paid, and its VAT less the VAT already on payments. */
 function unpaid(planned: VatSplit, paid: VatSplit): VatSplit {

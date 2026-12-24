@@ -24,8 +24,12 @@ _Avoid_: user preference, account setting
 The part of a Transaction's amount that is paid over to HMRC or reclaimed. Empty means nobody has checked; zero means there is none. VAT that cannot be reclaimed is a cost, not a VAT amount.
 _Avoid_: tax, net amount
 
+**Amount without VAT**:
+What a Transaction counts for in Reports, Budgets, projected income, safe to spend, and money set aside for giving: its amount less its VAT amount, where not checked counts as none. Account balances, matching, and what is still to pay use the full amount.
+_Avoid_: net amount (a net deposit is income after deductions), ex-VAT
+
 **HMRC payment**:
-A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, and it belongs to no Client or Project.
+A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, so it counts as neither income nor spending, and it belongs to no Client or Project.
 _Avoid_: VAT bill, tax expense, VAT income
 
 **Project**:

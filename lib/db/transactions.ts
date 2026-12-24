@@ -23,7 +23,7 @@ import { ownerUserId } from "./workspaces";
 import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
 import { listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
-import { resolvePaymentVat, vatResponse, type VatInput } from "./vat";
+import { amountWithoutVat, resolvePaymentVat, vatResponse, type VatInput } from "./vat";
 import {
   idSchema,
   limitSchema,
@@ -715,7 +715,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       input.accountId !== undefined ||
       input.status !== undefined;
     const changesAllocation = changesLedger || input.grossIncomeAmount !== undefined ||
-      input.category !== undefined || input.tags !== undefined;
+      input.vatAmount !== undefined || input.vatSettlement !== undefined || input.category !== undefined || input.tags !== undefined;
     const changesGiftAttribution = input.givingRecipientId !== undefined ||
       input.givingDesignationId !== undefined;
     if (changesLedger && existing.workspaceId) {
@@ -884,6 +884,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       .returning();
     if (changesAllocation && (existing.type === "income" || row.type === "income") && (
       row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||
+      row.vatAmount !== existing.vatAmount || row.vatSettlement !== existing.vatSettlement ||
       row.date !== existing.date || row.type !== existing.type || row.status !== existing.status ||
       row.category !== existing.category || JSON.stringify(row.tags) !== JSON.stringify(existing.tags)
     )) {
@@ -967,8 +968,7 @@ export async function remove(workspaceId: string, id: string) {
 }
 
 /**
- * Sum of `amount` grouped by type for a date range.
- * Used internally by analytics and budget-spending.
+ * Sum of what each payment counts for, without its VAT, grouped by type and category for a date range.
  */
 export async function sumByTypeAndCategory(
   workspaceId: string,
@@ -980,7 +980,7 @@ export async function sumByTypeAndCategory(
     .select({
       type: transactions.type,
       category: transactions.category,
-      total: sql<string>`sum(${transactions.amount})`.as("total"),
+      total: sql<string>`sum(${amountWithoutVat})`.as("total"),
     })
     .from(transactions)
     .where(

@@ -597,7 +597,10 @@ export function TransactionForm({
                     value={formData.grossIncomeAmount}
                     onChange={(e) => setFormData((prev) => ({ ...prev, grossIncomeAmount: e.target.value }))}
                   />
-                  <p className="text-xs text-muted-foreground">Used by gross-basis plans only. This does not change the deposit.</p>
+                  <p className="text-xs text-muted-foreground">
+                    Used by gross-basis plans only. This does not change the deposit.
+                    {showVat && " Leave VAT out of it."}
+                  </p>
                 </div>
               </details>
             )}

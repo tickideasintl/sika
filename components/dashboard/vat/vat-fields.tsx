@@ -93,7 +93,7 @@ export function VatFields({
 
       <p className="text-xs text-muted-foreground">
         {draft.choice === "hmrc"
-          ? `All of it is VAT. Reports, budgets and giving still count it as ${incoming ? "income" : "spending"} for now.`
+          ? `All of it is VAT. Reports, budgets and giving leave it out, because it is not ${incoming ? "income" : "spending"}.`
           : draft.choice === "unchecked"
             ? "Leave it here if you do not know. The VAT page lists it for you to check."
             : incoming

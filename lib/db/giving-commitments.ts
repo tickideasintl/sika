@@ -16,6 +16,7 @@ import {
   idSchema,
   workspaceIdSchema,
 } from "./validation";
+import { amountWithoutVat } from "./vat";
 import { ownerUserId } from "./workspaces";
 
 export type CreateInput = z.input<typeof givingCommitmentCreateSchema>;
@@ -205,7 +206,7 @@ export async function getProgress(
         ),
       ),
     db
-      .select({ total: sql<string>`coalesce(sum(${transactions.amount}), 0)` })
+      .select({ total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)` })
       .from(transactions)
       .where(
         and(

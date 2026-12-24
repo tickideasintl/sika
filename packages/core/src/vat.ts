@@ -1,3 +1,5 @@
+import { toMinorUnits } from "./money";
+
 /** How a price was quoted. "plus" adds VAT on top; "included" already has it inside. */
 export type VatMode = "none" | "plus" | "included";
 
@@ -26,6 +28,16 @@ export function splitVat(typed: number, mode: VatMode, basisPoints: number): Vat
   return mode === "plus"
     ? { net: typed, vat, gross: typed + vat }
     : { net: typed - vat, vat, gross: typed };
+}
+
+/**
+ * A payment split by the VAT recorded in it. VAT nobody has checked counts as none.
+ * A payment to or from HMRC is all VAT, so nothing of it is yours.
+ */
+export function splitPayment(amount: string | number, vatAmount: string | number | null | undefined): VatSplit {
+  const gross = toMinorUnits(amount);
+  const vat = vatAmount == null ? 0 : toMinorUnits(vatAmount);
+  return { net: gross - vat, vat, gross };
 }
 
 /** Pence, all from payments dated on or after the day VAT started counting. */

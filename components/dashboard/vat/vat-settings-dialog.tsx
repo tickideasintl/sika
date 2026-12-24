@@ -134,10 +134,11 @@ export function VatSettingsDialog({
                 <p className="text-xs text-muted-foreground">Leave it at zero if everything was settled.</p>
               </div>
               <div className="space-y-2 rounded-xl border border-border/60 bg-secondary/40 p-4 text-sm">
-                <p className="font-semibold">Other figures still include VAT for now</p>
+                <p className="font-semibold">Your other figures leave VAT out</p>
                 <p>
-                  Reports, budgets, safe to spend and tithing keep using full amounts, and they count payments to
-                  and from HMRC as spending and income. A later update will take VAT out of them.
+                  Reports, budgets, safe to spend and tithing use each payment without the VAT recorded in it, and
+                  payments to and from HMRC count as nothing. A payment you have not checked counts in full. Account
+                  balances and amounts still to pay keep the VAT in.
                 </p>
               </div>
               <p className="text-xs text-muted-foreground">

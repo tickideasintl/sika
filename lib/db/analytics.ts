@@ -12,6 +12,7 @@ import { getCostOfBorrowing } from "./debt-statements";
 import { balanceAt } from "./financial-accounts";
 import { getMonthlyTotal as getRecurringMonthlyTotal } from "./recurring-outgoings";
 import { getSafeToSpendReserves } from "./stewardship-allocations";
+import { amountWithoutVat, getVatRefundOwed } from "./vat";
 import {
   analyticsQuerySchema,
   workspaceIdSchema,
@@ -74,6 +75,8 @@ export interface SafeToSpendBreakdown {
   committedExpenses: number;
   activeGoalsAllocation: number;
   stewardshipReserves: number;
+  /** Left out of `available` like all VAT, but not back in the bank yet. */
+  vatRefundOwed: number;
   remaining: number;
 }
 
@@ -159,7 +162,7 @@ async function getTotalsForRange(
   const typeTotals = await db
     .select({
       type: transactions.type,
-      total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
       cnt: sql<number>`count(*)::int`,
     })
     .from(transactions)
@@ -475,7 +478,8 @@ async function getCommittedMonthlyExpenses(
 
 /**
  * Full analytics payload that mirrors the existing `/api/analytics` response.
- * All aggregation is done in SQL where possible.
+ * All aggregation is done in SQL where possible. Transactions count without their
+ * VAT; runway follows account balances, which keep the full amount.
  *
  * Now also includes:
  * - Logged outgoing payments as expenses (category: "Recurring Outgoings" or their outgoing category)
@@ -509,8 +513,8 @@ export async function getAnalytics(
   const typeTotals = await db
     .select({
       type: transactions.type,
-      total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
-      recordedTotal: sql<string>`coalesce(sum(${transactions.amount}) filter (where ${transactions.status} <> 'pending'), 0)`,
+      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
+      recordedTotal: sql<string>`coalesce(sum(${amountWithoutVat}) filter (where ${transactions.status} <> 'pending'), 0)`,
       cnt: sql<number>`count(*)::int`,
     })
     .from(transactions)
@@ -537,7 +541,7 @@ export async function getAnalytics(
     .select({
       type: transactions.type,
       category: transactions.category,
-      total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
     })
     .from(transactions)
     .where(where)
@@ -548,6 +552,8 @@ export async function getAnalytics(
   const incomeByCategoryArray: CategoryAggregate[] = [];
 
   for (const row of catAggs) {
+    // HMRC payments and import VAT come to nothing, so a category of only those has nothing to show.
+    if (Number(row.total) === 0) continue;
     const entry = { name: row.category, value: Number(row.total) };
     if (row.type === "expense") expensesByCategoryArray.push(entry);
     else if (row.type === "giving") givingsByCategoryArray.push(entry);
@@ -603,7 +609,7 @@ export async function getAnalytics(
     .select({
       date: transactions.date,
       type: transactions.type,
-      total: sql<string>`coalesce(sum(${transactions.amount}), 0)`,
+      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
     })
     .from(transactions)
     .where(where)
@@ -674,10 +680,11 @@ export async function getAnalytics(
   const costOfBorrowing = await getCostOfBorrowing(workspaceId, range);
 
   // Calculate safe-to-spend breakdown
-  const [committedExpenses, activeGoalsAllocation, stewardshipReserves] = await Promise.all([
+  const [committedExpenses, activeGoalsAllocation, stewardshipReserves, vatRefundOwed] = await Promise.all([
     getCommittedMonthlyExpenses(workspaceId),
     getActiveGoalsAllocation(workspaceId),
     getSafeToSpendReserves(workspaceId, range.endDate),
+    getVatRefundOwed(workspaceId, range.endDate),
   ]);
   const safeToSpend = recordedBalance - debtPaymentsTotal;
   const safeToSpendBreakdown: SafeToSpendBreakdown = {
@@ -685,7 +692,11 @@ export async function getAnalytics(
     committedExpenses,
     activeGoalsAllocation,
     stewardshipReserves,
-    remaining: Math.max(0, safeToSpend - committedExpenses - activeGoalsAllocation - stewardshipReserves),
+    vatRefundOwed,
+    remaining: Math.max(
+      0,
+      safeToSpend - committedExpenses - activeGoalsAllocation - stewardshipReserves - vatRefundOwed,
+    ),
   };
 
   return {

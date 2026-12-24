@@ -1,6 +1,6 @@
-import { and, desc, eq, gt, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
-import { vatOwed } from "@sika/core/vat";
+import { vatOwed, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
 import { projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
 import { canUseVat, VatError } from "@/lib/vat";
@@ -10,6 +10,13 @@ import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatSettingsSchema, w
 const UNCHECKED_LIMIT = 50;
 
 // ─── VAT on one payment ──────────────────────────────────────────────────────
+
+/**
+ * What a payment counts for wherever money is reported, budgeted or safe to spend:
+ * `splitPayment`'s net amount, for adding up in the database. Balances, matching and
+ * what is still to pay use the full amount, because they follow the bank.
+ */
+export const amountWithoutVat = sql`(${transactions.amount} - coalesce(${transactions.vatAmount}, 0))`;
 
 export interface VatInput {
   /** Null means not checked. Zero means there is none. */
@@ -195,6 +202,50 @@ export async function updateVatSettings(
 
 // ─── What is owed ────────────────────────────────────────────────────────────
 
+/** The totals behind what is owed, in pence, from the payments that match. */
+async function sumVat(executor: LedgerReader, opening: string, payments: SQL | undefined): Promise<VatTotals> {
+  const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${transactions.vatAmount})
+    filter (where ${transactions.type} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
+  const [sums] = await executor
+    .select({
+      collected: vat("income", false),
+      reclaimed: vat("expense", false),
+      paidToHmrc: vat("expense", true),
+      receivedFromHmrc: vat("income", true),
+    })
+    .from(transactions)
+    .where(payments);
+  return {
+    opening: toMinorUnits(opening),
+    collected: toMinorUnits(sums.collected),
+    reclaimed: toMinorUnits(sums.reclaimed),
+    paidToHmrc: toMinorUnits(sums.paidToHmrc),
+    receivedFromHmrc: toMinorUnits(sums.receivedFromHmrc),
+  };
+}
+
+/**
+ * The refund HMRC still owed at the end of a day, which cannot be spent yet. Zero when
+ * nothing is due back or VAT is off. Pending payments are left out, as they are from
+ * the money it is taken off, so this can differ from the VAT page until they clear.
+ */
+export async function getVatRefundOwed(workspaceId: string, asOf: string) {
+  workspaceIdSchema.parse(workspaceId);
+  const [workspace] = await db
+    .select({ startDate: workspaces.vatStartDate, opening: workspaces.vatOpeningBalance })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!workspace?.startDate || workspace.startDate > asOf) return 0;
+  const totals = await sumVat(db, workspace.opening, and(
+    eq(transactions.workspaceId, workspaceId),
+    ne(transactions.status, "pending"),
+    gte(transactions.date, workspace.startDate),
+    lte(transactions.date, asOf),
+  ));
+  return fromMinorUnits(Math.max(0, -vatOwed(totals)));
+}
+
 /** Roughly what to set aside for HMRC, or null while VAT is off. */
 export async function getVatPosition(workspaceId: string) {
   workspaceIdSchema.parse(workspaceId);
@@ -208,17 +259,7 @@ export async function getVatPosition(workspaceId: string) {
 
     const counted = and(eq(transactions.workspaceId, workspaceId), gte(transactions.date, workspace.startDate));
     const unchecked = and(counted, isNull(transactions.vatAmount), ne(transactions.type, "giving"));
-    const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${transactions.vatAmount})
-      filter (where ${transactions.type} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
-    const [sums] = await tx
-      .select({
-        collected: vat("income", false),
-        reclaimed: vat("expense", false),
-        paidToHmrc: vat("expense", true),
-        receivedFromHmrc: vat("income", true),
-      })
-      .from(transactions)
-      .where(counted);
+    const totals = await sumVat(tx, workspace.opening, counted);
     const uncheckedCount = await tx.$count(transactions, unchecked);
     const rows = await tx
       .select()
@@ -228,13 +269,6 @@ export async function getVatPosition(workspaceId: string) {
       .limit(UNCHECKED_LIMIT);
     const canTurnOff = !await usesVat(tx, workspaceId);
 
-    const totals = {
-      opening: toMinorUnits(workspace.opening),
-      collected: toMinorUnits(sums.collected),
-      reclaimed: toMinorUnits(sums.reclaimed),
-      paidToHmrc: toMinorUnits(sums.paidToHmrc),
-      receivedFromHmrc: toMinorUnits(sums.receivedFromHmrc),
-    };
     return {
       startDate: workspace.startDate,
       opening: fromMinorUnits(totals.opening),

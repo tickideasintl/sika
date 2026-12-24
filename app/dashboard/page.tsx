@@ -30,7 +30,6 @@ import { NetWorthOverview } from "@/components/dashboard/net-worth-overview";
 import { ClientsOverview } from "@/components/dashboard/clients/clients-overview";
 import { OnboardingCard } from "@/components/dashboard/onboarding-card";
 import { TransactionForm } from "@/components/dashboard/transaction-form";
-import { VatIncludedNote } from "@/components/dashboard/vat/vat-included-note";
 import { quietLink } from "@/components/dashboard/panel";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
@@ -233,7 +232,6 @@ export default function DashboardPage() {
         startDate={range.startDate}
         endDate={range.endDate}
       />
-      <VatIncludedNote />
 
       {onboardingCompleted === false && <OnboardingCard onCompleted={loadData} />}
 

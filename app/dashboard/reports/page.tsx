@@ -1,6 +1,5 @@
 import { AnalyticsChartsClient } from "./analytics-charts-client";
 import { PageHeader } from "@/components/dashboard/page-header";
-import { VatIncludedNote } from "@/components/dashboard/vat/vat-included-note";
 import { StatementDownload } from "./statement-download";
 
 export default function ReportsPage() {
@@ -11,7 +10,6 @@ export default function ReportsPage() {
         title="Reports"
       />
 
-      <VatIncludedNote />
       <StatementDownload />
       <AnalyticsChartsClient />
     </div>

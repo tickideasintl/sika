@@ -21,7 +21,10 @@ type JournalEntry = typeof incomeAllocations.$inferInsert;
 type AllocationWriter = Pick<LedgerTransaction, "select" | "insert">;
 type PlanVersion = Plan & { buckets: Bucket[] };
 type PlanInput = z.input<typeof allocationPlanInputSchema>;
-type Income = Pick<Transaction, "amount" | "grossIncomeAmount" | "category" | "date" | "status" | "type" | "tags">;
+type Income = Pick<
+  Transaction,
+  "amount" | "grossIncomeAmount" | "vatAmount" | "vatSettlement" | "category" | "date" | "status" | "type" | "tags"
+>;
 
 export class StewardshipError extends Error {}
 
