@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
 import { localDateString } from "@/lib/civil-date";
-import { creditable, invoiceFigures, invoiceList, invoiceName, vatToRepay } from "@/lib/invoices";
+import { creditable, invoiceFigures, invoiceList, invoiceName, vatDateOf, vatToRepay } from "@/lib/invoices";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { ApiInvoice, ApiProject, InvoiceDirection } from "@/types";
 
@@ -157,8 +157,8 @@ function InvoiceView({
           </DialogHeader>
           <dl className="divide-y divide-border/60 text-sm">
             <Row label="Dated" value={formatDate(invoice.issue_date)} />
-            {invoice.vat_date !== invoice.issue_date && (!isCredit || left > 0) && (
-              <Row label={isCredit ? "VAT comes off on" : "VAT counts on"} value={formatDate(invoice.vat_date)} />
+            {vatDateOf(invoice) !== invoice.issue_date && (
+              <Row label={isCredit ? "VAT comes off on" : "VAT counts on"} value={formatDate(vatDateOf(invoice))} />
             )}
             {invoice.cost_name && <Row label="For" value={invoice.cost_name} />}
             <Row

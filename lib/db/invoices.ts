@@ -418,8 +418,6 @@ async function attach(
   await tx.insert(invoicePayments).values(added.map(({ id, amount }) => (
     { invoiceId, transactionId: id, workspaceId, amount: String(fromMinorUnits(amount)) }
   )));
-  // The day typed for a refund stood in for this one. The rest of the credit note counts on its own date.
-  if (invoice.credits_invoice_id) await tx.update(invoices).set({ vatDate: invoice.issue_date }).where(eq(invoices.id, invoiceId));
   await placeOnProject(tx, workspaceId, invoice, rows.filter((row) => added.some(({ id }) => id === row.id)));
   await saveVat(tx, books.payments, after.payments, newPaymentId);
 }

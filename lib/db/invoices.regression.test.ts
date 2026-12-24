@@ -858,6 +858,11 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       const refund = await ledger.create(w, { ...refunded, amount: 720, date: "2027-01-15" });
       await invoices.match(w, id, { paymentIds: [refund.id] });
       assert.deepEqual(await quarter(w), [2280, -120, 0], "the half with no refund counts on the credit note's date");
+      await invoices.unmatch(w, id, refund.id);
+      await ledger.remove(w, refund.id);
+      assert.deepEqual(await quarter(w), [2400, -240, 0], "the day typed is used again once no refund is matched");
+      const again = await ledger.create(w, { ...refunded, amount: 720, date: "2027-01-15" });
+      await invoices.match(w, id, { paymentIds: [again.id] });
       const together = { ...credit, number: "CN-8", vatDate: "2027-01-15", amount: 720, vatAmount: 120 };
       const other = await ledger.create(w, { ...refunded, amount: 360, date: "2027-01-15" });
       await invoices.create(w, { ...together, paymentIds: [other.id] });

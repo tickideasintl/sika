@@ -91,13 +91,20 @@ export const vatPayment = (
   date: payment.date,
 });
 
+/**
+ * The day an invoice counts. On a credit note it can be the day someone typed for a refund,
+ * which only stands in until a refund is matched. Any part with none then counts on its own date.
+ */
+export const vatDateOf = (invoice: ApiInvoice) =>
+  invoice.credits_invoice_id && invoice.payments.length > 0 ? invoice.issue_date : invoice.vat_date;
+
 export const vatInvoice = (invoice: ApiInvoice): VatInvoice => ({
   id: invoice.id,
   direction: invoice.direction,
   credits: invoice.credits_invoice_id,
   amount: toMinorUnits(invoice.amount),
   vat: toMinorUnits(invoice.vat_amount),
-  vatDate: invoice.vat_date,
+  vatDate: vatDateOf(invoice),
   payments: invoice.payments.map(({ id, matched }) => ({ id, amount: toMinorUnits(matched) })),
 });
 
@@ -415,7 +422,7 @@ export function doubleCounts(
     const fits = open.filter((item) => couldTake(item, payment, spare.amount));
     const match = likeliest(fits.filter(({ invoice, left }) =>
       // The opening amount holds both.
-      (invoice.vat_date >= startDate || payment.date >= startDate)
+      (vatDateOf(invoice) >= startDate || payment.date >= startDate)
       && (sharesPlace(payment, invoice) || (sharesName(payment, invoice) && left === spare.amount))), spare.amount);
     if (match) found.set(match, [...(found.get(match) ?? []), { payment, vat: spare.vat }]);
   }
@@ -486,6 +493,6 @@ export function describePiece(
     name: invoice?.party ?? (payment!.payee || payment!.category),
     invoice_id: invoice?.id ?? null,
     invoice_number: invoice?.number ?? null,
-    other_day: invoice !== null && payment === null && invoice.vat_date !== invoice.issue_date,
+    other_day: invoice !== null && payment === null && vatDateOf(invoice) !== invoice.issue_date,
   };
 }

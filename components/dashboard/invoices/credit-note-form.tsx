@@ -149,7 +149,8 @@ export function CreditNoteForm({
       party: invoice.party,
       number: draft.number.trim(),
       issueDate: draft.date,
-      vatDate,
+      // Kept in case every refund is taken off again.
+      vatDate: refunded ? draft.refundDate || draft.date : draft.date,
       amount: fromMinorUnits(total),
       vatAmount: fromMinorUnits(vat),
       paymentIds: picked.map(({ id }) => id),
