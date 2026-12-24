@@ -8,6 +8,7 @@ import {
 } from "./validation";
 import { z } from "zod";
 import { getAiEndpointError, mayUseOperatorKey } from "@/lib/ai-endpoint";
+import { isSameAiEndpoint } from "@/lib/ai-endpoint-address";
 import {
   decryptApiKey,
   encryptApiKey,
@@ -172,6 +173,7 @@ export async function getOrCreateSettings(
   } as AIProviderSettings;
 }
 
+/** A saved key belongs to the provider and address it was saved with; changing either without a new key removes it. */
 export async function updateSettings(
   userId: string,
   input: UpdateInput,
@@ -179,29 +181,15 @@ export async function updateSettings(
   userIdSchema.parse(userId);
   const validInput = aiProviderSettingsUpdateSchema.parse(input);
 
-  const [existing] = await db
-    .select({ id: aiProviderSettings.id })
-    .from(aiProviderSettings)
-    .where(eq(aiProviderSettings.userId, userId))
-    .limit(1);
+  // Create with defaults first, then update
+  await getOrCreateSettings(userId);
 
-  if (!existing) {
-    // Create with defaults first, then update
-    await getOrCreateSettings(userId);
-  }
-
-  const updateData: Record<string, unknown> = {
+  const updateData: Partial<typeof aiProviderSettings.$inferInsert> = {
     updatedAt: new Date(),
   };
 
   if (validInput.provider !== undefined) {
     updateData.provider = validInput.provider;
-    // Auto-update endpoint if switching to a known provider
-    if (validInput.provider !== "custom" && !validInput.apiEndpoint) {
-      updateData.apiEndpoint = allowedEndpointSchema.parse(
-        PROVIDER_DEFAULTS[validInput.provider].endpoint,
-      );
-    }
   }
   if (validInput.apiEndpoint !== undefined) {
     updateData.apiEndpoint = allowedEndpointSchema.parse(validInput.apiEndpoint);
@@ -218,11 +206,37 @@ export async function updateSettings(
     updateData.isEnabled = validInput.isEnabled;
   }
 
-  const [row] = await db
-    .update(aiProviderSettings)
-    .set(updateData)
-    .where(eq(aiProviderSettings.userId, userId))
-    .returning();
+  const [row] = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .select({
+        provider: aiProviderSettings.provider,
+        apiEndpoint: aiProviderSettings.apiEndpoint,
+      })
+      .from(aiProviderSettings)
+      .where(eq(aiProviderSettings.userId, userId))
+      .for("update");
+
+    const provider = validInput.provider ?? saved.provider;
+    // Auto-update endpoint if switching to a known provider
+    if (provider !== saved.provider && provider !== "custom" && !validInput.apiEndpoint) {
+      updateData.apiEndpoint = allowedEndpointSchema.parse(
+        PROVIDER_DEFAULTS[provider as AIProvider].endpoint,
+      );
+    }
+
+    const keepsDestination =
+      provider === saved.provider &&
+      isSameAiEndpoint(updateData.apiEndpoint ?? saved.apiEndpoint, saved.apiEndpoint);
+    if (!keepsDestination && updateData.apiKey === undefined) {
+      updateData.apiKey = null;
+    }
+
+    return tx
+      .update(aiProviderSettings)
+      .set(updateData)
+      .where(eq(aiProviderSettings.userId, userId))
+      .returning();
+  });
 
   return {
     ...row,

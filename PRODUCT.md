@@ -178,10 +178,17 @@ today; it is a position, not a measured market finding.)*
   shown against the APR on file. When a statement prints several APRs at once, interest
   can be split into per-APR lines (a 0% balance transfer next to purchases), each with
   the rate it implies against its own APR, alongside a single blended statement rate.
-  Statement interest is reported as cost of borrowing and is deliberately never added to
-  expense totals — the payment is already counted and the interest sits inside it. A
-  statement can be read from a PDF, CSV, or text file and checked before it is saved. A
-  debt can be linked to a liability account so one balance is not counted twice.
+  A payment recorded on a debt counts as an expense, unless the debt is marked
+  **payments are already in my transactions**: the user's word that its payments, or the
+  purchases they pay for, are recorded as transactions, so those are the expense and the
+  debt's payments are left out of every spending figure. The setting is off until the
+  user turns it on, covers past and future payments alike, and never touches the balance
+  or payment history. It is all or nothing per debt; payments are not matched to
+  individual transactions. Statement interest is reported as cost of borrowing and is
+  deliberately never added to expense totals — the payment, or the transactions that
+  record it, is already counted and the interest sits inside it. A statement can be read
+  from a PDF, CSV, or text file and checked before it is saved. A debt can be linked to
+  a liability account so one balance is not counted twice.
 - Analytics: a trend chart (Recharts) and category breakdowns, period filters,
   comparison with the previous period or the same period a year earlier, and a category
   CSV export.

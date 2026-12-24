@@ -16,9 +16,8 @@ import {
 } from "@/lib/projected-income";
 import {
   budgetBandTitle,
+  budgetRegisterHref,
   currentBudgetsPath,
-  dashboardDateRange,
-  registerHref,
   type DashboardPeriod,
 } from "@/lib/dashboard-period";
 
@@ -36,7 +35,6 @@ function ProjectionSkeleton() {
 }
 
 export function ProjectedIncomeOverview({ period }: { period: DashboardPeriod }) {
-  const range = dashboardDateRange(period);
   const { data, loading } = useApiQuery<{ budgets: ApiBudget[] }>(
     currentBudgetsPath(period),
   );
@@ -113,12 +111,7 @@ export function ProjectedIncomeOverview({ period }: { period: DashboardPeriod })
           return (
             <Link
               key={projection.id}
-              href={registerHref({
-                type: "income",
-                category: projection.category,
-                startDate: range.startDate,
-                endDate: range.endDate,
-              })}
+              href={budgetRegisterHref(projection)}
               className="rounded-2xl border border-border/70 bg-card p-4 transition-colors hover:bg-secondary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:px-[18px]"
             >
               <div className="flex items-baseline justify-between gap-3">

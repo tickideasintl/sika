@@ -20,9 +20,8 @@ import { getOccurrenceDueDay } from "@/lib/recurring-schedule";
 import { useDebtDueDates } from "@/hooks/use-debt-due-dates";
 import { attentionRowLink, EmptyState } from "@/components/dashboard/panel";
 import {
+  budgetRegisterHref,
   currentBudgetsPath,
-  dashboardDateRange,
-  registerHref,
   type DashboardPeriod,
 } from "@/lib/dashboard-period";
 
@@ -90,7 +89,6 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
     error: outgoingsError,
     refresh: refreshOutgoings,
   } = useApiQuery<OutgoingsResponse>("/api/recurring-money?type=expense");
-  const range = dashboardDateRange(period);
   const {
     data: budgetsData,
     loading: budgetsLoading,
@@ -170,17 +168,12 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
         icon: TrendingDown,
         tone: "expense",
         rank: 0,
-        href: registerHref({
-          type: "expense",
-          category: budget.category,
-          startDate: range.startDate,
-          endDate: range.endDate,
-        }),
+        href: budgetRegisterHref(budget),
       });
     }
 
     return result.sort((a, b) => a.rank - b.rank || b.amount - a.amount);
-  }, [outgoingsData, budgetsData, debtDues, range.endDate, range.startDate]);
+  }, [outgoingsData, budgetsData, debtDues]);
 
   // The list is capped, the count is not — a badge reading "6 items" when nine
   // need you is worse than no badge.

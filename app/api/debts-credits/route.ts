@@ -22,6 +22,7 @@ function toDebt(row: Record<string, unknown>) {
     start_date: row.startDate,
     end_date: row.endDate,
     notes: row.notes,
+    payments_in_transactions: row.paymentsInTransactions,
     is_active: row.isActive,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -89,6 +90,7 @@ export async function POST(request: NextRequest) {
       startDate: body.startDate ?? body.start_date,
       endDate: body.endDate ?? body.end_date,
       notes: body.notes,
+      paymentsInTransactions: body.paymentsInTransactions ?? body.payments_in_transactions,
     });
 
     return NextResponse.json({ id: row.id });

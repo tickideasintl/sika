@@ -175,7 +175,8 @@ export function DebtDetail({ debtId }: { debtId: string }) {
   const latest = statements[0];
 
   // Interest is the cost of carrying this debt. It is not added to expenses
-  // anywhere — the payment already is — so it only ever appears on its own line.
+  // anywhere — the payment, or the transactions that record it, already is — so
+  // it only ever appears on its own line.
   const interestTotal = statements.reduce(
     (sum, s) => sum + s.interest_charged + s.fees_charged,
     0,
@@ -515,7 +516,14 @@ export function DebtDetail({ debtId }: { debtId: string }) {
           <Card className="overflow-hidden">
             <details className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-5 sm:px-6">
-                <CardTitle>What you have paid</CardTitle>
+                <div className="space-y-1">
+                  <CardTitle>What you have paid</CardTitle>
+                  {debt.payments_in_transactions && (
+                    <p className="text-[12.5px] text-muted-foreground">
+                      Already in your transactions, so not added to your spending again.
+                    </p>
+                  )}
+                </div>
                 <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
               </summary>
             <CardHeader className="flex flex-row justify-end pt-0 pb-3.5">
@@ -529,7 +537,11 @@ export function DebtDetail({ debtId }: { debtId: string }) {
                 <EmptyState
                   icon={Receipt}
                   title="No payments recorded"
-                  description="Payments count as expenses in your reports."
+                  description={
+                    debt.payments_in_transactions
+                      ? "Payments here are left out of your spending."
+                      : "Payments count as expenses in your reports."
+                  }
                 />
               ) : (
                 <ul>
@@ -608,6 +620,7 @@ export function DebtDetail({ debtId }: { debtId: string }) {
         <StatementDialog
           debtId={debtId}
           debtType={debt.debt_type}
+          paymentsInTransactions={debt.payments_in_transactions}
           draft={statementsQuery.data?.draft ?? null}
           imported={statementImport}
           existingPeriodEnds={statements.map((statement) => statement.period_end)}

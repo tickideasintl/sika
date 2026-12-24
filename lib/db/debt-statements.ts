@@ -53,6 +53,8 @@ export interface StatementInput {
 type StatementCreateInput = StatementInput & {
   paymentEvidence?: StatementPaymentEvidence;
   recordStatementPayment?: boolean;
+  /** Sets the debt's own flag alongside the statement; omit to leave it alone. */
+  paymentsInTransactions?: boolean;
 };
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -336,6 +338,13 @@ export async function createStatement(workspaceId: string, debtId: string, input
       }, inserted.id);
     }
 
+    if (parsed.paymentsInTransactions !== undefined) {
+      await tx
+        .update(debtsCredits)
+        .set({ paymentsInTransactions: parsed.paymentsInTransactions, updatedAt: now })
+        .where(and(eq(debtsCredits.id, debtId), eq(debtsCredits.workspaceId, workspaceId)));
+    }
+
     await syncCurrentBalance(tx, workspaceId, debtId);
     return inserted;
   });
@@ -569,9 +578,10 @@ export async function removePayment(workspaceId: string, debtId: string, payment
  * Total interest and fees charged across a workspace in a date range.
  *
  * This is deliberately NOT added to expense totals. Sika counts the cash that
- * leaves your bank (the debt payment) as the expense; interest is already
- * inside that figure. Reporting it as a second expense line would double-count
- * it. It is a cost-of-borrowing metric, reported on its own.
+ * leaves your bank (the debt payment, or the transactions that already record
+ * it) as the expense; interest is already inside that figure. Reporting it as a
+ * second expense line would double-count it. It is a cost-of-borrowing metric,
+ * reported on its own.
  */
 export async function getCostOfBorrowing(
   workspaceId: string,
