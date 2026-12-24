@@ -314,9 +314,13 @@ function readForeignPayment(
   }
 }
 
-function feeCurrencyColumn(headers: string[], feeHeader: string) {
+/** The currencies a file names for a fee, in its heading or in a column of its own. */
+function feeCurrencies(headers: string[], source: Record<string, string>, feeHeader: string) {
+  const heading = currencyInHeading(feeHeader);
+  if (heading && namesOneCurrency(heading)) return [heading];
   const own = `${normalizeHeader(feeHeader)} currency`;
-  return headers.find((header) => normalizeHeader(header) === own) ?? currencyColumnFor(headers, feeHeader);
+  const column = headers.find((header) => normalizeHeader(header) === own) ?? currencyColumnFor(headers, feeHeader);
+  return [heading, column === undefined ? null : source[column]];
 }
 
 interface MappedRowResult {
@@ -409,8 +413,7 @@ function validateMappedRow(
   if (/[1-9]/.test(mapped.addedFee ?? "")) {
     try {
       const fee = readFileAmount(mapped.addedFee!);
-      const feeCurrency = feeCurrencyColumn(headers, mappings.addedFee!);
-      const { foreign } = checkCurrencies([...fee.currencies, feeCurrency && source[feeCurrency]], currency);
+      const { foreign } = checkCurrencies([...fee.currencies, ...feeCurrencies(headers, source, mappings.addedFee!)], currency);
       if (foreign) return { errors: [`The fee is in ${foreign}, not ${currency}`], ...stated };
       if (fee.value < 0) return { errors: ["The fee is below zero, so the total could not be worked out"], ...stated };
       if (/[1-9]/.test(mapped.includedFee ?? "")) {
@@ -427,9 +430,8 @@ function validateMappedRow(
   if (!addedFee && /[1-9]/.test(mapped.includedFee ?? "")) {
     try {
       const fee = readFileAmount(mapped.includedFee!);
-      const feeCurrency = feeCurrencyColumn(headers, mappings.includedFee!);
       // A fee in another currency cannot be shown as part of the home amount, which stays right without it.
-      const inHome = !checkCurrencies([...fee.currencies, feeCurrency && source[feeCurrency]], currency).foreign;
+      const inHome = !checkCurrencies([...fee.currencies, ...feeCurrencies(headers, source, mappings.includedFee!)], currency).foreign;
       if (inHome) includedFee = Math.abs(fee.value);
     } catch (error) {
       if (!(error instanceof UnreadableAmountError)) throw error;

@@ -100,5 +100,8 @@ describe("original currency, amount and fee columns", () => {
     assert.equal(result.validRows[0].amount, 10);
     assert.deepEqual(paid("Date,Amount,Fee\n2026-06-10,-10.00,0.50", { addedFee: "Fee" })[0].amount, 10.5);
     assert.match(errors("Date,Amount,Fee,Fee currency\n2026-06-10,-10.00,0.50,EUR", { addedFee: "Fee" })[0] ?? "", /fee is in EUR/);
+    const inDollars = "Date,Amount,Fee (USD)\n2026-06-10,-10.00,0.50";
+    assert.match(errors(inDollars, { addedFee: "Fee (USD)" })[0] ?? "", /fee is in USD/);
+    assert.equal(analyzeTransactionImport(inDollars, { includedFee: "Fee (USD)" }, "GBP").validRows[0].fee, undefined);
   });
 });

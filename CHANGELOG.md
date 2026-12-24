@@ -25,7 +25,7 @@ All notable changes to Sika will be documented in this file.
 - CSV files can use dates such as 07/12/2026 as well as 2026-12-07
 - CSV columns for the original currency, original amount, and fee can be matched. Say
   whether the fee is already in the amount or charged on top. When a row with a fee is
-  a transfer, the other account gets what arrived and the fee is kept as spending
+  a transfer, the other account gets what arrived and the fee is kept as spending. Deleting that transfer removes its fee
 - Sika recognises Wise balance statements and Revolut statements and matches their
   columns for you to check. Revolut payments that were reverted or are still pending
   are left out. Wise's transaction history does not show what each payment did to your

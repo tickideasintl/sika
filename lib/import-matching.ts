@@ -46,6 +46,11 @@ export interface ImportAnswer {
 
 export type ImportAnswers = Record<string, ImportAnswer>;
 
+/** Marks the expense recorded for the fee of a file row whose transfer has this fingerprint. */
+export function feeFingerprint(fingerprint: string) {
+  return `${fingerprint}:fee`;
+}
+
 const RANK: Record<MatchKind, number> = { misdated: 0, transfer: 1, payment: 2, side: 3 };
 
 /** Payments a few days apart can be the same one: banks post later than people type. */

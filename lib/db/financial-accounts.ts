@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   accountTransfers,
@@ -7,6 +7,7 @@ import {
   workspaces,
 } from "@/db/schema";
 import { calculateAccountBalance } from "@/lib/account-balance";
+import { feeFingerprint } from "@/lib/import-matching";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
 import {
@@ -311,6 +312,15 @@ export async function removeTransfer(workspaceId: string, id: string) {
     assertDateIsOpen(fromAccount, transfer.date);
     assertDateIsOpen(toAccount, transfer.date);
 
+    const fees = [transfer.fromImportFingerprint, transfer.toImportFingerprint]
+      .flatMap((fingerprint) => (fingerprint ? [feeFingerprint(fingerprint)] : []));
+    if (fees.length > 0) {
+      // The fee came from the same file row, so that importing the row again starts clean.
+      const removed = await tx.delete(transactions)
+        .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.importFingerprint, fees)))
+        .returning({ accountId: transactions.accountId, date: transactions.date });
+      for (const fee of removed) assertDateIsOpen(fee.accountId === toAccount.id ? toAccount : fromAccount, fee.date);
+    }
     await tx
       .delete(accountTransfers)
       .where(and(eq(accountTransfers.id, id), eq(accountTransfers.workspaceId, workspaceId)));

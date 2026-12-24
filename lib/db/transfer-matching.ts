@@ -17,6 +17,7 @@ import {
 import { formatCalendarDate } from "@/lib/civil-date";
 import { formatCurrency } from "@/lib/utils";
 import {
+  feeFingerprint,
   MATCH_WINDOW_DAYS,
   openQuestions,
   type ImportAnswers,
@@ -351,7 +352,10 @@ async function findOptions(
       if (mine !== accountId || (taken && taken !== unreferenced && !includeImportedTransfers) || !near(transfer.date)) continue;
       const other = otherAccount(transfer);
       if (onlyOtherAccountId && other?.id !== onlyOtherAccountId) continue;
-      add("transfer", transfer, { transfer }, other, null, taken ? null : feeNote);
+      const counted = !account || (transfer.date >= account.openingDate) === (row.date >= account.openingDate);
+      add("transfer", transfer, { transfer }, other, counted ? null : `${account.name} opened on ${
+        formatCalendarDate(account.openingDate)}, between the two dates, so its balance would be wrong. Delete that transfer under Accounts, then check the file again.`,
+      taken ? null : feeNote);
     }
 
     for (const candidate of payments ? nearbyByAmount.get(toMinorUnits(row.amount)) ?? [] : []) {
@@ -369,7 +373,7 @@ async function findOptions(
       if (other.currency !== account.currency) continue;
       let blocked = reasons.get(candidate.id) ?? null;
       if (!blocked && !(incoming && recordsPurchases)) {
-        blocked = await debtReason(executor, workspaceId, incoming ? candidate : row, incoming ? account : other);
+        blocked = await debtReason(executor, workspaceId, incoming ? candidate : { amount: moved, date: row.date }, incoming ? account : other);
       }
       if (!blocked) {
         try {
@@ -503,7 +507,7 @@ async function insertFee(tx: LedgerTransaction, workspaceId: string, userId: str
     needsReview: true,
     payee: row.payee,
     notes: ["Transfer fee", row.notes?.trim()].filter(Boolean).join(" · "),
-    importFingerprint: `${row.fingerprint}:fee`,
+    importFingerprint: feeFingerprint(row.fingerprint),
   });
 }
 
@@ -587,7 +591,9 @@ export async function applyImportAnswers<Row extends ImportMovement>(
         if (!account) throw new TransferMatchError("Choose which account this file is from to record transfers.");
         if (!other || other.id === account.id) throw new TransferMatchError("Choose another of your accounts.");
         if (transferAmount(row) <= 0) throw new TransferMatchError("It is only a fee, so nothing was transferred.");
-        const debt = isIncoming(row.type) ? null : await debtReason(tx, workspaceId, row, other);
+        const debt = isIncoming(row.type) ? null : await debtReason(
+          tx, workspaceId, { amount: transferAmount(row), date: row.date }, other,
+        );
         if (debt) throw new TransferMatchError(debt);
         await insertFee(tx, workspaceId, userId, account, row);
         await insertTransfer(tx, workspaceId, userId, row,
@@ -615,7 +621,12 @@ async function applyMatch(
   const account = accountId ? accounts.get(accountId) : undefined;
   if (transfer) {
     const taken = isIncoming(row.type) ? transfer.toImportFingerprint : transfer.fromImportFingerprint;
-    if (!taken) await insertFee(tx, workspaceId, userId, account!, row);
+    if (taken) {
+      await tx.update(transactions).set({ importFingerprint: feeFingerprint(row.fingerprint) })
+        .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.importFingerprint, feeFingerprint(taken))));
+    } else {
+      await insertFee(tx, workspaceId, userId, account!, row);
+    }
     await claimTransferSide(tx, transfer, isIncoming(row.type), row.fingerprint);
     return;
   }

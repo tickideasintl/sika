@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accountTransfers, transactionDocuments, transactions, users } from "@/db/schema";
+import { accountTransfers, debtPayments, transactionDocuments, transactions, users } from "@/db/schema";
 import { openQuestions, type ImportAnswers, type MatchKind } from "@/lib/import-matching";
 import { analyzeQifImport } from "@/lib/structured-transaction-import";
 import { analyzeTransactionImport, type TransactionImportAnalysis } from "@/lib/transaction-import";
@@ -387,6 +387,44 @@ describe("importing transfers", { skip: process.env.DATABASE_URL ? false : "requ
         await importAnswering(first.id, first.bank.id, rows, ["transfer"]);
         assert.deepEqual(await first.read(), right);
       }
+    });
+
+    it("removes the fee with its transfer, so the row can be imported again", async () => {
+      const b = await books();
+      const rows = withFee("Date,Amount,Fee,Notes\n2026-06-09,-100.00,2.00,To Wise");
+      const mark = { 2: { transferAccountId: b.wise.id } };
+      await importAnswering(b.id, b.bank.id, rows, [], mark);
+      await accountsService.removeTransfer(b.id, (await transfersOf(b.id))[0].id);
+      assert.deepEqual(await b.read(), { income: 0, expenses: 0, bank: 1000, wise: 0, netWorth: 1000 });
+      await importAnswering(b.id, b.bank.id, rows, [], mark);
+      assert.deepEqual(await b.read(), { income: 0, expenses: 2, bank: 898, wise: 100, netWorth: 998 });
+    });
+
+    it("compares a payment logged on a debt with what reached it, without the fee", async () => {
+      const b = await books();
+      const card = await b.account("Card", 300, true);
+      const debt = await debtsService.create(b.id, {
+        name: "Barclaycard", debtType: "credit_card", currentBalance: 300, financialAccountId: card.id, paymentsInTransactions: false,
+      });
+      await db.insert(debtPayments).values({
+        id: crypto.randomUUID(), userId, debtId: debt.id, amount: "100.00", paidAt: "2026-06-09",
+      });
+      const rows = withFee("Date,Amount,Fee,Notes\n2026-06-09,-100.00,2.00,Card");
+      await importAnswering(b.id, b.bank.id, rows, [], { 2: { transferAccountId: card.id } });
+      assert.equal((await transfersOf(b.id))[0].amount, "100.00");
+    });
+
+    it("does not match a transfer the account's balance leaves out", async () => {
+      const b = await books();
+      const late = await accountsService.create(b.id, {
+        name: "Late", accountClass: "asset", accountType: "checking", currency: "GBP", openingBalance: 0, openingDate: "2026-06-10",
+      });
+      await accountsService.createTransfer(b.id, {
+        fromAccountId: b.bank.id, toAccountId: late.id, amount: 100, date: "2026-06-09",
+      });
+      const rows = withFee("Date,Amount,Fee\n2026-06-10,100.00,2.00");
+      await assert.rejects(importAnswering(b.id, late.id, rows, ["transfer"]), /Late opened on 10\/06\/2026/);
+      assert.equal((await txService.list(b.id)).length, 0);
     });
 
     it("takes a fee off money received once, for the balance and for the rate", async () => {
