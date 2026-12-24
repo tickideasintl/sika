@@ -162,7 +162,7 @@ today; it is a position, not a measured market finding.)*
   linked transfers that never enter income/expense/giving reports, statement
   reconciliation, and account balances included in net worth. A transaction can be
   changed to a transfer unless something relies on it, such as recorded VAT, a client, a
-  recurring payment, or a reconciled balance that would move. Historical
+  project, a recurring payment, or a reconciled balance that would move. Historical
   transactions remain explicitly unassigned until the user places them.
 - Categories: 10 default expense, 8 default giving, 8 default income, plus custom,
   color-coded, per workspace.

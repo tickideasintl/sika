@@ -29,6 +29,9 @@ All notable changes to Sika will be documented in this file.
   statement. The client page lists their projects separately
 - A cost with payments on it cannot be removed until they are moved, and VAT cannot be
   turned off while a project price uses it
+- A payment on a project cannot be changed to a transfer until it is taken off the
+  project. A transfer cannot be deleted while its fee is on one. Matching a
+  file row to a payment already on a project keeps it there
 - Workspace exports include projects and are now version 8
 
 ### Importing transfers
