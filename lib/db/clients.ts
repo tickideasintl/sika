@@ -2,6 +2,8 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
+  invoicePayments,
+  invoices,
   recurringMoneySettlements,
   recurringMoneyOccurrences,
   recurringOutgoings,
@@ -111,6 +113,23 @@ function countVatChecks(
   };
 }
 
+/**
+ * Money paid back to clients for credit notes you sent. It left for the client, but it is
+ * theirs, so it is never billed to them.
+ */
+async function loadRefundIds(workspaceId: string) {
+  const rows = await db
+    .select({ id: invoicePayments.transactionId })
+    .from(invoicePayments)
+    .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
+    .where(and(
+      eq(invoicePayments.workspaceId, workspaceId),
+      eq(invoices.direction, "sent"),
+      isNotNull(invoices.creditsInvoiceId),
+    ));
+  return new Set(rows.map(({ id }) => id));
+}
+
 // ─── Service functions ───────────────────────────────────────────────────────
 
 /** List clients in a workspace, optionally only active ones. */
@@ -156,7 +175,7 @@ export async function listWithRollups(
 
   const ids = rows.map((row) => row.id);
 
-  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace]] = await Promise.all([
+  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace], refundIds] = await Promise.all([
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
@@ -231,6 +250,7 @@ export async function listWithRollups(
       .select({ vatStartDate: workspaces.vatStartDate })
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId)),
+    loadRefundIds(workspaceId),
   ]);
 
   // Group settlements by occurrence so a split-settled bill counts its fixed
@@ -269,6 +289,12 @@ export async function listWithRollups(
     // carry a clientId, so income tagged to a client must always count toward
     // Received even when it settles a recurring income occurrence.
     if (row.type === "expense" && settledTransactionIds.has(row.id)) continue;
+    if (row.type === "expense" && refundIds.has(row.id)) {
+      append(payments, row.clientId, {
+        amountPaid: Number(row.amount), rebillMode: "none", rebillAmount: null, vatPaid: amountOrNull(row.vatAmount),
+      });
+      continue;
+    }
     // `giving` is not a client relationship; it is deliberately ignored rather
     // than folded into either side.
     const target =
@@ -378,7 +404,7 @@ export async function getStatementData(
     throw new Error("Client not found or unauthorized");
   }
 
-  const [settlementRows, serviceRows, taggedRows, allSettlementRows] = await Promise.all([
+  const [settlementRows, serviceRows, taggedRows, allSettlementRows, refundIds] = await Promise.all([
     db
       .select({
         occurrenceId: recurringMoneyOccurrences.id,
@@ -451,6 +477,7 @@ export async function getStatementData(
       .select({ transactionId: recurringMoneySettlements.transactionId })
       .from(recurringMoneySettlements)
       .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
+    loadRefundIds(workspaceId),
   ]);
 
   const today = getCurrentUtcDate();
@@ -560,9 +587,10 @@ export async function getStatementData(
     if (tx.type === "expense" && settledTransactionIds.has(tx.id)) continue;
     if (tx.type === "expense") {
       const amount = Number(tx.amount);
+      const isRefund = refundIds.has(tx.id);
       const bill = billFor({
         amountPaid: amount,
-        rebillMode: "at_cost",
+        rebillMode: isRefund ? "none" : "at_cost",
         rebillAmount: null,
         vatPaid: amountOrNull(tx.vatAmount),
         vat: { vatMode: tx.vatMode, vatRateBasisPoints: tx.vatRateBasisPoints },
@@ -577,7 +605,7 @@ export async function getStatementData(
         charge: bill.total,
         vat: bill.vat,
         payment: 0,
-        note: tx.notes?.trim() ? tx.category : null,
+        note: isRefund ? "Refund" : tx.notes?.trim() ? tx.category : null,
       });
     } else if (tx.type === "income") {
       const amount = Number(tx.amount);

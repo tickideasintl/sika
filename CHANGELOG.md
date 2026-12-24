@@ -45,6 +45,9 @@ All notable changes to Sika will be documented in this file.
 - Record a credit note against an invoice you sent or received, and match it to the refund
   if money goes back. Its VAT comes off on the day of the refund, or on the credit note's
   own date if no money moves. Credit notes can never take off more than the invoice
+- A refund you match to a credit note is never billed to the client you tagged it to. **A
+  credit note does not lower what a client owes for costs you bill them,** because those
+  figures and the PDF statement follow the costs and the payments, not invoices
 - A supplier's invoice still unpaid after 6 months says that you may have to pay back the
   VAT you reclaimed. This changes no figure, so ask your accountant
 - **An invoice and its payment count twice until you match them.** Sika warns you when

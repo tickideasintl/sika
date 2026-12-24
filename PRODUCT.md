@@ -148,6 +148,8 @@ today; it is a position, not a measured market finding.)*
   never by more than its total or its VAT, and takes its VAT off when each refund matched to
   it moved, or on its own date for any part with no refund. A supplier's invoice unpaid
   after six months says that its VAT may have to be paid back, which no figure includes.
+  Invoices and credit notes never change what a client owes for costs billed to them. A
+  refund matched to a credit note is money out for that client, and is never billed back.
   VAT in money received before a sent invoice counts the day it arrived, and a payment
   with no invoice counts the day it moved. Sika warns when an invoice and a payment look
   like the same sale and are not matched. It never makes, sends, or chases invoices, and
