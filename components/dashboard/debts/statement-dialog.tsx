@@ -9,6 +9,7 @@ import { formatCurrency } from "@/lib/utils";
 import type { DebtStatementImportField, DebtStatementImportPreview } from "@/lib/debt-statement-import";
 import { getReconciledPaymentShortfall, getStatementPaymentEvidence } from "@/lib/debt-statement-payments";
 import type { ApiDebtPayment, ApiStatementDraft, DebtType } from "@/types";
+import { PaymentsInTransactionsField } from "@/components/dashboard/debts/payments-in-transactions-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,6 +45,8 @@ import {
 interface StatementDialogProps {
   debtId: string;
   debtType: DebtType;
+  /** The debt's own setting, offered again when a statement is imported. */
+  paymentsInTransactions: boolean;
   draft: ApiStatementDraft | null;
   imported: DebtStatementImportPreview | null;
   existingPeriodEnds: string[];
@@ -126,6 +129,7 @@ function emptyBucket(): BucketForm {
 export function StatementDialog({
   debtId,
   debtType,
+  paymentsInTransactions,
   draft,
   imported,
   existingPeriodEnds,
@@ -137,6 +141,7 @@ export function StatementDialog({
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [recordStatementPayment, setRecordStatementPayment] = useState(true);
+  const [alreadyInTransactions, setAlreadyInTransactions] = useState(paymentsInTransactions);
   const [showMore, setShowMore] = useState(Boolean(imported && !imported.fields.statementDate));
 
   const isRevolving = debtType === "credit_card" || debtType === "overdraft";
@@ -352,6 +357,8 @@ export function StatementDialog({
           notes: form.notes || null,
           paymentEvidence: preview?.paymentEvidence ?? undefined,
           recordStatementPayment: Boolean(preview?.missingPayment && recordStatementPayment),
+          paymentsInTransactions:
+            alreadyInTransactions === paymentsInTransactions ? undefined : alreadyInTransactions,
         }),
       });
 
@@ -790,6 +797,15 @@ export function StatementDialog({
             </div>
           )}
 
+          {imported && (
+            <PaymentsInTransactionsField
+              id="st-payments-in-transactions"
+              debtType={debtType}
+              checked={alreadyInTransactions}
+              onChange={setAlreadyInTransactions}
+            />
+          )}
+
           <button
             type="button"
             onClick={() => setShowMore((v) => !v)}
@@ -904,7 +920,7 @@ export function StatementDialog({
                 />
                 {imported && (
                   <p className="text-[11.5px] text-muted-foreground">
-                    Any payments, credits, credit limit or standalone APR shown here are notes only. Import does not update the debt or record payments.
+                    Any payments, credits, credit limit or standalone APR shown here are notes only.
                   </p>
                 )}
               </div>

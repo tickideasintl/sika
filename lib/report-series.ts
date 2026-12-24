@@ -1,3 +1,5 @@
+import { addUtcMonths } from "@/lib/db/helpers";
+
 export interface MonthlyTrend {
   month: string;
   income: number;
@@ -58,4 +60,22 @@ export function buildMonthlySeries(
   }
 
   return series;
+}
+
+/**
+ * Spending per month of the reported period, counting only the part since the
+ * user's first record. Months run from the start day, so a trailing twelve
+ * months is twelve and not the thirteen calendar months it touches; a month that
+ * has begun counts as one.
+ */
+export function averageMonthlySpend(
+  totalExpenses: number,
+  period: { startDate: string; endDate: string },
+  firstRecordDate: string | null,
+) {
+  const start =
+    firstRecordDate && firstRecordDate > period.startDate ? firstRecordDate : period.startDate;
+  let months = 1;
+  while (addUtcMonths(start, months) <= period.endDate) months++;
+  return totalExpenses / months;
 }

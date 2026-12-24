@@ -1,6 +1,7 @@
 "use client";
 
 import type { ApiFinancialAccount, DebtType } from "@/types";
+import { PaymentsInTransactionsField } from "@/components/dashboard/debts/payments-in-transactions-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -34,6 +35,7 @@ export interface DebtFormData {
   startDate: string;
   endDate: string;
   notes: string;
+  paymentsInTransactions: boolean;
 }
 
 interface DebtFormFieldsProps {
@@ -243,6 +245,13 @@ export function DebtFormFields({
           />
         </div>
       </div>
+
+      <PaymentsInTransactionsField
+        id="debt-payments-in-transactions"
+        debtType={formData.debtType}
+        checked={formData.paymentsInTransactions}
+        onChange={(paymentsInTransactions) => onChange({ paymentsInTransactions })}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="debt-notes">Notes (optional)</Label>

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lte, min, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, min, ne, not, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   transactions,
@@ -103,13 +103,18 @@ export interface AnalyticsResult {
   };
   /** Always 0: Recurring money settles only through Transactions. */
   outgoingPaymentsTotal: number;
-  /** Debt payments logged this period (included in totalExpenses) */
+  /** The day this workspace's records begin, or null when it has none. */
+  firstRecordDate: string | null;
+  /**
+   * Debt payments logged this period and included in totalExpenses. Leaves out
+   * debts whose payments the user says are already in their transactions.
+   */
   debtPaymentsTotal: number;
   /**
    * Interest and fees charged on statements closing this period.
    *
-   * Deliberately NOT part of totalExpenses: the debt payment is already counted
-   * as the expense and the interest is inside it. This is the cost of carrying
+   * Deliberately NOT part of totalExpenses: the debt payment, or the transactions
+   * that already record it, is the expense and the interest is inside it. This is the cost of carrying
    * the debt, reported on its own line.
    */
   costOfBorrowing: CostOfBorrowing;
@@ -127,6 +132,18 @@ interface TotalsSummary {
   totalGivings: number;
   totalIncome: number;
   transactionCount: number;
+}
+
+/**
+ * Debt payments that count as spending. Everything here that turns a payment
+ * into an expense must use this, so a debt whose payments are already recorded
+ * as transactions is left out of every figure and not just some.
+ */
+function countedDebtPayments(workspaceId: string) {
+  return and(
+    eq(debtsCredits.workspaceId, workspaceId),
+    eq(debtsCredits.paymentsInTransactions, false),
+  );
 }
 
 async function getTotalsForRange(
@@ -170,7 +187,7 @@ async function getTotalsForRange(
     .innerJoin(debtsCredits, eq(debtPayments.debtId, debtsCredits.id))
     .where(
       and(
-        eq(debtsCredits.workspaceId, workspaceId),
+        countedDebtPayments(workspaceId),
         gte(debtPayments.paidAt, range.startDate),
         lte(debtPayments.paidAt, range.endDate),
       ),
@@ -210,7 +227,7 @@ async function getFirstRecordDate(workspaceId: string): Promise<string | null> {
       .select({ date: min(debtPayments.paidAt) })
       .from(debtPayments)
       .innerJoin(debtsCredits, eq(debtPayments.debtId, debtsCredits.id))
-      .where(eq(debtsCredits.workspaceId, workspaceId)),
+      .where(countedDebtPayments(workspaceId)),
   ]);
 
   return [transaction.date, payment.date].filter((date) => date !== null).sort()[0] ?? null;
@@ -218,6 +235,13 @@ async function getFirstRecordDate(workspaceId: string): Promise<string | null> {
 
 const HISTORY_MONTHS = 3;
 const CASH_ACCOUNT_TYPES = ["checking", "savings", "cash"] as const;
+
+/**
+ * Debts that no purchase is ever charged to, so "already in my transactions" can
+ * only mean the payments themselves. On a card it can also mean the purchases,
+ * which says nothing about whether the payment has left the bank balance.
+ */
+const PAYMENT_ONLY_DEBT_TYPES = ["loan", "mortgage"] as const;
 
 /** Completed calendar months that begin on or after `firstDate`, up to `limit`. */
 function monthsOfHistory(firstDate: string, today: string, limit: number) {
@@ -311,7 +335,8 @@ async function getSpendingPrediction(
  * the balances cannot be trusted to show the whole picture: no cash account,
  * no completed month of balances, more than one currency, transactions left off
  * every account, or debt payments, which carry no account and so may or may not
- * be in a balance.
+ * be in a balance. Loan and mortgage payments the user says are already in their
+ * transactions are in the balance, so those do not hold it back.
  */
 async function getRunway(workspaceId: string, today: string): Promise<Runway | null> {
   const accounts = await db
@@ -354,6 +379,12 @@ async function getRunway(workspaceId: string, today: string): Promise<Runway | n
       .where(
         and(
           eq(debtsCredits.workspaceId, workspaceId),
+          not(
+            and(
+              eq(debtsCredits.paymentsInTransactions, true),
+              inArray(debtsCredits.debtType, [...PAYMENT_ONLY_DEBT_TYPES]),
+            )!,
+          ),
           gte(debtPayments.paidAt, range.startDate),
           lte(debtPayments.paidAt, today),
         ),
@@ -448,7 +479,8 @@ async function getCommittedMonthlyExpenses(
  *
  * Now also includes:
  * - Logged outgoing payments as expenses (category: "Recurring Outgoings" or their outgoing category)
- * - Debt payments as expenses (category: "Debt Payments")
+ * - Debt payments as expenses (category: "Debt Payments"), except for debts whose
+ *   payments are already in the user's transactions
  * - Cost of borrowing (statement interest + fees), reported beside expenses, never inside them
  */
 export async function getAnalytics(
@@ -540,7 +572,7 @@ export async function getAnalytics(
     .innerJoin(debtsCredits, eq(debtPayments.debtId, debtsCredits.id))
     .where(
       and(
-        eq(debtsCredits.workspaceId, workspaceId),
+        countedDebtPayments(workspaceId),
         gte(debtPayments.paidAt, range.startDate),
         lte(debtPayments.paidAt, range.endDate),
       ),
@@ -680,6 +712,7 @@ export async function getAnalytics(
       netBalanceChange: compare(netBalance, previousNetBalance),
       transactionCountChange: compare(transactionCount, previousTotals.transactionCount),
     },
+    firstRecordDate,
     outgoingPaymentsTotal,
     debtPaymentsTotal,
     costOfBorrowing,

@@ -1,0 +1,1 @@
+ALTER TABLE "debts_credits" ADD COLUMN "payments_in_transactions" boolean DEFAULT false NOT NULL;

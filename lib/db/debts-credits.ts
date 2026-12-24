@@ -35,6 +35,7 @@ export interface CreateInput {
   startDate?: string | null;
   endDate?: string | null;
   notes?: string | null;
+  paymentsInTransactions?: boolean;
 }
 
 export interface UpdateInput {
@@ -52,6 +53,7 @@ export interface UpdateInput {
   startDate?: string | null;
   endDate?: string | null;
   notes?: string | null;
+  paymentsInTransactions?: boolean;
   isActive?: boolean;
 }
 
@@ -235,6 +237,7 @@ export async function create(workspaceId: string, input: CreateInput) {
         startDate: input.startDate ?? null,
         endDate: input.endDate ?? null,
         notes: input.notes ?? null,
+        paymentsInTransactions: validInput.paymentsInTransactions ?? false,
         isActive: true,
         createdAt: now,
         updatedAt: now,
@@ -294,6 +297,9 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       ...(input.startDate !== undefined && { startDate: input.startDate }),
       ...(input.endDate !== undefined && { endDate: input.endDate }),
       ...(input.notes !== undefined && { notes: input.notes }),
+      ...(validInput.paymentsInTransactions !== undefined && {
+        paymentsInTransactions: validInput.paymentsInTransactions,
+      }),
       ...(input.isActive !== undefined && { isActive: input.isActive }),
       updatedAt: new Date(),
     })

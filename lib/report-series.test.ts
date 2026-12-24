@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildMonthlySeries, buildReportChartAxis } from "./report-series";
+import { averageMonthlySpend, buildMonthlySeries, buildReportChartAxis } from "./report-series";
 
 describe("buildMonthlySeries", () => {
   it("covers custom ranges longer than 36 months without truncation", () => {
@@ -67,5 +67,31 @@ describe("buildReportChartAxis", () => {
       series.find((point) => point[dataKey] === lastKey),
       { key: "2026-11", label: "Nov", expenses: 42.35, givings: 12.75, income: 82.5, isCurrent: true },
     );
+  });
+});
+
+describe("averageMonthlySpend", () => {
+  const year = { startDate: "2025-12-25", endDate: "2026-12-24" };
+
+  it("leaves out months before the first record", () => {
+    assert.equal(averageMonthlySpend(10_500, year, "2026-08-01"), 2_100);
+    assert.equal(averageMonthlySpend(900, year, "2026-12-20"), 900);
+  });
+
+  it("divides a full period by its own length", () => {
+    assert.equal(averageMonthlySpend(12_000, year, "2024-03-10"), 1_000);
+    assert.equal(
+      averageMonthlySpend(3_000, { startDate: "2026-09-25", endDate: "2026-12-24" }, "2024-03-10"),
+      1_000,
+    );
+    assert.equal(
+      averageMonthlySpend(700, { startDate: "2026-12-18", endDate: "2026-12-24" }, "2024-03-10"),
+      700,
+    );
+  });
+
+  it("is zero without records or before the first one", () => {
+    assert.equal(averageMonthlySpend(0, year, null), 0);
+    assert.equal(averageMonthlySpend(0, year, "2027-01-01"), 0);
   });
 });

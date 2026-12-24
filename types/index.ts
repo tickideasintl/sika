@@ -434,6 +434,8 @@ export interface ApiDebtCredit {
   start_date: string | null
   end_date: string | null
   notes: string | null
+  /** Reports leave this debt's payments out: transactions already record the spending. */
+  payments_in_transactions: boolean
   is_active: boolean
   created_at: string | null
   updated_at: string | null

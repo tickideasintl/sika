@@ -76,6 +76,7 @@ function emptyForm(): DebtFormData {
     startDate: "",
     endDate: "",
     notes: "",
+    paymentsInTransactions: false,
   };
 }
 
@@ -198,6 +199,7 @@ export function DebtsCreditsManagement() {
       startDate: formData.startDate || null,
       endDate: formData.endDate || null,
       notes: formData.notes || null,
+      paymentsInTransactions: formData.paymentsInTransactions,
     };
   };
 
@@ -285,6 +287,7 @@ export function DebtsCreditsManagement() {
       startDate: item.start_date ?? "",
       endDate: item.end_date ?? "",
       notes: item.notes ?? "",
+      paymentsInTransactions: item.payments_in_transactions,
     });
     setIsEditOpen(true);
   };

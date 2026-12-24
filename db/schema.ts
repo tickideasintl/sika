@@ -1282,6 +1282,9 @@ export const debtsCredits = pgTable(
     startDate: date("start_date", { mode: "string" }), // when the loan/credit started
     endDate: date("end_date", { mode: "string" }), // expected payoff date
     notes: text("notes"),
+    // The user's word that these payments, or the purchases they settle, are
+    // already recorded as transactions. Reports then leave the payments out.
+    paymentsInTransactions: boolean("payments_in_transactions").notNull().default(false),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

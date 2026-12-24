@@ -645,6 +645,7 @@ export const debtCreditCreateSchema = z.object({
   startDate: dateStringSchema.nullish(),
   endDate: dateStringSchema.nullish(),
   notes: z.string().nullish(),
+  paymentsInTransactions: z.boolean().optional(),
 });
 
 export const debtCreditUpdateSchema = z
@@ -663,6 +664,7 @@ export const debtCreditUpdateSchema = z
     startDate: dateStringSchema.nullish(),
     endDate: dateStringSchema.nullish(),
     notes: z.string().nullish(),
+    paymentsInTransactions: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
   .refine(
@@ -745,6 +747,7 @@ export const debtStatementCreateSchema = z
       interestAdjustment: z.number().min(0),
     }).optional(),
     recordStatementPayment: z.boolean().optional(),
+    paymentsInTransactions: z.boolean().optional(),
   })
   .refine((d) => d.periodEnd >= d.periodStart, {
     message: "period end must not be before period start",

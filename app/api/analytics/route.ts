@@ -57,6 +57,7 @@ export async function GET(request: NextRequest) {
       previousPeriod: result.previousPeriod,
       comparisonMode: result.comparisonMode,
       comparisons: result.comparisons,
+      firstRecordDate: result.firstRecordDate,
       outgoingPaymentsTotal: result.outgoingPaymentsTotal,
       debtPaymentsTotal: result.debtPaymentsTotal,
       costOfBorrowing: result.costOfBorrowing,
