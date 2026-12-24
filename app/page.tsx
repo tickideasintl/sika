@@ -4,6 +4,7 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { LoginForm } from "@/app/auth/login/login-form";
 import { isAuthenticated } from "@/lib/auth-server";
 import { sanitizeCallbackUrl } from "@/lib/auth-redirect";
+import { emailNotificationsConfigured } from "@/lib/email-notifications";
 import { getRegistrationState } from "@/lib/registration";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function Home({
 
   return (
     <AuthShell>
-      <LoginForm callbackUrl={safeCallbackUrl} />
+      <LoginForm callbackUrl={safeCallbackUrl} canEmailReset={emailNotificationsConfigured()} />
 
       {registrationState === "available" && (
         <p className="mt-7 text-[13.5px] text-muted-foreground">

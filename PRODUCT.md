@@ -104,8 +104,9 @@ today; it is a position, not a measured market finding.)*
 
 - Email/password auth (Better Auth); no admin tier — the first account is an ordinary
   user. Creating it requires the operator's server-only `SIKA_SETUP_TOKEN`. Further
-  people join a workspace by invitation, as members. There is no password change or
-  reset screen.
+  people join a workspace by invitation, as members. Members change their own password
+  in Settings. A forgotten password is reset by an emailed link when SMTP is configured,
+  or by the operator with `node reset-password.mjs <email>` in the container.
 - Workspaces: `personal` and `business` types, multiple allowed, per-workspace currency.
   Isolation of the books is the workspace, not the owner. Members sign in as themselves
   and the server checks their role on each workspace request, but the rows they add are

@@ -29,7 +29,7 @@ interface EmailConfiguration {
   siteUrl: string;
 }
 
-function deliveryConfiguration(): EmailConfiguration {
+export function deliveryConfiguration(): EmailConfiguration {
   const smtpUrl = process.env.SMTP_URL?.trim();
   const from = process.env.SMTP_FROM?.trim();
   const siteUrl = getPublicUrl();
@@ -102,7 +102,7 @@ interface EmailMessage {
 
 type EmailSender = (message: EmailMessage) => Promise<unknown>;
 
-function escapeHtml(value: string) {
+export function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
     "<": "&lt;",

@@ -9,6 +9,7 @@ import { TransactionRulesManagement } from "@/components/dashboard/transaction-r
 import { PushNotificationSettings } from "@/components/dashboard/push-notification-settings";
 import { EmailNotificationSettings } from "@/components/dashboard/email-notification-settings";
 import { BackupStatusSettings } from "@/components/dashboard/backup-status-settings";
+import { PasswordSettings } from "@/components/dashboard/password-settings";
 import { WorkspaceMembersSettings } from "@/components/dashboard/workspace-members-settings";
 
 const sections: SettingsSection[] = [
@@ -20,6 +21,7 @@ const sections: SettingsSection[] = [
   { id: "notifications", label: "Notifications" },
   { id: "ai-provider", label: "AI provider" },
   { id: "workspace-members", label: "Workspace members" },
+  { id: "password", label: "Password" },
   { id: "data-resilience", label: "Data resilience" },
 ];
 
@@ -107,6 +109,10 @@ export default function SettingsPage() {
 
           <section id="workspace-members" tabIndex={-1} className="scroll-mt-6">
             <WorkspaceMembersSettings />
+          </section>
+
+          <section id="password" tabIndex={-1} className="scroll-mt-6">
+            <PasswordSettings />
           </section>
 
           <section id="data-resilience" tabIndex={-1} className="scroll-mt-6">
