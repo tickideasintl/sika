@@ -263,7 +263,7 @@ function buildWhere(workspaceId: string, filters: ListFilters) {
   return and(...conditions);
 }
 
-// Imported rows share a date and a creation time, so only the id makes the order total.
+// Imported rows can share a date and a creation time, so only the id makes the order total.
 const newestFirst = [desc(transactions.date), desc(transactions.createdAt), desc(transactions.id)];
 
 // ─── Service functions ───────────────────────────────────────────────────────

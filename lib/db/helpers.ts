@@ -51,13 +51,18 @@ export function addUtcMonths(date: string, months: number) {
   );
 }
 
-/**
- * The monthly cycles ending on `endDate`: one from `trailingMonths(today, 1)`,
- * three from `trailingMonths(today, 3)`. Unlike a run of 30 days, each cycle
- * holds a monthly payday or bill exactly once.
- */
-export function trailingMonths(endDate: string, months: number): DateRange {
+/** The `months` whole months ending on `endDate`. */
+function trailingMonths(endDate: string, months: number): DateRange {
   return { startDate: addUtcDays(addUtcMonths(endDate, -months), 1), endDate };
+}
+
+/**
+ * The last `months` calendar months to have finished before `today`. Use these
+ * for monthly averages: a rolling month can hold two month-end paydays, or none.
+ */
+export function completedMonths(today: string, months: number): DateRange {
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  return { startDate: addUtcMonths(thisMonth, -months), endDate: addUtcDays(thisMonth, -1) };
 }
 
 /** Calendar days a range covers, counting both ends. */

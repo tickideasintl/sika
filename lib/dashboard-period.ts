@@ -1,5 +1,5 @@
 import { localDateString } from "@/lib/civil-date";
-import { getDateRange, trailingMonths } from "@/lib/db/helpers";
+import { completedMonths, getDateRange } from "@/lib/db/helpers";
 import type { DateRange } from "@/lib/db/helpers";
 
 export type DashboardPeriod = "week" | "month" | "quarter" | "year";
@@ -36,9 +36,9 @@ export function dashboardDateRange(period: DashboardPeriod, now?: Date): DateRan
   return getDateRange(period, undefined, localDateString(now));
 }
 
-/** One monthly cycle ending today, so a monthly payday falls in it exactly once. */
-export function trailingMonthRange(now?: Date): DateRange {
-  return trailingMonths(localDateString(now), 1);
+/** The calendar month before the viewer's current one. */
+export function lastMonthRange(now?: Date): DateRange {
+  return completedMonths(localDateString(now), 1);
 }
 
 /** Budgets of the matching grain that cover the viewer's current date. */

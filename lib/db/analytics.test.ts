@@ -1,11 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  completedMonths,
   countDays,
   getComparisonDateRange,
   getDateRange,
   getPreviousDateRange,
-  trailingMonths,
 } from "./helpers";
 import type { Period } from "./helpers";
 
@@ -113,19 +113,17 @@ describe("getDateRange", () => {
   });
 });
 
-describe("trailingMonths", () => {
-  it("holds a monthly date once per month, including after a short month", () => {
-    assert.deepStrictEqual(trailingMonths("2026-01-27", 1), {
-      startDate: "2025-12-28",
-      endDate: "2026-01-27",
-    });
-    assert.deepStrictEqual(trailingMonths("2026-03-31", 1), {
-      startDate: "2026-03-01",
-      endDate: "2026-03-31",
-    });
-    assert.deepStrictEqual(trailingMonths("2026-02-15", 3), {
-      startDate: "2025-11-16",
-      endDate: "2026-02-15",
+describe("completedMonths", () => {
+  it("covers whole calendar months before the current one, whatever today is", () => {
+    for (const today of ["2026-03-01", "2026-03-30", "2026-03-31"]) {
+      assert.deepStrictEqual(completedMonths(today, 1), {
+        startDate: "2026-02-01",
+        endDate: "2026-02-28",
+      });
+    }
+    assert.deepStrictEqual(completedMonths("2026-02-15", 3), {
+      startDate: "2025-11-01",
+      endDate: "2026-01-31",
     });
   });
 });

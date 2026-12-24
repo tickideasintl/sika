@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { users, workspaces } from "@/db/schema";
+import { transactions, users, workspaces } from "@/db/schema";
 import { getAnalytics } from "./analytics";
 import * as budgetsService from "./budgets";
 import * as debtStatementsService from "./debt-statements";
@@ -10,15 +10,17 @@ import * as debtsService from "./debts-credits";
 import * as accountsService from "./financial-accounts";
 import {
   addUtcDays,
-  addUtcMonths,
+  completedMonths,
   countDays,
   formatUtcDate,
-  trailingMonths,
 } from "./helpers";
 import * as documentsService from "./transaction-documents";
 import * as transactionsService from "./transactions";
 
 const today = formatUtcDate(new Date());
+const monthStart = (monthsAgo: number) =>
+  monthsAgo === 0 ? `${today.slice(0, 7)}-01` : completedMonths(today, monthsAgo).startDate;
+const monthEnd = (monthsAgo: number) => addUtcDays(monthStart(monthsAgo - 1), -1);
 
 async function withWorkspace(run: (workspaceId: string) => Promise<void>) {
   const userId = crypto.randomUUID();
@@ -85,57 +87,85 @@ describe(
     describe("days of runway", () => {
       it("divides the cash on hand by the pace it has been falling, giving included", async () => {
         await withWorkspace(async (workspaceId) => {
-          const account = await openAccount(workspaceId, 4000, addUtcMonths(today, -6));
-          for (const monthsAgo of [0, 1, 2]) {
-            const date = addUtcMonths(today, -monthsAgo);
-            await add(workspaceId, "income", 1000, date, account.id);
-            await add(workspaceId, "expense", 1200, date, account.id);
-            await add(workspaceId, "giving", 100, date, account.id);
+          const account = await openAccount(workspaceId, 4000, monthStart(6));
+          for (const monthsAgo of [1, 2, 3]) {
+            await add(workspaceId, "income", 1000, monthEnd(monthsAgo), account.id);
+            await add(workspaceId, "expense", 1200, monthStart(monthsAgo), account.id);
+            await add(workspaceId, "giving", 100, monthEnd(monthsAgo), account.id);
           }
+          await add(workspaceId, "expense", 100, monthStart(0), account.id);
 
           const { runway } = await prediction(workspaceId);
-          const days = countDays(trailingMonths(today, 3));
-          // 4000 less three months of 300 leaves 3100, still falling by 900 in those months.
-          assert.deepEqual(runway, { days: Math.floor((3100 * days) / 900), basisMonths: 3 });
-          assert.ok(runway!.days! > 300 && runway!.days! < 320);
+          const days = countDays(completedMonths(today, 3));
+          // Three months of 300 and this month's 100 leave 3000. The pace is 900 over those months.
+          assert.deepEqual(runway, { days: Math.floor((3000 * days) / 900), basisMonths: 3 });
+          assert.ok(runway!.days! > 290 && runway!.days! < 310);
         });
       });
 
       it("does not count down when cash is holding steady or growing", async () => {
         await withWorkspace(async (workspaceId) => {
-          const checking = await openAccount(workspaceId, 1000, addUtcMonths(today, -6));
-          const savings = await openAccount(workspaceId, 0, addUtcMonths(today, -6), "savings");
+          const checking = await openAccount(workspaceId, 1000, monthStart(6));
+          const savings = await openAccount(workspaceId, 0, monthStart(6), "savings");
           await accountsService.createTransfer(workspaceId, {
             fromAccountId: checking.id,
             toAccountId: savings.id,
             amount: 600,
-            date: addUtcDays(today, -3),
+            date: monthStart(1),
           });
 
           assert.deepEqual((await prediction(workspaceId)).runway, { days: null, basisMonths: 3 });
         });
       });
 
-      it("is withheld without a cash balance or a month of history", async () => {
+      it("is withheld without a cash balance or a full month of history", async () => {
         await withWorkspace(async (workspaceId) => {
-          await add(workspaceId, "expense", 500, addUtcMonths(today, -2));
+          await add(workspaceId, "expense", 500, monthStart(2));
           assert.equal((await prediction(workspaceId)).runway, null, "no account");
 
-          await openAccount(workspaceId, 250000, addUtcMonths(today, -6), "other");
+          await openAccount(workspaceId, 250000, monthStart(6), "other");
           assert.equal((await prediction(workspaceId)).runway, null, "no cash account");
 
-          await openAccount(workspaceId, 5000, addUtcDays(today, -10));
-          assert.equal((await prediction(workspaceId)).runway, null, "ten days of history");
+          await openAccount(workspaceId, 5000, monthStart(0));
+          assert.equal((await prediction(workspaceId)).runway, null, "opened this month");
+        });
+      });
+
+      it("leaves out accounts that are not open yet and never adds two currencies", async () => {
+        await withWorkspace(async (workspaceId) => {
+          const checking = await openAccount(workspaceId, 1200, monthStart(3));
+          for (const monthsAgo of [1, 2, 3]) {
+            await add(workspaceId, "expense", 300, monthStart(monthsAgo), checking.id);
+          }
+          const expected = {
+            days: Math.floor((300 * countDays(completedMonths(today, 3))) / 900),
+            basisMonths: 3,
+          };
+          assert.deepEqual((await prediction(workspaceId)).runway, expected);
+
+          await openAccount(workspaceId, 3000, addUtcDays(today, 30), "savings");
+          assert.deepEqual((await prediction(workspaceId)).runway, expected);
+
+          await db.update(workspaces).set({ currency: "JPY" }).where(eq(workspaces.id, workspaceId));
+          await accountsService.create(workspaceId, {
+            name: "Yen",
+            accountClass: "asset",
+            accountType: "savings",
+            currency: "JPY",
+            openingBalance: 30000,
+            openingDate: monthStart(1),
+          });
+          assert.equal((await prediction(workspaceId)).runway, null);
         });
       });
 
       it("is withheld when money may be missing from the balance", async () => {
         await withWorkspace(async (workspaceId) => {
-          const account = await openAccount(workspaceId, 5000, addUtcMonths(today, -6));
-          await add(workspaceId, "expense", 300, addUtcDays(today, -5), account.id);
+          const account = await openAccount(workspaceId, 5000, monthStart(6));
+          await add(workspaceId, "expense", 300, monthEnd(1), account.id);
           assert.notEqual((await prediction(workspaceId)).runway, null);
 
-          const unassigned = await add(workspaceId, "expense", 900, addUtcDays(today, -4));
+          const unassigned = await add(workspaceId, "expense", 900, today);
           assert.equal((await prediction(workspaceId)).runway, null, "unassigned transaction");
           await transactionsService.remove(workspaceId, unassigned.id);
 
@@ -146,7 +176,7 @@ describe(
           });
           await debtStatementsService.createPayment(workspaceId, debt.id, {
             amount: 200,
-            paidAt: addUtcDays(today, -4),
+            paidAt: today,
           });
           assert.equal((await prediction(workspaceId)).runway, null, "debt payment");
         });
@@ -154,27 +184,29 @@ describe(
     });
 
     describe("spending trend", () => {
-      it("reports no trend during a user's first month", async () => {
+      it("reports nothing until a user has a full month of records", async () => {
         await withWorkspace(async (workspaceId) => {
-          await add(workspaceId, "income", 2000, addUtcDays(today, -9));
-          await add(workspaceId, "expense", 900, addUtcDays(today, -8));
+          await add(workspaceId, "income", 2000, addUtcDays(monthStart(1), 5));
+          await add(workspaceId, "expense", 900, today);
 
           const result = await prediction(workspaceId);
           assert.equal(result.trendDirection, null);
+          assert.equal(result.projectedMonthlyExpenses, null);
+          assert.equal(result.projectedMonthlyIncome, null);
           assert.match(result.insight, /Not enough history/);
-          assert.equal(result.projectedMonthlyExpenses, 900);
-          assert.equal(result.projectedMonthlyIncome, 2000);
         });
       });
 
       it("averages only the months a newer user has records for", async () => {
         await withWorkspace(async (workspaceId) => {
-          // The first record opens the month before the latest one.
-          await add(workspaceId, "income", 2000, trailingMonths(addUtcMonths(today, -1), 1).startDate);
-          await add(workspaceId, "expense", 900, addUtcMonths(today, -1));
-          await add(workspaceId, "income", 2000, addUtcDays(today, -1));
-          await add(workspaceId, "expense", 900, today);
+          await add(workspaceId, "income", 2000, monthStart(1));
+          await add(workspaceId, "expense", 900, monthEnd(1));
+          const single = await prediction(workspaceId);
+          assert.equal(single.trendDirection, null);
+          assert.equal(single.projectedMonthlyExpenses, 900);
 
+          await add(workspaceId, "income", 2000, monthStart(2));
+          await add(workspaceId, "expense", 900, monthEnd(2));
           const result = await prediction(workspaceId);
           assert.equal(result.trendDirection, "stable");
           assert.equal(result.projectedMonthlyExpenses, 900);
@@ -182,12 +214,23 @@ describe(
         });
       });
 
+      it("counts one payday a month when pay lands on the last day", async () => {
+        await withWorkspace(async (workspaceId) => {
+          for (const monthsAgo of [1, 2, 3, 4, 5]) {
+            await add(workspaceId, "income", 2000, monthEnd(monthsAgo));
+          }
+          const result = await prediction(workspaceId);
+          assert.equal(result.projectedMonthlyIncome, 2000);
+          assert.equal(result.trendDirection, "stable");
+        });
+      });
+
       it("reports higher spending on every report period, not only short ones", async () => {
         await withWorkspace(async (workspaceId) => {
-          for (const monthsAgo of [1, 2, 3, 4, 5, 6, 7]) {
-            await add(workspaceId, "expense", 500, addUtcMonths(today, -monthsAgo));
+          for (const monthsAgo of [2, 3, 4, 5, 6, 7]) {
+            await add(workspaceId, "expense", 500, monthEnd(monthsAgo));
           }
-          await add(workspaceId, "expense", 1500, today);
+          await add(workspaceId, "expense", 1500, monthEnd(1));
 
           for (const period of ["weekly", "monthly", "yearly"] as const) {
             const { spendingPrediction } = await getAnalytics(workspaceId, period);
@@ -265,6 +308,11 @@ describe(
           externalId: `row-${index}`,
         }));
         await transactionsService.importRows(workspaceId, null, rows);
+        // Import stamps rows one by one, so make every row tie.
+        await db
+          .update(transactions)
+          .set({ createdAt: new Date("2026-12-01T12:00:00Z") })
+          .where(eq(transactions.workspaceId, workspaceId));
 
         const readPages = async (readPage: (page: number) => Promise<{ rows: { id: string }[] }>) => {
           const ids: string[] = [];

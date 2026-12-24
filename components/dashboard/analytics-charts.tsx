@@ -45,8 +45,8 @@ interface SafeToSpendBreakdown {
 }
 
 interface SpendingPrediction {
-  projectedMonthlyExpenses: number;
-  projectedMonthlyIncome: number;
+  projectedMonthlyExpenses: number | null;
+  projectedMonthlyIncome: number | null;
   runway: { days: number | null; basisMonths: number } | null;
   trendDirection: "improving" | "stable" | "declining" | null;
   insight: string;
@@ -415,7 +415,8 @@ export function AnalyticsCharts() {
     return <p className="text-sm text-muted-foreground">No report data available.</p>;
   }
 
-  const { runway, trendDirection } = analytics.spendingPrediction;
+  const { projectedMonthlyIncome, projectedMonthlyExpenses, runway, trendDirection } =
+    analytics.spendingPrediction;
 
   return (
     <div className="space-y-6">
@@ -642,17 +643,21 @@ export function AnalyticsCharts() {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col">
-            <SummaryRow
-              label="Projected monthly income"
-              value={formatCurrency(analytics.spendingPrediction.projectedMonthlyIncome)}
-              tone="text-income"
-            />
-            <SummaryRow
-              label="Projected monthly expenses"
-              value={formatCurrency(analytics.spendingPrediction.projectedMonthlyExpenses)}
-              tone="text-expense"
-              last={!runway && !trendDirection}
-            />
+            {projectedMonthlyIncome !== null && (
+              <SummaryRow
+                label="Projected monthly income"
+                value={formatCurrency(projectedMonthlyIncome)}
+                tone="text-income"
+              />
+            )}
+            {projectedMonthlyExpenses !== null && (
+              <SummaryRow
+                label="Projected monthly expenses"
+                value={formatCurrency(projectedMonthlyExpenses)}
+                tone="text-expense"
+                last={!runway && !trendDirection}
+              />
+            )}
             {runway && (
               <SummaryRow
                 label="Days of runway"
@@ -665,7 +670,7 @@ export function AnalyticsCharts() {
                 hint={
                   <p className="mt-1 text-xs text-muted-foreground">
                     Cash accounts, at the pace of the last{" "}
-                    {runway.basisMonths === 1 ? "month" : `${runway.basisMonths} months`}
+                    {runway.basisMonths === 1 ? "full month" : `${runway.basisMonths} full months`}
                   </p>
                 }
                 last={!trendDirection}
@@ -678,7 +683,7 @@ export function AnalyticsCharts() {
                 tone={trendDirection === "declining" ? "text-expense" : undefined}
                 hint={
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Last month against the months before it
+                    Last full month against the months before it
                   </p>
                 }
                 last

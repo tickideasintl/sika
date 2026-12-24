@@ -18,12 +18,11 @@ import {
 } from "./validation";
 import {
   addUtcDays,
-  addUtcMonths,
+  completedMonths,
   countDays,
   formatUtcDate,
   getComparisonDateRange,
   getDateRange,
-  trailingMonths,
 } from "./helpers";
 import type { ComparisonMode, Period, DateRange } from "./helpers";
 
@@ -55,16 +54,17 @@ export interface MonthlyTrend {
 export interface Runway {
   /** Null when cash is not running down. */
   days: number | null;
-  /** Whole months of balance history the pace is measured over. */
+  /** Completed months of balance history the pace is measured over. */
   basisMonths: number;
 }
 
 export interface SpendingPrediction {
-  projectedMonthlyExpenses: number;
-  projectedMonthlyIncome: number;
+  /** Null until the first completed month of records. */
+  projectedMonthlyExpenses: number | null;
+  projectedMonthlyIncome: number | null;
   /** Null when the records cannot support a figure. */
   runway: Runway | null;
-  /** Null until there is a whole month of records before the latest one. */
+  /** Null until there are two completed months of records to compare. */
   trendDirection: "improving" | "stable" | "declining" | null;
   insight: string;
 }
@@ -219,51 +219,60 @@ async function getFirstRecordDate(workspaceId: string): Promise<string | null> {
 const HISTORY_MONTHS = 3;
 const CASH_ACCOUNT_TYPES = ["checking", "savings", "cash"] as const;
 
-/** Whole months up to `endDate` that begin on or after `firstDate`, at most three. */
-function monthsOfHistory(firstDate: string, endDate: string) {
-  let months = HISTORY_MONTHS;
-  while (months > 0 && trailingMonths(endDate, months).startDate < firstDate) months--;
+/** Completed calendar months that begin on or after `firstDate`, up to `limit`. */
+function monthsOfHistory(firstDate: string, today: string, limit: number) {
+  let months = limit;
+  while (months > 0 && completedMonths(today, months).startDate < firstDate) months--;
   return months;
 }
 
 /**
- * Compare the last month with up to three before it, whatever period the report
- * shows. Only whole months the workspace has records for join the baseline, and
- * without one there is no trend to report.
+ * Compare the last completed month with up to three before it, whatever period
+ * the report shows. Only months the workspace has records for take part, so a
+ * new workspace gets no projection, then a projection, then a trend.
  */
 async function getSpendingPrediction(
   workspaceId: string,
   firstRecordDate: string | null,
   today: string,
 ): Promise<SpendingPrediction> {
-  const baselineEnd = addUtcMonths(today, -1);
-  const baselineMonths = firstRecordDate ? monthsOfHistory(firstRecordDate, baselineEnd) : 0;
-
-  const [recent, runway] = await Promise.all([
-    getTotalsForRange(workspaceId, trailingMonths(today, 1)),
-    getRunway(workspaceId, today),
-  ]);
-
-  if (baselineMonths === 0) {
+  const runway = await getRunway(workspaceId, today);
+  const months = firstRecordDate
+    ? monthsOfHistory(firstRecordDate, today, HISTORY_MONTHS + 1)
+    : 0;
+  if (months === 0) {
     return {
-      projectedMonthlyExpenses: recent.totalExpenses,
-      projectedMonthlyIncome: recent.totalIncome,
+      projectedMonthlyExpenses: null,
+      projectedMonthlyIncome: null,
       runway,
       trendDirection: null,
-      insight: "Not enough history yet to compare your spending with earlier months.",
+      insight: "Not enough history yet. Projections start after your first full month.",
+    };
+  }
+
+  const latestRange = completedMonths(today, 1);
+  const latest = await getTotalsForRange(workspaceId, latestRange);
+  const baselineMonths = months - 1;
+  if (baselineMonths === 0) {
+    return {
+      projectedMonthlyExpenses: latest.totalExpenses,
+      projectedMonthlyIncome: latest.totalIncome,
+      runway,
+      trendDirection: null,
+      insight: "Based on last month alone. A trend needs one more full month.",
     };
   }
 
   const baseline = await getTotalsForRange(
     workspaceId,
-    trailingMonths(baselineEnd, baselineMonths),
+    completedMonths(latestRange.startDate, baselineMonths),
   );
   const baselineIncome = baseline.totalIncome / baselineMonths;
   const baselineExpenses = baseline.totalExpenses / baselineMonths;
 
   // Blend the latest month with the baseline (70% latest, 30% baseline)
-  const projectedMonthlyIncome = recent.totalIncome * 0.7 + baselineIncome * 0.3;
-  const projectedMonthlyExpenses = recent.totalExpenses * 0.7 + baselineExpenses * 0.3;
+  const projectedMonthlyIncome = latest.totalIncome * 0.7 + baselineIncome * 0.3;
+  const projectedMonthlyExpenses = latest.totalExpenses * 0.7 + baselineExpenses * 0.3;
 
   const incomeTrend = projectedMonthlyIncome / baselineIncome;
   const expenseTrend = projectedMonthlyExpenses / baselineExpenses;
@@ -300,8 +309,9 @@ async function getSpendingPrediction(
  * Both halves come from account balances, so giving and card payments count and
  * a payment also logged against a debt is not counted twice. Returns null when
  * the balances cannot be trusted to show the whole picture: no cash account,
- * under a month of balances, transactions left off every account, or debt
- * payments, which carry no account and so may or may not be in a balance.
+ * no completed month of balances, more than one currency, transactions left off
+ * every account, or debt payments, which carry no account and so may or may not
+ * be in a balance.
  */
 async function getRunway(workspaceId: string, today: string): Promise<Runway | null> {
   const accounts = await db
@@ -312,14 +322,16 @@ async function getRunway(workspaceId: string, today: string): Promise<Runway | n
         eq(financialAccounts.workspaceId, workspaceId),
         eq(financialAccounts.accountClass, "asset"),
         inArray(financialAccounts.accountType, [...CASH_ACCOUNT_TYPES]),
+        lte(financialAccounts.openingDate, today),
       ),
     );
   if (!accounts.some((account) => account.isActive)) return null;
+  if (new Set(accounts.map((account) => account.currency)).size > 1) return null;
 
   const firstOpening = accounts.map((account) => account.openingDate).sort()[0];
-  const basisMonths = monthsOfHistory(firstOpening, today);
+  const basisMonths = monthsOfHistory(firstOpening, today, HISTORY_MONTHS);
   if (basisMonths === 0) return null;
-  const range = trailingMonths(today, basisMonths);
+  const range = completedMonths(today, basisMonths);
 
   const [[unassigned], [debtPayment]] = await Promise.all([
     db
@@ -354,11 +366,12 @@ async function getRunway(workspaceId: string, today: string): Promise<Runway | n
     accounts.map(async (account) => ({
       isActive: account.isActive,
       before: await balanceAt(account, addUtcDays(range.startDate, -1)),
+      after: await balanceAt(account, range.endDate),
       now: await balanceAt(account, today),
     })),
   );
   const available = balances.reduce((sum, { isActive, now }) => sum + (isActive ? now : 0), 0);
-  const fall = balances.reduce((sum, { before, now }) => sum + before - now, 0);
+  const fall = balances.reduce((sum, { before, after }) => sum + before - after, 0);
 
   return {
     days: fall < 0.01 ? null : Math.max(0, Math.floor((available * countDays(range)) / fall)),

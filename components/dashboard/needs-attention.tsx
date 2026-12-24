@@ -159,7 +159,7 @@ export function NeedsAttention({ period }: { period: DashboardPeriod }) {
     for (const budget of budgetsData?.budgets ?? []) {
       // Giving near its target is progress, not arrears. Expense warnings
       // already live on the budgets band — only an overrun needs this list.
-      if (!budget.is_active || budget.type !== "expense") continue;
+      if (budget.type !== "expense") continue;
       if (budget.status !== "exceeded") continue;
 
       result.push({
