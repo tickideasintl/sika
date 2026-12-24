@@ -8,10 +8,11 @@ import { GET as listTransactions, POST } from "@/app/api/transactions/route";
 import { GET as findHmrc } from "@/app/api/vat/possible-hmrc-payment/route";
 import { GET as readVat } from "@/app/api/vat/route";
 import { PUT as putWorkspace } from "@/app/api/workspaces/[id]/route";
+import { PUT as putCurrency } from "@/app/api/workspaces/[id]/currency/route";
 import { PUT as putVat } from "@/app/api/workspaces/[id]/vat/route";
 import { GET as listWorkspaces } from "@/app/api/workspaces/route";
 import { db } from "@/db/client";
-import { transactions, users, workspaceMemberships } from "@/db/schema";
+import { financialAccounts, transactions, users, workspaceMemberships } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { statementCsv, statementHtml } from "@/lib/transaction-statement";
 import { getAnalytics } from "./analytics";
@@ -99,6 +100,29 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
         assert.equal(refused.status, 409);
       }
       assert.equal((await answer(await putWorkspace(request("PUT", { name: "Renamed" }), params(id)))).status, 200);
+    });
+
+    it("keeps the workspace in pounds, with or without money records", async () => {
+      const id = await books();
+      const relabel = async (currency: string) => answer(await putCurrency(request("PUT", { currency }), params(id)));
+      const change = async () => answer(await putWorkspace(request("PUT", { currency: "USD" }), params(id)));
+      for (const amount of [null, 12]) {
+        if (amount) await ledger.create(id, { ...paid, amount, vatAmount: 2 });
+        for (const refused of [await relabel("USD"), await change()]) {
+          assert.equal(refused.status, 409);
+          assert.match(refused.body.error, /VAT is turned on here, so this workspace has to stay in pounds/);
+        }
+      }
+      const account = await accounts.create(id, {
+        name: "Bank", accountClass: "asset", accountType: "checking", currency: "GBP", openingBalance: 0, openingDate: START,
+      });
+      await db.update(financialAccounts).set({ currency: "USD" }).where(eq(financialAccounts.id, account.id));
+      assert.equal((await relabel("GBP")).status, 200, "accounts left behind can still be put right");
+      assert.equal((await accounts.getById(id, account.id)).currency, "GBP");
+
+      const off = await books({ vat: false });
+      assert.equal((await answer(await putCurrency(request("PUT", { currency: "USD" }), params(off)))).status, 200);
+      assert.equal((await settings(off, { startDate: START, openingBalance: 0 })).status, 400);
     });
 
     it("keeps a start date and an opening amount in either direction", async () => {

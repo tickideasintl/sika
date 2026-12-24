@@ -103,6 +103,10 @@ export function calendarQuarterStart(date: string): string {
   return `${date.slice(0, 4)}-${String(month - ((month - 1) % 3)).padStart(2, "0")}-01`;
 }
 
+/** Why a workspace with VAT on cannot change currency, for the server and the settings to say alike. */
+export const VAT_KEEPS_POUNDS =
+  "VAT is turned on here, so this workspace has to stay in pounds. The owner can turn VAT off in Settings until a payment has VAT recorded.";
+
 /** VAT is offered only to businesses kept in pounds. */
 export function canUseVat(workspace: { type: string; currency: string }): boolean {
   return workspace.type === "business" && workspace.currency === "GBP";

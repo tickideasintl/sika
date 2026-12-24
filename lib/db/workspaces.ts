@@ -2,8 +2,8 @@ import { and, eq, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { workspaceMemberships, workspaces } from "@/db/schema";
 import { userIdSchema, idSchema, workspaceCreateSchema, workspaceIdSchema, workspaceUpdateSchema } from "./validation";
-import { lockWorkspaceLedger } from "./ledger-lock";
 import { assertWorkspaceFitsVat } from "./vat";
+import { assertCurrencyCanChange, lockOwnedWorkspace } from "./workspace-currency";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -216,25 +216,19 @@ export async function create(userId: string, input: CreateInput) {
   });
 }
 
-/** Update a workspace. */
+/** Update a workspace. Its currency can only change while it holds no money records. */
 export async function update(userId: string, id: string, input: UpdateInput) {
   userIdSchema.parse(userId);
   idSchema.parse(id);
   const validInput = workspaceUpdateSchema.parse(input);
 
   return db.transaction(async (tx) => {
-    await lockWorkspaceLedger(tx, id);
-    const [existing] = await tx
-      .select()
-      .from(workspaces)
-      .where(and(eq(workspaces.id, id), eq(workspaces.userId, userId)))
-      .limit(1);
-    if (!existing) throw new Error("Workspace not found or unauthorized");
-    if (existing.vatStartDate) {
-      assertWorkspaceFitsVat({
-        type: validInput.type ?? existing.type,
-        currency: validInput.currency ?? existing.currency,
-      });
+    const existing = await lockOwnedWorkspace(tx, userId, id);
+    if (validInput.currency !== undefined && validInput.currency !== existing.currency) {
+      await assertCurrencyCanChange(tx, existing, validInput.currency);
+    }
+    if (existing.vatStartDate && validInput.type !== undefined) {
+      assertWorkspaceFitsVat({ type: validInput.type, currency: existing.currency });
     }
 
     const [row] = await tx

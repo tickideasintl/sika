@@ -45,11 +45,42 @@ All notable changes to Sika will be documented in this file.
   fee, and rate. In CSV files they come after the existing columns. Workspace exports
   include the same details
 
+### Currency safety
+
+- **A workspace's currency is now fixed once it holds money records.** Changing it
+  never converted anything: it only relabelled past amounts, and left accounts and
+  giving reserves in the old currency. First-time setup still lets you choose
+- If the wrong currency was chosen, the workspace owner can use **Settings →
+  Currency → Correct the currency label**. No amounts are converted. The workspace,
+  its accounts, and its giving reserves change together
+- A currency that payments here were already sent or received in cannot become the
+  workspace's own. Change those payments first
+- A workspace with VAT turned on has to stay in pounds, so its currency label cannot
+  be corrected to another one
+- If you changed a workspace's currency in an earlier version, some accounts or
+  giving reserves may still carry the old one. Settings → Currency tells you, and
+  the same action puts them right. Until then, Sika refuses transfers between
+  accounts with different currencies and imports into the ones left behind
+- New workspaces can only use a currency from Sika's list. Existing workspaces keep
+  the currency they have
+- OFX, QFX, CAMT.053, and CSV rows in another currency are refused instead of being
+  recorded as if they were in yours. So are debt statements in another currency.
+  When a file does not say which currency it uses, the review screen tells you how
+  it will be read
+- Amounts with more than one possible meaning, such as `-1.234,56`, are refused
+  instead of misread. Amounts written `12.50-` or `12.50 DR` are now read as money
+  out
+- **Worth checking:** if you have imported files in another currency, or with decimal
+  commas, those transactions may hold wrong amounts. Sika cannot tell which ones, so
+  compare them with the original files
+
 ### Fixed
 
 - Amounts in currencies usually written without two decimal places, such as yen and
   dinars, now show the same two decimals everywhere. Some screens hid part of the
   amount
+- Messages shown while a dialog is open, such as why an import failed, now appear in
+  front of it. They were blurred behind it
 
 ## [1.1.0] - 2026-12-24
 

@@ -522,12 +522,15 @@ export async function importRows(
   workspaceId: string,
   accountId: string | null,
   rows: ImportInput[],
+  /** The currency the rows were read in. */
+  currency?: string,
 ) {
   const candidates = await validateImport(workspaceId, accountId, rows);
   const result = await recurringMoneyOccurrences.importTransactions(workspaceId, {
     mode: "commit",
     accountId,
     candidates,
+    currency,
   });
   return {
     importedIds: result.importedIds,

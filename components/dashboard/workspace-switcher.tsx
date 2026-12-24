@@ -1,10 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useWorkspace } from "@/contexts/workspace-context";
+import { useApiQuery } from "@/hooks/use-api";
+import { useToast } from "@/hooks/use-toast";
 import { Building2, ChevronsUpDown, Plus, User, Check } from "lucide-react";
-import { SUPPORTED_CURRENCIES } from "@/lib/currency";
+import { currencyChoices, currencyLabel, SUPPORTED_CURRENCIES } from "@/lib/currency";
 import { cn } from "@/lib/utils";
+import type { ApiCurrencyStatus } from "@/types";
 
 function WorkspaceIcon({ type }: { type: string }) {
   return type === "business" ? (
@@ -35,6 +39,11 @@ export function WorkspaceSwitcher({
   const [newCurrency, setNewCurrency] = useState("GBP");
   const [creating, setCreating] = useState(false);
   const [savingCurrency, setSavingCurrency] = useState(false);
+  const { toast } = useToast();
+  const isOwner = activeWorkspace?.role === "owner";
+  const { data: currencyStatus, refresh: refreshCurrencyStatus } = useApiQuery<ApiCurrencyStatus>(
+    isOpen && isOwner ? `/api/workspaces/${activeWorkspace.id}/currency` : null,
+  );
 
   if (loading || !activeWorkspace) return null;
 
@@ -64,6 +73,13 @@ export function WorkspaceSwitcher({
     setSavingCurrency(true);
     try {
       await updateWorkspace(activeWorkspace.id, { currency });
+    } catch (error) {
+      toast({
+        title: "Currency not changed",
+        description: error instanceof Error ? error.message : "Failed to change the currency",
+        variant: "destructive",
+      });
+      refreshCurrencyStatus();
     } finally {
       setSavingCurrency(false);
     }
@@ -133,21 +149,40 @@ export function WorkspaceSwitcher({
               </p>
 
               <div className="px-2 py-2">
-                <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Currency
-                </label>
-                <select
-                  value={activeWorkspace.currency}
-                  onChange={(e) => void handleCurrencyChange(e.target.value)}
-                  disabled={savingCurrency}
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  {SUPPORTED_CURRENCIES.map((currency) => (
-                    <option key={currency.code} value={currency.code}>
-                      {currency.code} · {currency.label}
-                    </option>
-                  ))}
-                </select>
+                </p>
+                {currencyStatus?.locked === false ? (
+                  <select
+                    aria-label="Workspace currency"
+                    value={activeWorkspace.currency}
+                    onChange={(e) => void handleCurrencyChange(e.target.value)}
+                    disabled={savingCurrency}
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  >
+                    {currencyChoices(activeWorkspace.currency).map((currency) => (
+                      <option key={currency.code} value={currency.code}>
+                        {currency.code} · {currency.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-sm">
+                    {currencyLabel(activeWorkspace.currency)}
+                  </p>
+                )}
+                {currencyStatus?.locked && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Fixed, because this workspace holds money records. If it was chosen by mistake,{" "}
+                    <Link
+                      href="/dashboard/settings#currency"
+                      onClick={() => setIsOpen(false)}
+                      className="underline underline-offset-2 hover:text-foreground"
+                    >
+                      correct the label in Settings
+                    </Link>.
+                  </p>
+                )}
               </div>
 
               {workspaces.map((ws) => (

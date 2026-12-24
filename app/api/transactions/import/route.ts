@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
+import { getImportCurrency, WorkspaceCurrencyError } from "@/lib/db/workspace-currency";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   analyzeTransactionImport,
   detectTransactionImportFormat,
+  foreignCurrencyMessage,
   type TransactionImportField,
   type TransactionImportMapping,
   UNMAPPED_IMPORT_COLUMN,
@@ -42,6 +44,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No transaction file provided" }, { status: 400 });
     }
 
+    const reviewedCurrency = formData.get("currency");
+    const currency = await getImportCurrency(
+      workspaceId,
+      accountId,
+      typeof reviewedCurrency === "string" ? reviewedCurrency : null,
+    );
+
     const text = await file.text();
     const format = detectTransactionImportFormat(file.name, text);
     const mapping: TransactionImportMapping = {
@@ -58,8 +67,8 @@ export async function POST(request: NextRequest) {
     };
 
     const analysis = format === "csv"
-      ? analyzeTransactionImport(text, mapping)
-      : analyzeStructuredTransactionImport(text, format);
+      ? analyzeTransactionImport(text, mapping, currency)
+      : analyzeStructuredTransactionImport(text, format, currency);
 
     if (analysis.missingRequiredMappings.length > 0) {
       return NextResponse.json(
@@ -71,7 +80,7 @@ export async function POST(request: NextRequest) {
     if (analysis.validRows.length === 0) {
       return NextResponse.json(
         {
-          error: "No valid rows found to import",
+          error: foreignCurrencyMessage(analysis, currency) ?? "No valid rows found to import",
           invalid_rows: analysis.previewRows.filter((row) => !row.valid).slice(0, 10),
         },
         { status: 400 },
@@ -99,6 +108,7 @@ export async function POST(request: NextRequest) {
       workspaceId,
       accountId,
       analysis.validRows,
+      currency,
     );
     return NextResponse.json({
       imported: result.importedIds.length,
@@ -112,6 +122,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (error instanceof WorkspaceCurrencyError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
 
     return NextResponse.json(

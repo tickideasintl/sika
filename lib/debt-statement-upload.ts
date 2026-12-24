@@ -1,4 +1,5 @@
 import { extractText, getDocumentProxy } from "unpdf";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { parseDebtStatement } from "@/lib/debt-statement-import";
 
 export const MAX_STATEMENT_FILE_SIZE = 5 * 1024 * 1024;
@@ -28,7 +29,7 @@ async function readPdf(bytes: Uint8Array) {
   }
 }
 
-export async function previewDebtStatementFile(file: FormDataEntryValue | null) {
+export async function previewDebtStatementFile(file: FormDataEntryValue | null, currency: string = DEFAULT_CURRENCY) {
   if (!(file instanceof File) || !file.size) {
     throw new DebtStatementUploadError("Choose a statement file to import.");
   }
@@ -56,7 +57,12 @@ export async function previewDebtStatementFile(file: FormDataEntryValue | null) 
     throw new DebtStatementUploadError("Upload a readable statement export for a single billing period.");
   }
 
-  const preview = parseDebtStatement(text);
+  const preview = parseDebtStatement(text, currency);
+  if (preview.currency.foreign) {
+    throw new DebtStatementUploadError(
+      `This statement is in ${preview.currency.foreign}, but this workspace is in ${currency}. Sika does not convert amounts, so it cannot be imported here.`,
+    );
+  }
   if (preview.multiplePeriods) {
     throw new DebtStatementUploadError("Upload a statement for just one billing period.");
   }

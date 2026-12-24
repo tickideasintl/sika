@@ -12,6 +12,7 @@ import { BackupStatusSettings } from "@/components/dashboard/backup-status-setti
 import { PasswordSettings } from "@/components/dashboard/password-settings";
 import { VatIncludedNote } from "@/components/dashboard/vat/vat-included-note";
 import { VatSettings } from "@/components/dashboard/vat/vat-settings";
+import { WorkspaceCurrencySettings } from "@/components/dashboard/workspace-currency-settings";
 import { WorkspaceMembersSettings } from "@/components/dashboard/workspace-members-settings";
 
 const sections: SettingsSection[] = [
@@ -22,6 +23,7 @@ const sections: SettingsSection[] = [
   { id: "transaction-rules", label: "Transaction rules" },
   { id: "notifications", label: "Notifications" },
   { id: "ai-provider", label: "AI provider" },
+  { id: "currency", label: "Currency" },
   { id: "vat", label: "VAT" },
   { id: "workspace-members", label: "Workspace members" },
   { id: "password", label: "Password" },
@@ -109,6 +111,10 @@ export default function SettingsPage() {
 
           <section id="ai-provider" tabIndex={-1} className="scroll-mt-6">
             <AIProviderSettings />
+          </section>
+
+          <section id="currency" tabIndex={-1} className="scroll-mt-6">
+            <WorkspaceCurrencySettings />
           </section>
 
           <VatSettings />

@@ -1,4 +1,5 @@
 import { requireAuth } from "@/lib/auth-server";
+import { WorkspaceCurrencyError } from "@/lib/db/workspace-currency";
 import * as wsService from "@/lib/db/workspaces";
 import { VatError } from "@/lib/vat";
 import { NextRequest, NextResponse } from "next/server";
@@ -68,7 +69,7 @@ export async function PUT(
         { status: 400 },
       );
     }
-    if (error instanceof VatError) {
+    if (error instanceof WorkspaceCurrencyError || error instanceof VatError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     if (error instanceof Error && error.message.includes("not found")) {

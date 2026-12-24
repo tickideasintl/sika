@@ -51,3 +51,46 @@ describe("debt statement upload preview", () => {
     ], "statement.txt")), /just one billing period/);
   });
 });
+
+describe("debt statement currency", () => {
+  const upload = (text: string, currency: string) => previewDebtStatementFile(new File([text], "statement.txt"), currency);
+  const statement = (balance: string, extra = "") =>
+    `Statement date: 28 October 2026\n${extra}Previous balance: ${balance}\nMinimum payment: 25.00`;
+
+  it("refuses a statement that names another currency", async () => {
+    for (const text of [
+      statement("1,000.00", "Currency: USD\n"),
+      statement("1,000.00", "All amounts are shown in US dollars.\n"),
+      statement("$1,000.00"),
+      statement("USD 1,000.00"),
+      statement("1,000.00 EUR"),
+      "Statement date: 28 October 2026\nNew balance (USD): 1,000.00",
+      "statement_date,currency,opening_balance,closing_balance\n2026-10-28,USD,1000.00,1200.00",
+    ]) {
+      await assert.rejects(upload(text, "GBP"), /This statement is in .+, but this workspace is in GBP/, text);
+    }
+    await assert.rejects(upload(statement("£1,000.00"), "USD"), /in GBP, but this workspace is in USD/);
+    for (const text of ["New balance (£): 1,000.00", "Previous balance:\n£1,000.00", "Previous balance\n£1,000.00", "New balance (£):\n1,000.00"]) {
+      await assert.rejects(upload(text, "USD"), /in GBP, but this workspace is in USD/, text);
+    }
+  });
+
+  it("accepts purchases made abroad on a statement in the home currency", async () => {
+    const preview = await upload(`${statement("£1,000.00")}
+12 Oct 2026 AMAZON.COM USD 25.00 @ 1.27 £19.69
+Currency conversion fee: £2.00
+Amounts in euros are converted at our exchange rate`, "GBP");
+    assert.equal(preview.fields.openingBalance, 1000);
+    assert.deepEqual(preview.currency, { foreign: null, stated: true });
+  });
+
+  it("says when the statement names no currency", async () => {
+    assert.deepEqual((await upload(statement("1,000.00"), "GBP")).currency, { foreign: null, stated: false });
+  });
+
+  it("leaves out a balance grouped with spaces or apostrophes instead of reading its first digits", async () => {
+    for (const balance of ["1 234.56", "1'234.56", "1.234,56"]) {
+      assert.equal((await upload(statement(balance), "GBP")).fields.openingBalance, undefined, balance);
+    }
+  });
+});
