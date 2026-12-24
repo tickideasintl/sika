@@ -22,9 +22,9 @@ import { settle } from "@/lib/recurring-money-occurrences";
 const WISE_HEADER = '"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees","Exchange To Amount"';
 const WISE = `${WISE_HEADER}
 TRANSFER-2,10-06-2026,"10-06-2026 09:30:00.000",-396.46,GBP,Sent money to Shenzhen Supplier,INV-7,3.54,GBP,USD,1.26800,,Shenzhen Supplier,,,,,,,2.14,500.00
-TRANSFER-1,09-06-2026,"09-06-2026 14:02:11.000",400.00,GBP,Received money from B Buobu,,400.00,,,,B Buobu,,,,,,,,0.00,`;
+TRANSFER-1,09-06-2026,"09-06-2026 14:02:11.000",400.00,GBP,Received money from A Example,,400.00,,,,A Example,,,,,,,,0.00,`;
 const REVOLUT = `Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
-TOPUP,Current,2026-06-09 14:02:11,2026-06-09 14:02:12,Payment from B Buobu,400.00,0.00,GBP,COMPLETED,400.00
+TOPUP,Current,2026-06-09 14:02:11,2026-06-09 14:02:12,Payment from A Example,400.00,0.00,GBP,COMPLETED,400.00
 CARD_PAYMENT,Current,2026-06-10 08:00:00,,Declined shop,-20.00,0.00,GBP,REVERTED,
 TRANSFER,Current,2026-06-10 09:30:00,2026-06-10 09:31:00,To Shenzhen Supplier,-394.32,2.14,GBP,COMPLETED,3.54`;
 const BANK = "Date,Amount,Notes\n09/06/2026,-400.00,TOP UP";
