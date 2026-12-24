@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
@@ -6,7 +6,9 @@ import {
   givingRecipients,
   recurringMoneyAmountChanges,
   recurringMoneyOccurrences,
+  recurringMoneySettlements,
   recurringOutgoings,
+  transactions,
 } from "@/db/schema";
 import {
   assertRebillShape,
@@ -29,7 +31,7 @@ import {
   workspaceIdSchema,
 } from "./validation";
 import { ownerUserId } from "./workspaces";
-import type { LedgerReader } from "./ledger-lock";
+import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -85,6 +87,26 @@ export interface AmountChangeInput {
 
 function genId() {
   return crypto.randomUUID();
+}
+
+/** Billing the outgoing to a client counts its payments there, and a project already counts its own. */
+async function assertNotPaidFromProject(executor: LedgerReader, workspaceId: string, id: string) {
+  const [payment] = await executor
+    .select({ id: transactions.id })
+    .from(recurringMoneySettlements)
+    .innerJoin(recurringMoneyOccurrences, eq(recurringMoneyOccurrences.id, recurringMoneySettlements.occurrenceId))
+    .innerJoin(transactions, eq(transactions.id, recurringMoneySettlements.transactionId))
+    .where(and(
+      eq(recurringMoneyOccurrences.workspaceId, workspaceId),
+      eq(recurringMoneyOccurrences.recurringMoneyId, id),
+      isNotNull(transactions.projectId),
+    ))
+    .limit(1);
+  if (payment) {
+    throw new RecurringMoneyShapeError(
+      "A payment for this outgoing is on a project. Take it off the project before billing the outgoing to a client",
+    );
+  }
 }
 
 async function assertRecurringMoneyShape(
@@ -544,6 +566,9 @@ export async function update(
   if (expectedType) ownership.push(eq(recurringOutgoings.type, expectedType));
 
   return db.transaction(async (tx) => {
+    // A payment can join a project while its outgoing is being billed to a
+    // client. Both wait for the ledger, so whichever is second sees the first.
+    if (input.clientId !== undefined || input.rebillMode !== undefined) await lockWorkspaceLedger(tx, workspaceId);
     // Occurrence materialisation takes the same row lock, so a schedule edit
     // cannot race the snapshot that deliberate settlement records.
     const [existing] = await tx
@@ -630,6 +655,7 @@ export async function update(
     // changes, while leaving historical fixed-price snapshots untouched when
     // only rebillAmount changes on an existing fixed schedule.
     if (rebillModeOrClientChanged) {
+      if (clientId) await assertNotPaidFromProject(tx, workspaceId, id);
       await tx
         .update(recurringMoneyOccurrences)
         .set({

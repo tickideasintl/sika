@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { useApiQuery } from "@/hooks/use-api";
+import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import { formatOriginalAmount } from "@/lib/foreign-payment";
@@ -51,10 +52,41 @@ function WorkedOut({ vat }: { vat: ApiVatPosition }) {
             <dd className="flex-none tabular-nums">{pounds(vat.owed)}</dd>
           </div>
         </dl>
-        <p className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px]">
-          Most businesses owe VAT once they send an invoice, even if the client has not paid. Sika only knows about
-          payments, so your VAT return can be higher or lower than this.
-        </p>
+        {!vat.projects && <InvoiceNote />}
+      </CardContent>
+    </Card>
+  );
+}
+
+const InvoiceNote = () => (
+  <p className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px]">
+    Most businesses owe VAT once they send an invoice, even if the client has not paid. Sika only knows about payments,
+    so your VAT return can be higher or lower than this.
+  </p>
+);
+
+function NotCountedYet({ projects }: { projects: NonNullable<ApiVatPosition["projects"]> }) {
+  const labels = usePartyLabels();
+  const rows = [
+    [`VAT your ${labels.lowerPlural} still have to pay you`, projects.to_receive],
+    ["VAT on bills you still have to pay", projects.to_reclaim],
+  ] as const;
+  return (
+    <Card>
+      <CardHeader className="flex-row items-baseline justify-between space-y-0">
+        <CardTitle as="h2">Not counted yet</CardTitle>
+        <span className="text-[12.5px] text-muted-foreground">from your projects</span>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <dl className="divide-y divide-border/60 text-sm">
+          {rows.map(([label, value]) => (
+            <div key={label} className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0">
+              <dt>{label}</dt>
+              <dd className="flex-none tabular-nums">{pounds(value)}</dd>
+            </div>
+          ))}
+        </dl>
+        <InvoiceNote />
       </CardContent>
     </Card>
   );
@@ -257,7 +289,10 @@ export function VatPage() {
             </CardContent>
           </Card>
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-[18px] xl:grid-cols-2">
-            <WorkedOut vat={vat} />
+            <div className="flex min-w-0 flex-col gap-[18px]">
+              <WorkedOut vat={vat} />
+              {vat.projects && <NotCountedYet projects={vat.projects} />}
+            </div>
             <PaymentsToCheck vat={vat} canEdit={canEdit} onChanged={refresh} />
           </div>
         </>

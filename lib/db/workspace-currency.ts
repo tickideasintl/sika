@@ -11,6 +11,8 @@ import {
   incomeAllocations,
   investments,
   loansGiven,
+  projectCosts,
+  projectProducts,
   recurringMoneyAmountChanges,
   recurringMoneyOccurrences,
   recurringOutgoings,
@@ -40,6 +42,8 @@ export const MONEY_TABLES = [
   debtsCredits,
   loansGiven,
   investments,
+  projectProducts,
+  projectCosts,
 ];
 
 async function holdsMoneyRecords(workspaceId: string, executor: LedgerReader) {
@@ -100,7 +104,7 @@ export async function getCurrencyStatus(userId: string, workspaceId: string) {
   userIdSchema.parse(userId);
   idSchema.parse(workspaceId);
   const { currency } = await getOwned(userId, workspaceId);
-  const [locked, accounts, reserves, payments] = await Promise.all([
+  const [locked, accounts, reserves, payments, prices] = await Promise.all([
     holdsMoneyRecords(workspaceId, db),
     db.selectDistinct({ currency: financialAccounts.currency }).from(financialAccounts)
       .where(and(eq(financialAccounts.workspaceId, workspaceId), ne(financialAccounts.currency, currency))),
@@ -108,14 +112,16 @@ export async function getCurrencyStatus(userId: string, workspaceId: string) {
       .where(and(eq(incomeAllocations.workspaceId, workspaceId), ne(incomeAllocations.currency, currency))),
     db.selectDistinct({ currency: transactions.originalCurrency }).from(transactions)
       .where(and(eq(transactions.workspaceId, workspaceId), isNotNull(transactions.originalCurrency))),
+    db.selectDistinct({ currency: projectCosts.plannedCurrency }).from(projectCosts)
+      .where(and(eq(projectCosts.workspaceId, workspaceId), isNotNull(projectCosts.plannedCurrency))),
   ]);
   return {
     currency,
     locked,
     /** Labels left behind when the currency could still be changed after use. */
     mismatched: [...new Set([...accounts, ...reserves].map((row) => row.currency))].sort(),
-    /** Original currencies of payments, which cannot become the workspace currency. */
-    usedInPayments: payments.map((row) => row.currency!).sort(),
+    /** Original currencies of payments and project prices, which cannot become the workspace currency. */
+    usedInPayments: [...new Set([...payments, ...prices].map((row) => row.currency!))].sort(),
   };
 }
 
@@ -139,6 +145,14 @@ export async function correctCurrencyLabel(userId: string, workspaceId: string, 
       if (payment) {
         throw new WorkspaceCurrencyError(
           `Some payments here were already sent or received in ${currency}, so the workspace cannot be in ${currency} too. Change those payments first.`,
+        );
+      }
+      const [price] = await tx.select({ id: projectCosts.id }).from(projectCosts)
+        .where(and(eq(projectCosts.workspaceId, workspaceId), eq(projectCosts.plannedCurrency, currency)))
+        .limit(1);
+      if (price) {
+        throw new WorkspaceCurrencyError(
+          `Some project prices here are in ${currency}, so the workspace cannot be in ${currency} too. Change those prices first.`,
         );
       }
     }

@@ -91,7 +91,11 @@ describe(
 
         await migrate(drizzle(client), { migrationsFolder: migrations });
 
-        assert.deepEqual(await read(), before);
+        const after = {
+          ...before,
+          transactions: before.transactions.map((row) => ({ ...row, project_id: null, project_cost_id: null })),
+        };
+        assert.deepEqual(await read(), after);
         assert.deepEqual(await transfers(), transfersBefore.map((row) => (
           { ...row, from_import_fingerprint: null, to_import_fingerprint: null })));
         const row = {
@@ -100,7 +104,7 @@ describe(
         };
         assert.deepEqual(await reviewImport("w", "bank", [row]), { ready: 0, duplicateLineNumbers: [2] });
         assert.deepEqual((await importRows("w", "bank", [row], "GBP")).importedIds, []);
-        assert.deepEqual(await read(), before);
+        assert.deepEqual(await read(), after);
       } finally {
         await client.end();
       }

@@ -324,6 +324,9 @@ export async function removeTransfer(workspaceId: string, id: string) {
         if (fee.status === "reconciled") {
           throw new Error("The fee recorded with this transfer is reconciled, so the transfer cannot be deleted");
         }
+        if (fee.projectId) {
+          throw new Error("The fee recorded with this transfer is on a project. Take it off the project first");
+        }
         if (fee.accountId) assertDateIsOpen(await assertInWorkspace(workspaceId, fee.accountId, tx), fee.date);
         await releaseReserves(tx, fee);
         await tx.delete(transactions).where(eq(transactions.id, fee.id));

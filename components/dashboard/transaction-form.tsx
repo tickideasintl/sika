@@ -23,6 +23,7 @@ import {
 } from "./foreign-payment-fields";
 import { ReceiptScanner } from "./receipt-scanner";
 import { ClientPicker, NO_CLIENT } from "./clients/client-picker";
+import { ProjectPlaceFields } from "./projects/project-place-fields";
 import {
   GivingPicker,
   NO_GIVING_DESIGNATION,
@@ -36,6 +37,7 @@ import { useVatStartDate } from "@/hooks/use-vat";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
 import { currencySymbol } from "@/lib/foreign-payment";
 import { moneyTypeTone } from "@/lib/money-type";
+import { NEW_COST, NO_PLACE, placeFields, type ProjectPlace, savedPlace } from "@/lib/project-place";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn } from "@/lib/utils";
@@ -149,13 +151,14 @@ export function TransactionForm({
     category: "",
     payee: "",
     clientId: NO_CLIENT,
+    place: NO_PLACE as ProjectPlace,
     givingRecipientId: NO_GIVING_RECIPIENT,
     givingDesignationId: NO_GIVING_DESIGNATION,
     notes: "",
     tags: "",
   });
 
-  const { foreign } = formData;
+  const { foreign, place } = formData;
   const { data: lastCurrencyData } = useApiQuery<{ currency: string | null }>(
     open && foreign ? "/api/transactions/last-original-currency" : null,
   );
@@ -200,6 +203,7 @@ export function TransactionForm({
         category: transaction.category,
         payee: transaction.payee ?? "",
         clientId: transaction.client_id ?? NO_CLIENT,
+        place: savedPlace(transaction),
         givingRecipientId: transaction.giving_recipient_id ?? NO_GIVING_RECIPIENT,
         givingDesignationId: transaction.giving_designation_id ?? NO_GIVING_DESIGNATION,
         notes: transaction.notes ?? "",
@@ -223,6 +227,7 @@ export function TransactionForm({
       category: "",
       payee: "",
       clientId: NO_CLIENT,
+      place: NO_PLACE,
       givingRecipientId: NO_GIVING_RECIPIENT,
       givingDesignationId: NO_GIVING_DESIGNATION,
       notes: "",
@@ -263,6 +268,7 @@ export function TransactionForm({
         vat: UNCHECKED_VAT,
         date: data.date || prev.date,
         type: "expense",
+        place: prev.type === "expense" ? prev.place : { ...prev.place, costId: null },
         category: scannedCategory?.name ??
           (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
         payee: data.vendor || prev.payee,
@@ -307,6 +313,12 @@ export function TransactionForm({
       return;
     }
 
+    const project = placeFields(isHmrcPayment ? NO_PLACE : place, formData.type);
+    if ("error" in project) {
+      toast({ title: "Check the project", description: project.error, variant: "destructive" });
+      return;
+    }
+
     setLoading(true);
     try {
       const payload = {
@@ -336,9 +348,10 @@ export function TransactionForm({
         // Explicit null rather than undefined so clearing the field on an edit
         // actually detaches the client instead of being read as "unchanged".
         clientId:
-          formData.type === "giving" || formData.clientId === NO_CLIENT
+          formData.type === "giving" || formData.clientId === NO_CLIENT || project.projectId
             ? null
             : formData.clientId,
+        ...project,
         givingRecipientId:
           formData.type === "giving" && formData.givingRecipientId !== NO_GIVING_RECIPIENT
             ? formData.givingRecipientId
@@ -390,6 +403,8 @@ export function TransactionForm({
           vat: UNCHECKED_VAT,
           grossIncomeAmount: "",
           payee: "",
+          // Naming the same new cost again would add it twice.
+          place: prev.place.costId === NEW_COST ? NO_PLACE : prev.place,
           notes: "",
           tags: "",
         }));
@@ -456,6 +471,7 @@ export function TransactionForm({
                               ? { ...prev.foreign, fee: "" }
                               : prev.foreign,
                             vat: option.value === "giving" ? UNCHECKED_VAT : prev.vat,
+                            place: { ...prev.place, costId: null },
                             category: "",
                             givingRecipientId: NO_GIVING_RECIPIENT,
                             givingDesignationId: NO_GIVING_DESIGNATION,
@@ -563,7 +579,7 @@ export function TransactionForm({
                 amount={homeAmount}
                 fee={foreign?.fee}
                 type={formData.type}
-                allowHmrc={!foreign && formData.clientId === NO_CLIENT}
+                allowHmrc={!foreign && formData.clientId === NO_CLIENT && !place.projectId}
               />
             )}
 
@@ -812,10 +828,19 @@ export function TransactionForm({
                     }))}
                   />
                 ) : !isHmrcPayment && (
-                  <ClientPicker
-                    value={formData.clientId}
-                    onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}
-                  />
+                  <>
+                    <ProjectPlaceFields
+                      place={place}
+                      type={formData.type}
+                      onChange={(next) => setFormData((prev) => ({ ...prev, place: next }))}
+                    />
+                    {!place.projectId && (
+                      <ClientPicker
+                        value={formData.clientId}
+                        onChange={(value) => setFormData((prev) => ({ ...prev, clientId: value }))}
+                      />
+                    )}
+                  </>
                 )}
 
                 <div className="space-y-2">

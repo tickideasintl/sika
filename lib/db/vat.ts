@@ -1,8 +1,8 @@
-import { and, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { vatOwed } from "@sika/core/vat";
 import { db } from "@/db/client";
-import { transactions, workspaces } from "@/db/schema";
+import { projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
 import { canUseVat, VatError } from "@/lib/vat";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
@@ -108,6 +108,7 @@ export async function findPossibleHmrcPayment(
       eq(transactions.amount, String(amount)),
       isNull(transactions.vatAmount),
       isNull(transactions.clientId),
+      isNull(transactions.projectId),
       isNull(transactions.originalCurrency),
     ))
     .orderBy(sql`abs(${transactions.date} - ${date}::date)`, desc(transactions.createdAt), desc(transactions.id))
@@ -119,6 +120,32 @@ export async function findPossibleHmrcPayment(
 
 const recordedVat = (workspaceId: string) =>
   and(eq(transactions.workspaceId, workspaceId), gt(transactions.vatAmount, "0"));
+
+/** Whether taking VAT away would change what a past payment or a project price comes to. */
+async function usesVat(executor: LedgerReader, workspaceId: string) {
+  const [payment] = await executor
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(recordedVat(workspaceId))
+    .limit(1);
+  if (payment) return true;
+  const [cost] = await executor
+    .select({ id: projectCosts.id })
+    .from(projectCosts)
+    .where(and(eq(projectCosts.workspaceId, workspaceId), ne(projectCosts.vatMode, "none")))
+    .limit(1);
+  if (cost) return true;
+  const [product] = await executor
+    .select({ id: projectProducts.id })
+    .from(projectProducts)
+    .where(and(
+      eq(projectProducts.workspaceId, workspaceId),
+      ne(projectProducts.vatMode, "none"),
+      isNotNull(projectProducts.unitPrice),
+    ))
+    .limit(1);
+  return product !== undefined;
+}
 
 /** VAT needs a business kept in pounds. Pass what the workspace is about to become. */
 export function assertWorkspaceFitsVat(workspace: Pick<typeof workspaces.$inferSelect, "type" | "currency">) {
@@ -148,17 +175,10 @@ export async function updateVatSettings(
 
     if (startDate) {
       assertWorkspaceFitsVat(existing);
-    } else {
-      const [recorded] = await tx
-        .select({ id: transactions.id })
-        .from(transactions)
-        .where(recordedVat(workspaceId))
-        .limit(1);
-      if (recorded) {
-        throw new VatError(
-          "VAT cannot be turned off once a payment has VAT recorded, because past figures would change without warning",
-        );
-      }
+    } else if (await usesVat(tx, workspaceId)) {
+      throw new VatError(
+        "VAT cannot be turned off once a payment has VAT recorded or a project price uses it, because past figures would change without warning",
+      );
     }
     const [row] = await tx
       .update(workspaces)
@@ -206,11 +226,7 @@ export async function getVatPosition(workspaceId: string) {
       .where(unchecked)
       .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
       .limit(UNCHECKED_LIMIT);
-    const [recorded] = await tx
-      .select({ id: transactions.id })
-      .from(transactions)
-      .where(recordedVat(workspaceId))
-      .limit(1);
+    const canTurnOff = !await usesVat(tx, workspaceId);
 
     const totals = {
       opening: toMinorUnits(workspace.opening),
@@ -229,7 +245,7 @@ export async function getVatPosition(workspaceId: string) {
       owed: fromMinorUnits(vatOwed(totals)),
       uncheckedCount,
       unchecked: rows,
-      canTurnOff: !recorded,
+      canTurnOff,
     };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

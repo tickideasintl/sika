@@ -923,7 +923,7 @@ export function createRecurringMoneyOccurrences(
           clock.now(),
         );
         const [transaction] = await tx
-          .select({ id: transactions.id, type: transactions.type })
+          .select({ id: transactions.id, type: transactions.type, projectId: transactions.projectId })
           .from(transactions)
           .where(
             and(
@@ -937,6 +937,11 @@ export function createRecurringMoneyOccurrences(
         if (transaction.type !== recorded.type) {
           throw new RecurringMoneyConstraintError(
             "Transaction type must match the Recurring money occurrence",
+          );
+        }
+        if (transaction.projectId && recorded.clientId) {
+          throw new RecurringMoneyConstraintError(
+            "This payment is on a project, and this outgoing is billed to a client, so it would count twice",
           );
         }
         const [linked] = await tx
@@ -1005,6 +1010,11 @@ export function createRecurringMoneyOccurrences(
           .limit(1);
         if (transaction?.status === "reconciled") {
           throw new RecurringMoneyConstraintError("Reconciled transactions cannot be deleted");
+        }
+        if (transaction?.projectId) {
+          throw new RecurringMoneyConstraintError(
+            "This payment is on a project, and undoing it would delete it there too. Take it off the project first",
+          );
         }
         if (transaction?.accountId) {
           const account = await assertInWorkspace(workspaceId, transaction.accountId, tx);

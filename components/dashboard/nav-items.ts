@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarDays,
   CreditCard,
+  FolderKanban,
   HandCoins,
   HeartHandshake,
   Landmark,
@@ -36,6 +37,8 @@ export interface NavItem {
   usesPartyLabel?: boolean;
   /** Listed only in workspaces with VAT turned on. */
   requiresVat?: boolean;
+  /** Listed only in business workspaces. The page itself works in both. */
+  requiresBusiness?: boolean;
 }
 
 export interface NavGroup {
@@ -88,6 +91,7 @@ export const navGroups: NavGroup[] = [
         label: "Clients",
         usesPartyLabel: true,
       },
+      { href: "/dashboard/projects", icon: FolderKanban, label: "Projects", requiresBusiness: true },
       { href: "/dashboard/giving", icon: HeartHandshake, label: "Giving" },
       { href: "/dashboard/reports", icon: BarChart3, label: "Reports", mobileTab: true },
       { href: "/dashboard/vat", icon: Percent, label: "VAT", requiresVat: true },
@@ -120,9 +124,9 @@ export const allNavItems: NavItem[] = [
   settingsItem,
 ];
 
-/** The items a group shows in a workspace, given whether VAT is on there. */
-export function visibleNavItems(group: NavGroup, vatOn: boolean): NavItem[] {
-  return group.items.filter((item) => vatOn || !item.requiresVat);
+/** The items a group shows in a workspace, given whether VAT is on there and whether it is a business. */
+export function visibleNavItems(group: NavGroup, vatOn: boolean, isBusiness = false): NavItem[] {
+  return group.items.filter((item) => (vatOn || !item.requiresVat) && (isBusiness || !item.requiresBusiness));
 }
 
 export function isNavItemActive(pathname: string, href: string): boolean {

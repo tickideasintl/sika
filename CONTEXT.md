@@ -25,8 +25,20 @@ The part of a Transaction's amount that is paid over to HMRC or reclaimed. Empty
 _Avoid_: tax, net amount
 
 **HMRC payment**:
-A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, and it belongs to no Client.
+A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, and it belongs to no Client or Project.
 _Avoid_: VAT bill, tax expense, VAT income
+
+**Project**:
+A job with a price: what is sold, what it is expected to cost, and the Transactions attached to it. It holds a plan, never money of its own. A Transaction on a Project has no Client; the Project names the Client.
+_Avoid_: job, order, deal, stock
+
+**Project cost**:
+One thing a Project pays for, with a planned amount that may be zero. A partner is a Project cost with a fixed amount, a share of the profit, or both.
+_Avoid_: line, budget, expense (which is the Transaction)
+
+**Expected profit**:
+What a Project will leave once everything is received and paid, before VAT. Received less spent is only what has moved so far, and is not profit.
+_Avoid_: profit so far, margin (which is a percentage)
 
 **Recurring money**:
 A schedule of expected income, expense, or giving on a day of the month. It is not a Transaction.

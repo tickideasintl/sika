@@ -652,15 +652,16 @@ seven files carried their own copies.
 ### Navigation
 
 A grouped left sidebar at `lg` and up, a floating tab bar below it. A flat bar gave every
-page equal weight and read as clutter; two named groups turn twelve destinations into two
+page equal weight and read as clutter; two named groups turn up to fourteen destinations into two
 short lists.
 
 - **Sidebar:** 15.5rem wide, sticky full-height, closed by a 70%-opacity hairline on the
   right. Stacks logo → workspace switcher → grouped nav → settings + account footer, and
   scrolls as one piece when the window is short.
 - **Groups:** *Money in & out* (Transactions, Outgoings, Calendar, Notifications, Clients,
-  Giving, Reports) and *Balance sheet* (Accounts, Debts, Loans given, Investments).
-  Clients reads *People* in a personal workspace. Overview sits above both, ungrouped;
+  Projects, Giving, Reports, VAT) and *Balance sheet* (Accounts, Debts, Loans given,
+  Investments). Clients reads *People* in a personal workspace, Projects is listed only in
+  a business one, and VAT only where it is turned on. Overview sits above both, ungrouped;
   Settings sits in the footer. Group headings are 0.65625rem weight-600 uppercase at
   0.09em tracking, Graphite.
 - **Items:** 2.5rem tall, 0.84375rem weight-500 with a 1rem leading icon; Graphite at

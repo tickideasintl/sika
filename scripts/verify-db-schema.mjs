@@ -32,6 +32,9 @@ const REQUIRED_TABLES = [
   "push_subscriptions",
   "notification_deliveries",
   "backup_status",
+  "projects",
+  "project_products",
+  "project_costs",
 ];
 
 // Columns that guarantee latest migrations have been applied.
@@ -84,6 +87,9 @@ const REQUIRED_COLUMNS = [
   // migration 0052 — which file row each side of a transfer came from
   { table: "account_transfers", column: "from_import_fingerprint" },
   { table: "account_transfers", column: "to_import_fingerprint" },
+  // migration 0053 — projects
+  { table: "transactions", column: "project_id" },
+  { table: "transactions", column: "project_cost_id" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

@@ -127,6 +127,18 @@ export const rebillModeEnum = pgEnum("rebill_mode", [
   "bundled",
 ]);
 
+export const projectStatusEnum = pgEnum("project_status", ["active", "finished", "cancelled"]);
+
+export const projectCostGroupEnum = pgEnum("project_cost_group", [
+  "samples",
+  "production",
+  "shipping",
+  "partners",
+  "other",
+]);
+
+export const projectVatModeEnum = pgEnum("project_vat_mode", ["none", "plus", "included", "amount"]);
+
 // ─── Better Auth tables ──────────────────────────────────────────────────────
 
 export const users = pgTable(
@@ -801,6 +813,141 @@ export const accountTransfers = pgTable(
   ],
 );
 
+// ─── Projects ────────────────────────────────────────────────────────────────
+
+/**
+ * A job with a price: what is being sold, the costs it is expected to need, and
+ * the payments that belong to it. The payments are ordinary transactions with a
+ * project attached, never copies, so reports count each one once.
+ */
+export const projects = pgTable(
+  "projects",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    clientId: text("client_id").references(() => clients.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    status: projectStatusEnum("status").notNull().default("active"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("idx_projects_workspace_name").on(t.workspaceId, sql`lower(${t.name})`),
+    index("idx_projects_workspace_status").on(t.workspaceId, t.status),
+    index("idx_projects_client").on(t.clientId),
+  ],
+);
+
+/** What a project sells. A service is one unit. */
+export const projectProducts = pgTable(
+  "project_products",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull(),
+    // As typed, so changing the VAT choice never rewrites it. Empty until agreed.
+    unitPrice: decimal("unit_price", { precision: 14, scale: 4 }),
+    vatMode: projectVatModeEnum("vat_mode").notNull().default("none"),
+    vatRateBasisPoints: integer("vat_rate_basis_points"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_project_products_project").on(t.projectId),
+    check("chk_project_products_quantity", sql`${t.quantity} > 0`),
+    check("chk_project_products_price", sql`${t.unitPrice} is null or ${t.unitPrice} >= 0`),
+    check(
+      "chk_project_products_vat",
+      sql`${t.vatMode} <> 'amount' and (${t.vatMode} = 'none') = (${t.vatRateBasisPoints} is null)`,
+    ),
+    check(
+      "chk_project_products_vat_rate",
+      sql`${t.vatRateBasisPoints} is null or ${t.vatRateBasisPoints} between 0 and 10000`,
+    ),
+  ],
+);
+
+/**
+ * One thing a project pays for, planned or not. A partner is a row with a fixed
+ * amount, a share of the profit, or both.
+ */
+export const projectCosts = pgTable(
+  "project_costs",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // Set on the one production row that holds a product's supplier price.
+    productId: text("product_id").references(() => projectProducts.id, { onDelete: "cascade" }),
+    costGroup: projectCostGroupEnum("cost_group").notNull(),
+    name: text("name").notNull(),
+    // As typed: the price per unit on a product's row, the fixed amount for a
+    // partner, and otherwise the whole amount.
+    plannedAmount: decimal("planned_amount", { precision: 14, scale: 4 }).notNull().default("0"),
+    // Set together when the price is in another currency. The rate is what one
+    // unit of that currency is expected to cost in the home currency.
+    plannedCurrency: text("planned_currency"),
+    plannedRate: decimal("planned_rate", { precision: 18, scale: 8 }),
+    // "amount" is a bill that is part VAT, such as duty and import VAT together.
+    vatMode: projectVatModeEnum("vat_mode").notNull().default("none"),
+    vatRateBasisPoints: integer("vat_rate_basis_points"),
+    plannedVatAmount: decimal("planned_vat_amount", { precision: 14, scale: 2 }),
+    shareBasisPoints: integer("share_basis_points").notNull().default(0),
+    // Nothing more will be paid, whatever the plan says.
+    isFinal: boolean("is_final").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_project_costs_project").on(t.projectId),
+    uniqueIndex("idx_project_costs_product").on(t.productId),
+    check("chk_project_costs_amount", sql`${t.plannedAmount} >= 0`),
+    check(
+      "chk_project_costs_currency",
+      sql`(${t.plannedCurrency} is null) = (${t.plannedRate} is null)`,
+    ),
+    check("chk_project_costs_rate", sql`${t.plannedRate} is null or ${t.plannedRate} > 0`),
+    check(
+      "chk_project_costs_share",
+      sql`${t.shareBasisPoints} between 0 and 10000 and (${t.shareBasisPoints} = 0 or ${t.costGroup} = 'partners')`,
+    ),
+    check(
+      "chk_project_costs_vat_rate",
+      sql`(${t.vatMode} in ('plus', 'included')) = (${t.vatRateBasisPoints} is not null) and (${t.vatRateBasisPoints} is null or ${t.vatRateBasisPoints} between 0 and 10000)`,
+    ),
+    check(
+      "chk_project_costs_vat_amount",
+      sql`(${t.vatMode} = 'amount') = (${t.plannedVatAmount} is not null) and (${t.plannedVatAmount} is null or (${t.plannedVatAmount} >= 0 and ${t.plannedVatAmount} <= ${t.plannedAmount}))`,
+    ),
+    check(
+      "chk_project_costs_vat_shape",
+      sql`${t.vatMode} <> 'amount' or (${t.productId} is null and ${t.costGroup} <> 'partners')`,
+    ),
+    check(
+      "chk_project_costs_product_group",
+      sql`${t.productId} is null or ${t.costGroup} = 'production'`,
+    ),
+  ],
+);
+
 export const transactions = pgTable(
   "transactions",
   {
@@ -845,6 +992,14 @@ export const transactions = pgTable(
     // `recurring_outgoings.client_id` instead. Deleting the client keeps the
     // money in the ledger and only drops the attribution.
     clientId: text("client_id").references(() => clients.id, { onDelete: "set null" }),
+    // The project this payment belongs to and what it was for there. Income with
+    // no cost is the client paying; income with one is a refund. Deleting either
+    // keeps the money. There is no rule that a cost needs a project, because
+    // PostgreSQL clears the two one at a time and the delete would then fail.
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    projectCostId: text("project_cost_id").references(() => projectCosts.id, {
+      onDelete: "set null",
+    }),
     givingRecipientId: text("giving_recipient_id").references(() => givingRecipients.id, {
       onDelete: "restrict",
     }),
@@ -869,6 +1024,8 @@ export const transactions = pgTable(
       t.needsReview,
     ),
     index("idx_transactions_workspace_client").on(t.workspaceId, t.clientId),
+    index("idx_transactions_workspace_project").on(t.workspaceId, t.projectId),
+    index("idx_transactions_project_cost").on(t.projectCostId),
     index("idx_transactions_workspace_giving_recipient").on(
       t.workspaceId,
       t.givingRecipientId,
@@ -892,7 +1049,17 @@ export const transactions = pgTable(
     ),
     check(
       "chk_transactions_vat_settlement",
-      sql`not ${t.vatSettlement} or (${t.vatAmount} is not null and ${t.vatAmount} = ${t.amount} and ${t.clientId} is null)`,
+      sql`not ${t.vatSettlement} or (${t.vatAmount} is not null and ${t.vatAmount} = ${t.amount} and ${t.clientId} is null and ${t.projectId} is null)`,
+    ),
+    // The client comes from the project. A cost tagged to a client would also
+    // count as money they owe back, and print on their statement.
+    check(
+      "chk_transactions_project_client",
+      sql`${t.projectId} is null or ${t.clientId} is null`,
+    ),
+    check(
+      "chk_transactions_project_type",
+      sql`${t.projectId} is null or ${t.type} <> 'giving'`,
     ),
     uniqueIndex("idx_transactions_workspace_import_fingerprint").on(
       t.workspaceId,

@@ -10,16 +10,19 @@ export function Segmented<Value extends string>({
   options,
   value,
   onChange,
+  hideLabel = false,
 }: {
   label: string;
   options: { value: Value; label: string }[];
   value: Value;
   onChange: (value: Value) => void;
+  /** Keeps the label for screen readers only, where the choices speak for themselves. */
+  hideLabel?: boolean;
 }) {
   const labelId = useId();
   return (
     <div className="space-y-1.5">
-      <Label id={labelId}>{label}</Label>
+      <Label id={labelId} className={hideLabel ? "sr-only" : undefined}>{label}</Label>
       <div
         role="radiogroup"
         aria-labelledby={labelId}

@@ -11,6 +11,7 @@ import * as clientsService from "./clients";
 import * as debtsService from "./debts-credits";
 import * as accountsService from "./financial-accounts";
 import { getNetWorthSummary } from "./net-worth";
+import * as projectsService from "./projects";
 import * as outgoingsService from "./recurring-outgoings";
 import { applyChristianStewardshipPreset, getReserveSummary } from "./stewardship-allocations";
 import * as txService from "./transactions";
@@ -606,6 +607,149 @@ describe("importing transfers", { skip: process.env.DATABASE_URL ? false : "requ
       await importAnswering(b.id, b.bank.id, read("day"), ["misdated"]);
       assert.deepEqual(await b.vat(), { ...NONE, reclaimed: 20, owed: -20 });
       assert.equal((await txService.getById(b.id, result.importedIds[0]))?.date, "2026-06-07");
+    });
+  });
+
+  describe("with payments on a project", () => {
+    const withProject = async () => {
+      const b = await books();
+      await updateVatSettings(userId, b.id, { startDate: "2026-06-01", openingBalance: 0 });
+      const project = await projectsService.create(b.id, {
+        name: "HDMI TV stick",
+        product: {
+          name: "HDMI TV stick", quantity: 100, unitPrice: 24, vatMode: "plus", vatRateBasisPoints: 2000,
+          supplier: { unitPrice: 10, currency: "USD", rate: 0.8, vatMode: "none" },
+        },
+      });
+      const labels = await projectsService.addCost(b.id, project, {
+        group: "other", name: "Labels", plannedAmount: 100, vatMode: "plus", vatRateBasisPoints: 2000,
+      });
+      const supplier = (await projectsService.get(b.id, project)).costs.find(({ id }) => id !== labels)!.id;
+      const figures = async () => ({
+        project: await projectsService.get(b.id, project),
+        summary: await projectsService.list(b.id),
+        vat: await getVatPosition(b.id),
+      });
+      const pay = (input: Partial<txService.CreateInput>) => txService.create(b.id, {
+        amount: 400, date: "2026-06-09", type: "expense", category: "Project costs", accountId: b.bank.id,
+        projectId: project, projectCostId: labels, ...input,
+      });
+      return { ...b, project, labels, supplier, figures, pay };
+    };
+    const reason = /on the project HDMI TV stick\. Take it off the project first/;
+
+    it("never turns a project's payment into a transfer, from the payment, its other side or a file", async () => {
+      const b = await withProject();
+      const paid = await b.pay({ vatAmount: 66.67 });
+      const received = await b.pay({ amount: 90, type: "income", projectCostId: null });
+      const before = { ...await b.figures(), ...await b.read(), rows: await txService.list(b.id) };
+      const unchanged = async () => {
+        assert.deepEqual({ ...await b.figures(), ...await b.read(), rows: await txService.list(b.id) }, before);
+        assert.equal((await transfersOf(b.id)).length, 0);
+      };
+      for (const { id } of [paid, received]) {
+        assert.match((await getTransferOptions(b.id, id)).blocked ?? "", reason);
+        await assert.rejects(changeToTransfer(b.id, id, { otherAccountId: b.wise.id }), reason);
+      }
+      await unchanged();
+
+      for (const rows of [csv(WISE), csv("Date,Amount,Notes\n2026-06-10,-90.00,To bank")]) {
+        const { questions = [] } = await review(b.id, b.wise.id, rows);
+        assert.match(questions[0].options[0].blocked ?? "", reason);
+        await assert.rejects(importAnswering(b.id, b.wise.id, rows, ["side"]), reason);
+        await unchanged();
+      }
+
+      const { id: arrived } = await txService.create(b.id, {
+        amount: 400, date: "2026-06-09", type: "income", category: "Other", accountId: b.wise.id,
+      });
+      const withArrival = await b.read();
+      const [option] = (await getTransferOptions(b.id, arrived)).options;
+      assert.match(option.blocked ?? "", reason);
+      await assert.rejects(changeToTransfer(b.id, arrived, { otherAccountId: b.bank.id, match: option.id }), reason);
+      assert.deepEqual(await b.read(), withArrival);
+      assert.equal((await transfersOf(b.id)).length, 0);
+
+      await txService.update(b.id, paid.id, { projectId: null, vatAmount: 0 });
+      await changeToTransfer(b.id, arrived, { otherAccountId: b.bank.id, match: option.id });
+      assert.equal((await transfersOf(b.id)).length, 1);
+    });
+
+    it("says to take it off the project before undoing the bill it paid, as undoing needs that first", async () => {
+      const b = await withProject();
+      const month = new Date().toISOString().slice(0, 7);
+      const { id } = await outgoingsService.create(b.id, { name: "Hosting", amount: 30, category: "Hosting", dayOfMonth: 1 });
+      const { transactionId } = await settle(b.id, {
+        action: "mark-paid", occurrenceId: `recurring-money:${id}:${month}-01`,
+      });
+      await txService.update(b.id, transactionId, { projectId: b.project, projectCostId: b.labels });
+      assert.match((await getTransferOptions(b.id, transactionId)).blocked ?? "", reason);
+      await txService.update(b.id, transactionId, { projectId: null });
+      assert.match((await getTransferOptions(b.id, transactionId)).blocked ?? "", /Undo that payment first/);
+    });
+
+    it("keeps the project, cost and figures when a file row is matched to a typed payment", async () => {
+      const b = await withProject();
+      const typed = [
+        await b.pay({ amount: 60, vatAmount: 10, date: "2026-06-08" }),
+        await b.pay({
+          amount: 410.25, date: "2026-06-08", status: "pending", projectCostId: b.supplier,
+          originalCurrency: "USD", originalAmount: 500, feeAmount: 2.25,
+        }),
+        await b.pay({ amount: 1440, vatAmount: 240, date: "2026-06-08", type: "income", projectCostId: null }),
+      ];
+      const read = async () => {
+        const project = await projectsService.get(b.id, b.project);
+        const { unchecked: _rows, ...vat } = (await getVatPosition(b.id))!;
+        // The bank confirms a payment that was waiting to clear. Nothing else may differ.
+        const payments = project.payments.map((payment) => ({ ...payment, status: "any" }));
+        return { project: { ...project, payments }, summary: projectsService.summarise(project), vat };
+      };
+      const before = await read();
+      const placeOf = async (id: string) => {
+        const row = (await txService.getById(b.id, id))!;
+        return [row.projectId, row.projectCostId, row.status];
+      };
+      const file = csv("Date,Amount,Notes\n2026-06-10,-60.00,LABELS\n2026-06-10,-410.25,SHENZHEN\n2026-06-10,1440.00,CLIENT LTD");
+      const { asked, result } = await importAnswering(b.id, b.bank.id, file, ["payment"]);
+      assert.deepEqual([asked, result.importedIds], [["payment", "payment", "payment"], []]);
+      assert.deepEqual(await read(), before);
+      assert.deepEqual(await Promise.all(typed.map(({ id }) => placeOf(id))), [
+        [b.project, b.labels, "cleared"], [b.project, b.supplier, "cleared"], [b.project, null, "cleared"],
+      ]);
+      assert.equal((await txService.list(b.id)).length, 3);
+      assert.deepEqual((await importAnswering(b.id, b.bank.id, file)).result.duplicateLineNumbers, [2, 3, 4]);
+      assert.deepEqual(await read(), before);
+    });
+
+    it("keeps the project when the date of an earlier import is corrected", async () => {
+      const qif = "!Type:Bank\nD07/06/2026\nT-120.00\nMLabels\n^";
+      const b = await withProject();
+      const read = (order: "day" | "month") => toRows(analyzeQifImport(qif, "GBP", order));
+      const { result: { importedIds: [id] } } = await importAnswering(b.id, b.bank.id, read("month"));
+      await txService.update(b.id, id, { projectId: b.project, projectCostId: b.labels, vatAmount: 20 });
+      const figures = async () => projectsService.summarise(await projectsService.get(b.id, b.project));
+      const before = await figures();
+      await importAnswering(b.id, b.bank.id, read("day"), ["misdated"]);
+      const { projectId, projectCostId, date } = (await txService.getById(b.id, id))!;
+      assert.deepEqual([projectId, projectCostId, date], [b.project, b.labels, "2026-06-07"]);
+      assert.deepEqual(await figures(), before);
+    });
+
+    it("does not delete a transfer's fee that is on a project", async () => {
+      const b = await withProject();
+      const rows = toRows(analyzeTransactionImport("Date,Amount,Fee,Notes\n2026-06-09,-100.00,2.00,To Wise", { addedFee: "Fee" }, "GBP"));
+      await importAnswering(b.id, b.bank.id, rows, [], { 2: { transferAccountId: b.wise.id } });
+      const [fee] = await txService.list(b.id);
+      await txService.update(b.id, fee.id, { projectId: b.project, projectCostId: b.labels });
+      const [{ id }] = await transfersOf(b.id);
+      const before = { ...await b.figures(), ...await b.read() };
+      await assert.rejects(accountsService.removeTransfer(b.id, id), /fee .* is on a project/);
+      assert.deepEqual({ ...await b.figures(), ...await b.read() }, before);
+      assert.equal((await transfersOf(b.id)).length, 1);
+      await txService.update(b.id, fee.id, { projectId: null });
+      await accountsService.removeTransfer(b.id, id);
+      assert.deepEqual([(await transfersOf(b.id)).length, (await txService.list(b.id)).length], [0, 0]);
     });
   });
 

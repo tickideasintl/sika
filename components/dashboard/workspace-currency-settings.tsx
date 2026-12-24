@@ -122,8 +122,8 @@ export function WorkspaceCurrencySettings() {
               </Select>
               {usedInPayments.length > 0 && (
                 <p className="text-[12.5px] text-muted-foreground">
-                  Not offered: {usedInPayments.map((item) => item.code).join(", ")}, because payments here
-                  were already sent or received in {usedInPayments.length === 1 ? "it" : "them"}.
+                  Not offered: {usedInPayments.map((item) => item.code).join(", ")}, because payments
+                  or project prices here already use {usedInPayments.length === 1 ? "it" : "them"}.
                 </p>
               )}
             </div>}

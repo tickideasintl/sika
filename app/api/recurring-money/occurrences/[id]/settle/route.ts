@@ -46,6 +46,9 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (error instanceof recurringMoneyOccurrences.RecurringMoneySettlementError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
+    if (error instanceof recurringMoneyOccurrences.RecurringMoneyConstraintError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return errorResponse(error, "Failed to reverse Recurring money settlement");
   }
 }

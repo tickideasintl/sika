@@ -9,6 +9,7 @@ import {
   financialAccounts,
   givingRecipients,
   incomeAllocations,
+  projects,
   recurringMoneyOccurrences,
   recurringMoneySettlements,
   transactionDocuments,
@@ -135,7 +136,7 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
   const reasons = new Map<string, string>();
   if (rows.length === 0) return reasons;
   const ids = rows.map(({ id }) => id);
-  const [settlements, documents, gifts, clientRows, recipientRows] = [
+  const [settlements, documents, gifts, clientRows, recipientRows, projectRows] = [
     await executor
       .select({
         id: recurringMoneySettlements.transactionId,
@@ -162,15 +163,21 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
     await executor.select({ id: transactions.id, name: givingRecipients.name }).from(transactions)
       .innerJoin(givingRecipients, eq(transactions.givingRecipientId, givingRecipients.id))
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.id, ids))),
+    await executor.select({ id: transactions.id, name: projects.name }).from(transactions)
+      .innerJoin(projects, eq(transactions.projectId, projects.id))
+      .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.id, ids))),
   ];
   const settled = new Map(settlements.map((row) => [row.id, row]));
   const clientNames = new Map(clientRows.map(({ id, name }) => [id, name]));
   const recipientNames = new Map(recipientRows.map(({ id, name }) => [id, name]));
+  const projectNames = new Map(projectRows.map(({ id, name }) => [id, name]));
   const documented = new Set(documents.map(({ id }) => id));
   const fulfilled = new Set(gifts.map(({ id }) => id));
   for (const row of rows) {
     const payment = settled.get(row.id);
-    const reason = payment
+    const reason = projectNames.has(row.id)
+      ? `It is on the project ${projectNames.get(row.id)}. Take it off the project first.`
+      : payment
       ? `It is recorded as the ${formatCalendarDate(payment.month, { month: "long", year: "numeric" })} payment for ${payment.name}. Undo that payment first.`
       : clientNames.has(row.id)
         ? `It is recorded against ${clientNames.get(row.id)}. Remove them from the transaction first.`

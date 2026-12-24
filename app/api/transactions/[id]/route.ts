@@ -1,6 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
 import { vatResponse } from "@/lib/db/vat";
+import { ProjectError } from "@/lib/project-profit";
 import { VatError } from "@/lib/vat";
 import * as documentsService from "@/lib/db/transaction-documents";
 import { RecurringMoneyConstraintError } from "@/lib/recurring-money-occurrences";
@@ -27,6 +28,8 @@ function toTransaction(row: NonNullable<Awaited<ReturnType<typeof txService.getB
     category: row.category,
     payee: row.payee ?? null,
     client_id: row.clientId ?? null,
+    project_id: row.projectId,
+    project_cost_id: row.projectCostId,
     giving_recipient_id: row.givingRecipientId ?? null,
     giving_designation_id: row.givingDesignationId ?? null,
     notes: row.notes ?? null,
@@ -108,6 +111,11 @@ export async function PATCH(
       // `in` rather than `??` so an explicit null clears the attribution.
       ...("clientId" in body && { clientId: body.clientId }),
       ...("client_id" in body && { clientId: body.client_id }),
+      ...("projectId" in body && { projectId: body.projectId }),
+      ...("project_id" in body && { projectId: body.project_id }),
+      ...("projectCostId" in body && { projectCostId: body.projectCostId }),
+      ...("project_cost_id" in body && { projectCostId: body.project_cost_id }),
+      ...("newProjectCost" in body && { newProjectCost: body.newProjectCost }),
       ...("givingRecipientId" in body && { givingRecipientId: body.givingRecipientId }),
       ...("giving_recipient_id" in body && { givingRecipientId: body.giving_recipient_id }),
       ...("givingDesignationId" in body && {
@@ -138,7 +146,8 @@ export async function PATCH(
     if (
       error instanceof txService.GivingAttributionError ||
       error instanceof txService.ForeignPaymentError ||
-      error instanceof VatError
+      error instanceof VatError ||
+      error instanceof ProjectError
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

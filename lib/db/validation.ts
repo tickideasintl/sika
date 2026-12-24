@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { INTEREST_BUCKET_TYPES, MAX_INTEREST_BUCKETS } from "@/lib/debt-interest";
-import { fitsDecimals, isOriginalCurrency } from "@sika/core/foreign-payment";
+import { fitsDecimals, isOriginalCurrency, originalCurrencyDecimals } from "@sika/core/foreign-payment";
 import { DEFAULT_CURRENCY, isSupportedCurrency, SUPPORTED_CURRENCIES } from "@sika/core/money";
 import {
   accountClassSchema as financialAccountClassSchema,
@@ -226,6 +226,156 @@ export const clientUpdateSchema = z
     { message: "At least one field must be provided for update" },
   );
 
+// ─── Projects ────────────────────────────────────────────────────────────────
+
+export const projectStatusSchema = z.enum(["active", "finished", "cancelled"]);
+export const projectCostGroupSchema = z.enum(["samples", "production", "shipping", "partners", "other"]);
+
+const projectNameSchema = z.string().trim().min(1, "Enter a name").max(120, "Use a name of up to 120 characters");
+const projectNotesSchema = z.string().max(2000).nullish();
+const basisPointsSchema = z.number().int().min(0).max(10_000);
+/** A price as typed. Per-unit prices can go below a penny. */
+const projectPriceSchema = z
+  .number()
+  .min(0, "A price cannot be below zero")
+  .max(9_999_999, "That price is too large")
+  .refine((value) => fitsDecimals(value, 4), { message: "A price can have at most 4 decimal places" });
+const projectCurrencySchema = z.string().refine(isOriginalCurrency, { message: "Choose a currency from the list" });
+/** Home currency for one unit of the other one. */
+const projectRateSchema = z
+  .number()
+  .positive("Enter the rate you expect")
+  .max(1_000_000)
+  .refine((value) => value >= 0.000_000_01, { message: "That rate is too small to use" });
+
+const withRate = (value: { currency?: string | null; rate?: number | null }) =>
+  (value.currency == null) === (value.rate == null);
+const RATE_NEEDED = { message: "Enter both the currency and the rate you expect" };
+const withVatRate = (value: { vatMode: string; vatRateBasisPoints?: number | null }) =>
+  ["plus", "included"].includes(value.vatMode) === (value.vatRateBasisPoints != null);
+const VAT_RATE_NEEDED = { message: "A price with VAT needs a VAT rate, and one without has none" };
+
+const projectProductVat = {
+  vatMode: z.enum(["none", "plus", "included"]).default("none"),
+  vatRateBasisPoints: basisPointsSchema.nullish(),
+};
+
+export const projectProductSchema = z
+  .object({
+    name: projectNameSchema,
+    quantity: z.number().int("Enter a whole number").min(1, "Enter a whole number").max(1_000_000, "That quantity is too large"),
+    unitPrice: projectPriceSchema.nullish(),
+    ...projectProductVat,
+    /** What the supplier charges for one. */
+    supplier: z
+      .object({
+        unitPrice: projectPriceSchema,
+        currency: projectCurrencySchema.nullish(),
+        rate: projectRateSchema.nullish(),
+        ...projectProductVat,
+      })
+      .refine(withRate, RATE_NEEDED)
+      .refine(withVatRate, VAT_RATE_NEEDED)
+      .nullish(),
+  })
+  .refine(withVatRate, VAT_RATE_NEEDED)
+  .refine(
+    ({ quantity, unitPrice, supplier }) =>
+      quantity * Math.max(unitPrice ?? 0, (supplier?.unitPrice ?? 0) * (supplier?.rate ?? 1)) < 100_000_000,
+    { message: "That total is too large to record" },
+  );
+
+export const projectCreateSchema = z.object({
+  name: projectNameSchema,
+  clientId: idSchema.nullish(),
+  notes: projectNotesSchema,
+  product: projectProductSchema.nullish(),
+});
+
+export const projectUpdateSchema = z
+  .object({
+    name: projectNameSchema.optional(),
+    clientId: idSchema.nullish(),
+    status: projectStatusSchema.optional(),
+    notes: projectNotesSchema,
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "At least one field must be provided for update",
+  });
+
+const projectCostFields = {
+  group: projectCostGroupSchema,
+  name: projectNameSchema,
+  /** The whole amount, or a partner's fixed amount. */
+  plannedAmount: z
+    .number()
+    .min(0, "An amount cannot be below zero")
+    .max(99_999_999, "That amount is too large")
+    .default(0),
+  currency: projectCurrencySchema.nullish(),
+  rate: projectRateSchema.nullish(),
+  vatMode: z.enum(["none", "plus", "included", "amount"]).default("none"),
+  vatRateBasisPoints: basisPointsSchema.nullish(),
+  /** How much of the bill is VAT, when it is part VAT. */
+  plannedVatAmount: z.number().min(0).nullish(),
+  shareBasisPoints: basisPointsSchema.default(0),
+};
+
+export const projectCostSchema = z
+  .object(projectCostFields)
+  .refine(withRate, RATE_NEEDED)
+  .refine(withVatRate, VAT_RATE_NEEDED)
+  .refine(({ vatMode, plannedVatAmount }) => (vatMode === "amount") === (plannedVatAmount != null), {
+    message: "Enter how much of the bill is VAT",
+  })
+  .refine(({ plannedAmount, plannedVatAmount }) => (plannedVatAmount ?? 0) <= plannedAmount, {
+    message: "The VAT cannot be more than the bill",
+  })
+  .refine(({ plannedVatAmount }) => plannedVatAmount == null || fitsDecimals(plannedVatAmount, 2), {
+    message: "VAT can have at most 2 decimal places",
+  })
+  .refine(
+    ({ plannedAmount, currency }) =>
+      fitsDecimals(plannedAmount, currency ? originalCurrencyDecimals(currency) : 2),
+    { message: "That amount has too many decimal places" },
+  )
+  .refine(({ group, shareBasisPoints }) => group === "partners" || shareBasisPoints === 0, {
+    message: "Only a partner can have a share of the profit",
+  })
+  .refine(({ group, currency, vatMode }) => group !== "partners" || (!currency && vatMode !== "amount"), {
+    message: "Enter a partner's fixed amount in the workspace currency, with or without VAT",
+  });
+
+/** Whether anything more will be paid on a cost, whatever the plan says. */
+export const projectCostFinalSchema = z.object({ isFinal: z.boolean() });
+
+/** A cost named while recording its first payment. */
+export const newProjectCostSchema = z
+  .object({
+    group: projectCostGroupSchema,
+    name: projectNameSchema,
+    ...projectProductVat,
+  })
+  .refine(withVatRate, VAT_RATE_NEEDED);
+
+const attachableTypeSchema = z.enum(["income", "expense"]);
+export const attachablePaymentsSchema = z.object({
+  type: attachableTypeSchema,
+  search: z.string().trim().max(200),
+});
+export const samePaymentSchema = z.object({
+  type: attachableTypeSchema,
+  amount: amountSchema,
+  date: dateStringSchema,
+});
+
+const paymentProjectFields = {
+  projectId: idSchema.nullish(),
+  /** What it was for. Empty on income means the client paid. */
+  projectCostId: idSchema.nullish(),
+  newProjectCost: newProjectCostSchema.nullish(),
+};
+
 // ─── Transactions ────────────────────────────────────────────────────────────
 
 export const financialAccountCreateSchema = z
@@ -428,6 +578,7 @@ export const transactionCreateSchema = z.object({
   category: z.string().min(1, "category is required"),
   payee: z.string().trim().max(200).nullish(),
   clientId: idSchema.nullish(),
+  ...paymentProjectFields,
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
   notes: z.string().nullish(),
@@ -451,6 +602,7 @@ export const transactionUpdateSchema = z.object({
   category: z.string().min(1).optional(),
   payee: z.string().trim().max(200).nullish(),
   clientId: idSchema.nullish(),
+  ...paymentProjectFields,
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
   notes: z.string().nullish(),

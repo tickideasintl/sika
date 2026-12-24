@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { ProjectError } from "@/lib/project-profit";
 import { RebillShapeError } from "@/lib/rebill";
 import { VatError } from "@/lib/vat";
 
@@ -42,7 +43,7 @@ export function errorResponse(
   }
 
   // These carry a sentence written for the user, so they answer 400 rather than 500.
-  if (error instanceof RebillShapeError || error instanceof VatError) {
+  if (error instanceof RebillShapeError || error instanceof VatError || error instanceof ProjectError) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 
