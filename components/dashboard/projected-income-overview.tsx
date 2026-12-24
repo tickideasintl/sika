@@ -15,8 +15,8 @@ import {
   summarizeProjectedIncome,
 } from "@/lib/projected-income";
 import {
-  budgetApiPeriod,
   budgetBandTitle,
+  currentBudgetsPath,
   dashboardDateRange,
   registerHref,
   type DashboardPeriod,
@@ -36,10 +36,9 @@ function ProjectionSkeleton() {
 }
 
 export function ProjectedIncomeOverview({ period }: { period: DashboardPeriod }) {
-  const grain = budgetApiPeriod(period);
   const range = dashboardDateRange(period);
   const { data, loading } = useApiQuery<{ budgets: ApiBudget[] }>(
-    `/api/budgets?period=${grain}`,
+    currentBudgetsPath(period),
   );
   const budgets = data?.budgets;
 

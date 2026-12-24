@@ -30,12 +30,12 @@ describe("calendar date display", () => {
     const instant = new Date("2026-07-19T10:30:00Z");
     process.env.TZ = "Pacific/Kiritimati";
     assert.deepEqual(dashboardDateRange("week", instant), {
-      startDate: "2026-07-13",
+      startDate: "2026-07-14",
       endDate: "2026-07-20",
     });
     process.env.TZ = "Pacific/Pago_Pago";
     assert.deepEqual(dashboardDateRange("week", instant), {
-      startDate: "2026-07-11",
+      startDate: "2026-07-12",
       endDate: "2026-07-18",
     });
   });

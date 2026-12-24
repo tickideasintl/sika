@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  completedMonths,
+  countDays,
   getComparisonDateRange,
   getDateRange,
   getPreviousDateRange,
@@ -83,12 +85,46 @@ describe("getDateRange", () => {
     );
   });
 
+  it("covers exactly the days its label names, counting both ends", () => {
+    assert.deepStrictEqual(getDateRange("week", undefined, "2026-03-10"), {
+      startDate: "2026-03-04",
+      endDate: "2026-03-10",
+    });
+    for (const endDate of ["2026-01-31", "2026-03-01", "2026-03-31", "2028-03-01"]) {
+      assert.strictEqual(countDays(getDateRange("weekly", undefined, endDate)), 7, endDate);
+      assert.strictEqual(countDays(getDateRange("monthly", undefined, endDate)), 30, endDate);
+    }
+    assert.deepStrictEqual(getDateRange("quarter", undefined, "2026-05-31"), {
+      startDate: "2026-03-01",
+      endDate: "2026-05-31",
+    });
+    assert.deepStrictEqual(getDateRange("year", undefined, "2026-12-24"), {
+      startDate: "2025-12-25",
+      endDate: "2026-12-24",
+    });
+  });
+
   it("endDate is today for named periods", () => {
     const today = new Date().toISOString().split("T")[0];
     for (const period of ["week", "month", "year"] as Period[]) {
       const range = getDateRange(period);
       assert.strictEqual(range.endDate, today, `${period} endDate`);
     }
+  });
+});
+
+describe("completedMonths", () => {
+  it("covers whole calendar months before the current one, whatever today is", () => {
+    for (const today of ["2026-03-01", "2026-03-30", "2026-03-31"]) {
+      assert.deepStrictEqual(completedMonths(today, 1), {
+        startDate: "2026-02-01",
+        endDate: "2026-02-28",
+      });
+    }
+    assert.deepStrictEqual(completedMonths("2026-02-15", 3), {
+      startDate: "2025-11-01",
+      endDate: "2026-01-31",
+    });
   });
 });
 

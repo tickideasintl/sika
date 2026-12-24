@@ -45,10 +45,10 @@ interface SafeToSpendBreakdown {
 }
 
 interface SpendingPrediction {
-  projectedMonthlyExpenses: number;
-  projectedMonthlyIncome: number;
-  daysOfRunway: number | null;
-  trendDirection: "improving" | "stable" | "declining";
+  projectedMonthlyExpenses: number | null;
+  projectedMonthlyIncome: number | null;
+  runway: { days: number | null; basisMonths: number } | null;
+  trendDirection: "improving" | "stable" | "declining" | null;
   insight: string;
 }
 
@@ -415,6 +415,9 @@ export function AnalyticsCharts() {
     return <p className="text-sm text-muted-foreground">No report data available.</p>;
   }
 
+  const { projectedMonthlyIncome, projectedMonthlyExpenses, runway, trendDirection } =
+    analytics.spendingPrediction;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -640,43 +643,52 @@ export function AnalyticsCharts() {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col">
-            <SummaryRow
-              label="Projected monthly income"
-              value={formatCurrency(analytics.spendingPrediction.projectedMonthlyIncome)}
-              tone="text-income"
-            />
-            <SummaryRow
-              label="Projected monthly expenses"
-              value={formatCurrency(analytics.spendingPrediction.projectedMonthlyExpenses)}
-              tone="text-expense"
-            />
-            <SummaryRow
-              label="Days of runway"
-              value={
-                analytics.spendingPrediction.daysOfRunway === null
-                  ? "Unlimited"
-                  : `${analytics.spendingPrediction.daysOfRunway} days`
-              }
-              tone={
-                analytics.spendingPrediction.daysOfRunway !== null &&
-                analytics.spendingPrediction.daysOfRunway <= 30
-                  ? "text-expense"
-                  : undefined
-              }
-            />
-            <SummaryRow
-              label="Trend"
-              value={
-                analytics.spendingPrediction.trendDirection.charAt(0).toUpperCase() +
-                analytics.spendingPrediction.trendDirection.slice(1)
-              }
-              tone={
-                analytics.spendingPrediction.trendDirection === "declining"
-                  ? "text-expense"
-                  : undefined
-              }
-              last
-            />
+            {projectedMonthlyIncome !== null && (
+              <SummaryRow
+                label="Projected monthly income"
+                value={formatCurrency(projectedMonthlyIncome)}
+                tone="text-income"
+              />
+            )}
+            {projectedMonthlyExpenses !== null && (
+              <SummaryRow
+                label="Projected monthly expenses"
+                value={formatCurrency(projectedMonthlyExpenses)}
+                tone="text-expense"
+                last={!runway && !trendDirection}
+              />
+            )}
+            {runway && (
+              <SummaryRow
+                label="Days of runway"
+                value={
+                  runway.days === null
+                    ? "Not running down"
+                    : `${runway.days} ${runway.days === 1 ? "day" : "days"}`
+                }
+                tone={runway.days !== null && runway.days <= 30 ? "text-expense" : undefined}
+                hint={
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Cash accounts, at the pace of the last{" "}
+                    {runway.basisMonths === 1 ? "full month" : `${runway.basisMonths} full months`}
+                  </p>
+                }
+                last={!trendDirection}
+              />
+            )}
+            {trendDirection && (
+              <SummaryRow
+                label="Trend"
+                value={trendDirection.charAt(0).toUpperCase() + trendDirection.slice(1)}
+                tone={trendDirection === "declining" ? "text-expense" : undefined}
+                hint={
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Last full month against the months before it
+                  </p>
+                }
+                last
+              />
+            )}
             <p className="mt-4 rounded-xl bg-secondary px-3.5 py-3 text-[12.5px] text-muted-foreground">
               {analytics.spendingPrediction.insight}
             </p>
