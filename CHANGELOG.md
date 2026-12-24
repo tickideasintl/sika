@@ -2,6 +2,20 @@
 
 All notable changes to Sika will be documented in this file.
 
+## [Unreleased]
+
+### VAT in net worth
+
+- **With VAT on, net worth now takes off the VAT you owe HMRC,** so it is usually lower
+  than before. A refund due is added instead. The new row on Overview opens the VAT page.
+  Workspaces with VAT off keep the same figure
+- The row is worked out from payments, not invoices, and counts only payments your
+  account balances already include. It leaves out pending payments and most payments with
+  no account, and says how many, so it can differ from the VAT page. Put those payments
+  in an account to count them
+- **If you already recorded your VAT bill as a debt or a liability account, take it out.**
+  Net worth would otherwise count it twice
+
 ## [1.2.0] - 2026-12-24
 
 Sika 1.2.0 works out the profit on client projects, keeps track of UK VAT, records

@@ -2,13 +2,15 @@ import * as investmentsService from "./investments";
 import * as loansService from "./loans-given";
 import * as debtsService from "./debts-credits";
 import * as financialAccountsService from "./financial-accounts";
+import { getVatInNetWorth } from "./vat";
 
 export async function getNetWorthSummary(workspaceId: string) {
-  const [investments, loans, debts, accounts] = await Promise.all([
+  const [investments, loans, debts, accounts, vat] = await Promise.all([
     investmentsService.getSummary(workspaceId),
     loansService.getSummary(workspaceId),
     debtsService.getSummary(workspaceId),
     financialAccountsService.list(workspaceId),
+    getVatInNetWorth(workspaceId),
   ]);
 
   const accountAssets = accounts
@@ -17,8 +19,10 @@ export async function getNetWorthSummary(workspaceId: string) {
   const accountLiabilities = accounts
     .filter((account) => account.accountClass === "liability")
     .reduce((sum, account) => sum + account.currentBalance, 0);
-  const assets = investments.totalCurrentValue + loans.totalOutstanding + accountAssets;
-  const liabilities = debts.netWorthBalance + accountLiabilities;
+  const vatOwed = Math.max(vat?.owed ?? 0, 0);
+  const vatRefundDue = Math.max(-(vat?.owed ?? 0), 0);
+  const assets = investments.totalCurrentValue + loans.totalOutstanding + accountAssets + vatRefundDue;
+  const liabilities = debts.netWorthBalance + accountLiabilities + vatOwed;
   const netWorth = assets - liabilities;
 
   return {
@@ -30,6 +34,7 @@ export async function getNetWorthSummary(workspaceId: string) {
     accountAssets,
     accountLiabilities,
     debtsOwed: debts.netWorthBalance,
+    vat,
     accountCount: accounts.length,
     investmentCount: investments.count,
     loanCount: loans.count,
