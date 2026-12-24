@@ -52,9 +52,10 @@ for local evaluation or [deploy the Dockerfile in Dokploy](#dokploy-deployment).
 ### Optional integrations
 
 - **S3/MinIO:** Set the endpoint, bucket, region and access credentials only if
-  you want receipt images or supporting files stored.
+  you want receipt images or supporting files stored. Receipt scanning works
+  without it, but the image is not kept.
 - **AI/OCR:** Set `OPENAI_API_KEY` for OpenAI, or configure an OpenAI-compatible
-  provider and its key in Settings. Receipt scanning is optional.
+  provider in Settings, with its key if it needs one. Receipt scanning is optional.
 - **SMTP:** Set `SMTP_URL` and `SMTP_FROM` for reminder emails. SMTP is not
   required for registration or workspace invitations.
 - **Web Push:** Generate a VAPID pair with `npx web-push generate-vapid-keys --json`,
@@ -255,7 +256,10 @@ For exact production command order, use:
 - Verify `BETTER_AUTH_SECRET` is unchanged from the existing deployment.
 - On an empty database, ensure `SIKA_SETUP_TOKEN` is configured and matches the token entered on the setup page.
 
-### Receipt upload fails
+### Receipt scan says the image was not kept
+- If it says no image storage is set up, set all four of `S3_ENDPOINT`, `S3_BUCKET`,
+  `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+- If it says the upload failed, check the server log for `Receipt image upload failed`.
 - Verify S3 credentials and bucket exist.
 - Check that the bucket policy allows PutObject.
 
