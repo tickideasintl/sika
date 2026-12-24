@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   accountTransfers,
@@ -92,18 +92,22 @@ export async function getCurrencyStatus(userId: string, workspaceId: string) {
   userIdSchema.parse(userId);
   idSchema.parse(workspaceId);
   const { currency } = await getOwned(userId, workspaceId);
-  const [locked, accounts, reserves] = await Promise.all([
+  const [locked, accounts, reserves, payments] = await Promise.all([
     holdsMoneyRecords(workspaceId, db),
     db.selectDistinct({ currency: financialAccounts.currency }).from(financialAccounts)
       .where(and(eq(financialAccounts.workspaceId, workspaceId), ne(financialAccounts.currency, currency))),
     db.selectDistinct({ currency: incomeAllocations.currency }).from(incomeAllocations)
       .where(and(eq(incomeAllocations.workspaceId, workspaceId), ne(incomeAllocations.currency, currency))),
+    db.selectDistinct({ currency: transactions.originalCurrency }).from(transactions)
+      .where(and(eq(transactions.workspaceId, workspaceId), isNotNull(transactions.originalCurrency))),
   ]);
   return {
     currency,
     locked,
     /** Labels left behind when the currency could still be changed after use. */
     mismatched: [...new Set([...accounts, ...reserves].map((row) => row.currency))].sort(),
+    /** Original currencies of payments, which cannot become the workspace currency. */
+    usedInPayments: payments.map((row) => row.currency!).sort(),
   };
 }
 
@@ -118,7 +122,17 @@ export async function correctCurrencyLabel(userId: string, workspaceId: string, 
   const currency = currencySchema.parse(input.currency);
   return db.transaction(async (tx) => {
     const workspace = await lockOwnedWorkspace(tx, userId, workspaceId);
-    if (currency !== workspace.currency) homeCurrencySchema.parse(currency);
+    if (currency !== workspace.currency) {
+      homeCurrencySchema.parse(currency);
+      const [payment] = await tx.select({ id: transactions.id }).from(transactions)
+        .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.originalCurrency, currency)))
+        .limit(1);
+      if (payment) {
+        throw new WorkspaceCurrencyError(
+          `Some payments here were already sent or received in ${currency}, so the workspace cannot be in ${currency} too. Change those payments first.`,
+        );
+      }
+    }
     const updatedAt = new Date();
     const [row] = await tx.update(workspaces).set({ currency, updatedAt })
       .where(eq(workspaces.id, workspaceId)).returning();

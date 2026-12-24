@@ -22,6 +22,8 @@ export interface ApiCurrencyStatus {
   locked: boolean
   /** Other currencies still on its accounts or giving reserves. */
   mismatched: string[]
+  /** Original currencies of payments, which the workspace cannot be changed to. */
+  usedInPayments: string[]
 }
 
 export type FinancialAccountClass = 'asset' | 'liability'

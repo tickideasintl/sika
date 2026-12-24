@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { errorResponse } from "@/lib/api-errors";
 import { requireAuth } from "@/lib/auth-server";
-import { correctCurrencyLabel, getCurrencyStatus } from "@/lib/db/workspace-currency";
+import { correctCurrencyLabel, getCurrencyStatus, WorkspaceCurrencyError } from "@/lib/db/workspace-currency";
 
 export async function GET(
   _request: NextRequest,
@@ -28,6 +28,9 @@ export async function PUT(
     const row = await correctCurrencyLabel(userId, id, { currency: body.currency });
     return NextResponse.json({ currency: row.currency });
   } catch (error) {
+    if (error instanceof WorkspaceCurrencyError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     return errorResponse(error, "Failed to correct the currency label");
   }
 }

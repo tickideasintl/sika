@@ -34,7 +34,9 @@ export function WorkspaceCurrencySettings() {
   if (!activeWorkspace) return null;
   const current = activeWorkspace.currency;
   const mismatched = status?.mismatched ?? [];
-  const choices = currencyChoices(current).filter(({ code }) => code !== current || mismatched.length > 0);
+  const possible = currencyChoices(current).filter(({ code }) => code !== current || mismatched.length > 0);
+  const usedInPayments = possible.filter(({ code }) => code !== current && status?.usedInPayments.includes(code));
+  const choices = possible.filter((item) => !usedInPayments.includes(item));
 
   const correct = async () => {
     if (!url || !choice) return;
@@ -114,6 +116,12 @@ export function WorkspaceCurrencySettings() {
                   ))}
                 </SelectContent>
               </Select>
+              {usedInPayments.length > 0 && (
+                <p className="text-[12.5px] text-muted-foreground">
+                  Not offered: {usedInPayments.map((item) => item.code).join(", ")}, because payments here
+                  were already sent or received in {usedInPayments.length === 1 ? "it" : "them"}.
+                </p>
+              )}
             </div>
             <div className="space-y-2 rounded-xl border border-border/60 bg-muted/40 p-4 text-sm">
               <p className="font-semibold">No amounts are converted.</p>

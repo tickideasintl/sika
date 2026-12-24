@@ -60,7 +60,9 @@ describe("workspace currency", { skip: process.env.DATABASE_URL ? false : "requi
   it("can be chosen freely while the workspace is empty", async () => {
     await withWorkspace(async ({ userId, workspaceId }) => {
       assert.equal((await workspaces.update(userId, workspaceId, { currency: "USD" })).currency, "USD");
-      assert.deepEqual(await getCurrencyStatus(userId, workspaceId), { currency: "USD", locked: false, mismatched: [] });
+      assert.deepEqual(await getCurrencyStatus(userId, workspaceId), {
+        currency: "USD", locked: false, mismatched: [], usedInPayments: [],
+      });
     });
   });
 
@@ -167,6 +169,27 @@ describe("workspace currency", { skip: process.env.DATABASE_URL ? false : "requi
       await stewardship.recordReserveFulfillment(workspaceId, userId, {
         bucketId: reserves[0].bucket.id, amountMinor: 1000, date: "2026-06-05",
       });
+    });
+  });
+
+  it("refuses to correct to a currency that payments were already sent or received in", async () => {
+    await withWorkspace(async ({ userId, workspaceId }) => {
+      const account = await addAccount(workspaceId, "GBP");
+      const payment = await transactions.create(workspaceId, {
+        ...expense, amount: 394.21, accountId: account.id, originalCurrency: "USD", originalAmount: 500,
+      });
+
+      await assert.rejects(
+        correctCurrencyLabel(userId, workspaceId, { currency: "USD" }),
+        (error: Error) => error instanceof WorkspaceCurrencyError && /already sent or received in USD/.test(error.message),
+      );
+      assert.equal(await currencyOf(userId, workspaceId), "GBP");
+      assert.equal((await accounts.getById(workspaceId, account.id)).currency, "GBP");
+      assert.deepEqual((await getCurrencyStatus(userId, workspaceId)).usedInPayments, ["USD"]);
+
+      await correctCurrencyLabel(userId, workspaceId, { currency: "EUR" });
+      await transactions.update(workspaceId, payment.id, { originalCurrency: null, originalAmount: null });
+      assert.equal((await correctCurrencyLabel(userId, workspaceId, { currency: "USD" })).currency, "USD");
     });
   });
 
