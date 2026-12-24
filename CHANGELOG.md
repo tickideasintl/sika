@@ -2,7 +2,7 @@
 
 All notable changes to Sika will be documented in this file.
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-12-24
 
 Sika 1.1.0 installs from a published image without building anything, lets you
 share a workspace with other people, and adds accounts, bank imports, recurring
@@ -11,7 +11,8 @@ money, giving records, and debt statement import.
 > ### ⚠️ Read before upgrading from 1.0.0
 >
 > Back up the database first (see `docs/BACKUP_AND_RESTORE.md`). Migrations run
-> on startup, and existing sign-ins, records, and totals carry over.
+> on startup, and existing sign-ins and records carry over. No recorded amount
+> changes, but some reports now work figures out differently (see 3).
 >
 > **1. Check the interest rate on loans you have given.** Rates are now charged
 > **monthly**. 1.0.0 stored the number without saying what period it covered, so
@@ -20,17 +21,36 @@ money, giving records, and debt statement import.
 > **2. Local AI servers need permission.** Receipt scanning no longer calls
 > `http://` or private-network addresses such as a local Ollama unless you set
 > `SIKA_ALLOW_PRIVATE_AI_ENDPOINTS=true`. `OPENAI_API_KEY` is now only sent to
-> OpenAI; every other provider needs the user's own key.
+> OpenAI; other providers that need a key use the one saved in Settings.
 >
-> **3. Receipts attached before this release need attaching again.** Their files
+> **If you ever switched AI provider without entering a new key,** the old
+> provider's key may still be saved. Enter the right key in Settings or clear the
+> field. If you scanned a receipt after switching, the old key was sent to the new
+> provider, so replace it at the provider it belongs to.
+>
+> **3. Some report figures will look different.**
+>
+> - *Average monthly spend* was too low and will now read higher. It divided by
+>   too many months, including months before your first record.
+> - *Days of runway* was wrong, and disappears when you upgrade. It now comes from
+>   the balances of your accounts, which 1.0.0 did not have. It returns once you
+>   have added your accounts, your transactions are assigned to them, and there is
+>   a full month of history. It stays hidden if you have recent payments to a card,
+>   an overdraft, or another debt that is not a loan or mortgage. Recent loan and
+>   mortgage payments hide it too, unless you turn on *Payments are already in my
+>   transactions* for that debt.
+> - The last 7 and 30 days now cover exactly 7 and 30 days, so totals for those
+>   periods can move slightly.
+>
+> **4. Receipts attached before this release need attaching again.** Their files
 > are not deleted, but Sika cannot prove which workspace owns them. A ZIP export
 > fails while a workspace still refers to one. See `docs/RECEIPT_OWNERSHIP.md`.
 >
-> **4. Logged bill payments become transactions.** Each payment you logged against
+> **5. Logged bill payments become transactions.** Each payment you logged against
 > an outgoing now appears in Transactions. Expense totals do not change, because
 > 1.0.0 already counted those payments.
 >
-> **5. Moving to the published image?** Keep the same Compose project name,
+> **6. Moving to the published image?** Keep the same Compose project name,
 > database password, and `BETTER_AUTH_SECRET`, and rename
 > `NEXT_PUBLIC_SITE_URL` to `PUBLIC_URL`. See *Updating an existing install* in
 > `docs/SETUP.md`.
@@ -44,6 +64,22 @@ money, giving records, and debt statement import.
 - Added commands to create, validate, and restore database backups. They accept
   1.0.0 backups and upgrade them while restoring
 - The home page is now the sign-in page
+
+### Passwords
+
+- Change your password in **Settings → Password**. Your other devices are signed out
+- If the server has email set up, **Forgot your password?** on the sign-in page
+  sends a link that works once and expires after an hour
+- Without email, the person hosting Sika can reset a password with one command. See
+  *Reset a forgotten password* in `docs/SETUP.md`
+
+### Receipt scanning
+
+- Scanning works without S3 storage. Sika fills in the details for you to review
+  and tells you the image was not kept
+- A failed image upload no longer loses the scanned details
+- AI providers that need no key, such as a local Ollama, work without a
+  placeholder, and a saved key can be removed in Settings
 
 ### Sharing a workspace
 
@@ -79,6 +115,10 @@ money, giving records, and debt statement import.
 - Payments printed on a statement can be recorded with it, without counting a
   payment twice when you later enter it by hand
 - A debt can be linked to a liability account so net worth counts it once
+- If your payments to a card or loan, or the purchases they pay for, are already
+  in your transactions, edit the debt and turn on **Payments are already in my
+  transactions**. Sika then leaves that debt's payments out of your spending,
+  including past ones. It is off until you turn it on
 - Recurring payments can have start and end dates, and amount changes that take
   effect from a chosen date
 - Logging a recurring payment now uses its due date rather than today
@@ -98,6 +138,11 @@ money, giving records, and debt statement import.
 - Long dialogs could not be scrolled on short screens
 - The overview showed £0.00 when figures failed to load
 - Money recovered from a client was under-counted for directly tagged expenses
+- "Budgets this month" and "Projected income this month" included budgets whose
+  dates had passed. Budget cards now open the transactions for the budget's own dates
+- The spending trend and monthly projections counted months with no records. They
+  now use full calendar months, and say when there is not enough history
+- Transactions could repeat or go missing between pages
 
 ### Security
 
@@ -105,6 +150,8 @@ money, giving records, and debt statement import.
   cannot read or change another's records or files
 - Users can no longer redirect the operator's AI key to another address, and
   saved AI keys are encrypted with `BETTER_AUTH_SECRET`
+- Changing the AI provider or its address now removes the saved key instead of
+  sending it to the new address
 - Reconciled money can no longer be changed by a second edit at the same moment
 - Updated Node.js, Next.js, Better Auth, and other dependencies to patched releases
 

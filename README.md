@@ -59,9 +59,12 @@ user point the server at internal hosts, so only enable it on trusted installs.
 
 Notification delivery is also optional and self-hosted. Browser Push uses a VAPID
 key pair generated with `npx web-push generate-vapid-keys --json`; email uses
-your own SMTP server through `SMTP_URL` and `SMTP_FROM`. Configure either channel
-plus `NOTIFICATION_DISPATCH_TOKEN`, then invoke the token-protected dispatcher
-from system cron (hourly is a sensible default):
+your own SMTP server through `SMTP_URL` and `SMTP_FROM`. With SMTP and
+`PUBLIC_URL` set, the sign-in page also offers password reset links; without it,
+[reset passwords from the server](docs/SETUP.md#reset-a-forgotten-password). For
+reminders, configure either channel plus `NOTIFICATION_DISPATCH_TOKEN`, then
+invoke the token-protected dispatcher from system cron (hourly is a sensible
+default):
 
 ```bash
 curl --fail --request POST \
@@ -101,7 +104,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ One-time, setup-token-protected account creation with Better Auth
 - ✅ Invite-only workspace membership with owner, editor, and viewer roles
 - ✅ Login and logout with secure session management
-- ✅ Email/password authentication
+- ✅ Email/password authentication, with password change in Settings and reset by email or from the server
 
 **Transaction Management**
 - ✅ Manual transaction entry (expenses, income, and givings)
