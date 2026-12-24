@@ -14,6 +14,8 @@ function toWorkspace(row: NonNullable<Awaited<ReturnType<typeof wsService.getByI
     envelope_budgeting_enabled: row.envelopeBudgetingEnabled,
     vat_start_date: row.vatStartDate,
     vat_opening_balance: Number(row.vatOpeningBalance),
+    vat_basis: row.vatBasis,
+    vat_quarter_ends: row.vatQuarterEnds,
     is_default: row.isDefault,
     created_at: row.createdAt ? new Date(row.createdAt).toISOString() : null,
     updated_at: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,

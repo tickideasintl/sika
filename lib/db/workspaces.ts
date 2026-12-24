@@ -57,6 +57,8 @@ export async function list(userId: string) {
       envelopeBudgetingEnabled: workspaces.envelopeBudgetingEnabled,
       vatStartDate: workspaces.vatStartDate,
       vatOpeningBalance: workspaces.vatOpeningBalance,
+      vatBasis: workspaces.vatBasis,
+      vatQuarterEnds: workspaces.vatQuarterEnds,
       isDefault: sql<boolean>`${workspaces.userId} = ${userId} and ${workspaces.isDefault}`,
       createdAt: workspaces.createdAt,
       updatedAt: workspaces.updatedAt,

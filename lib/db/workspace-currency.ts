@@ -10,6 +10,8 @@ import {
   goals,
   incomeAllocations,
   investments,
+  invoicePayments,
+  invoices,
   loansGiven,
   projectCosts,
   projectProducts,
@@ -44,6 +46,8 @@ export const MONEY_TABLES = [
   investments,
   projectProducts,
   projectCosts,
+  invoices,
+  invoicePayments,
 ];
 
 async function holdsMoneyRecords(workspaceId: string, executor: LedgerReader) {

@@ -386,6 +386,13 @@
       "when": 1798126515256,
       "tag": "0054_set_asides_without_vat",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798139340493,
+      "tag": "0055_invoices",
+      "breakpoints": true
     }
   ]
 }

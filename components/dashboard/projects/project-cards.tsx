@@ -8,11 +8,12 @@ import { useProjectMoney, useVatOn } from "@/components/dashboard/projects/price
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatOriginalAmount } from "@/lib/foreign-payment";
+import { invoiceList, numbersOn } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import type { ProjectProfit, ProjectUnit } from "@/lib/project-profit";
 import { costName, partnerTerms, rateText } from "@/lib/project-text";
 import { cn, formatDate } from "@/lib/utils";
-import type { ApiProjectPayment } from "@/types";
+import type { ApiInvoice, ApiProjectPayment } from "@/types";
 
 function CardHead({ title, aside }: { title: string; aside: string }) {
   return (
@@ -94,7 +95,12 @@ export function UnitCard({ unit }: { unit: ProjectUnit }) {
   );
 }
 
-export function VatCard({ profit: r, cancelled }: { profit: ProjectProfit; cancelled: boolean }) {
+export function VatCard({ profit: r, cancelled, byInvoice }: {
+  profit: ProjectProfit;
+  cancelled: boolean;
+  /** Whether the VAT page counts by invoice date, which this card does not. */
+  byInvoice: boolean;
+}) {
   const money = useProjectMoney();
   if (![r.received.vat, r.due.vat, r.cost.paid.vat, r.cost.left.vat].some((vat) => vat !== 0)) return null;
   const refund = r.vatForHmrc < 0;
@@ -128,6 +134,11 @@ export function VatCard({ profit: r, cancelled }: { profit: ProjectProfit; cance
           ))}
         </tbody>
       </table>
+      {byInvoice && (
+        <p className="px-[var(--card-padding)] py-3 text-xs text-muted-foreground">
+          This follows the money. The VAT page counts invoices by their date.
+        </p>
+      )}
       {r.priced && (
         <CardContent className="pt-4">
           <h3 className="mb-2 text-xs font-medium text-muted-foreground">From the bank to your profit</h3>
@@ -243,10 +254,12 @@ export function PartnersCard({ profit: r, cancelled }: { profit: ProjectProfit; 
 export function PaymentsCard({
   payments,
   profit,
+  invoices = [],
   onMove,
 }: {
   payments: ApiProjectPayment[];
   profit: ProjectProfit;
+  invoices?: readonly ApiInvoice[];
   /** Left out for viewers. */
   onMove?: (payment: ApiProjectPayment) => void;
 }) {
@@ -259,6 +272,10 @@ export function PaymentsCard({
     if (!row) return payment.type === "income" ? "Client payment" : "Not matched to a cost";
     if (payment.type === "income") return `Refund of ${row.cost.name}`;
     return row.cost.group === "partners" ? "Partner payment" : costName(row);
+  };
+  const onInvoices = (payment: ApiProjectPayment) => {
+    const numbers = numbersOn(invoices, payment.id);
+    return numbers.length > 0 ? ` · ${invoiceList(numbers)}` : "";
   };
   return (
     <Card>
@@ -288,7 +305,7 @@ export function PaymentsCard({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {formatDate(payment.date)} · {purpose(payment)}
+                    {formatDate(payment.date)} · {purpose(payment)}{onInvoices(payment)}
                     {payment.status === "pending" && " · Pending"}
                   </p>
                 </div>

@@ -33,14 +33,16 @@ import { GivingSupportingDocuments } from "./giving/giving-supporting-documents"
 import { VatFields } from "./vat/vat-fields";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
+import { useCountsByInvoice } from "@/hooks/use-invoices";
 import { useVatStartDate } from "@/hooks/use-vat";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
 import { currencySymbol } from "@/lib/foreign-payment";
+import { invoiceList } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import { NEW_COST, NO_PLACE, placeFields, type ProjectPlace, savedPlace } from "@/lib/project-place";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
-import { cn } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import { draftVat, keptVatDraft, UNCHECKED_VAT, type VatDraft } from "@/lib/vat";
 import type {
   ApiFinancialAccount,
@@ -169,6 +171,13 @@ export function TransactionForm({
   const showVat = vatOn && formData.type !== "giving";
   const vatDraft = formData.vat ??
     (transaction ? keptVatDraft(transaction, { amount: homeAmount, fee: foreign?.fee }) : UNCHECKED_VAT);
+  const countsByInvoice = useCountsByInvoice();
+  const { data: invoiceData } = useApiQuery<{ invoices: { id: string; number: string; amount: number }[] }>(
+    open && transaction && countsByInvoice ? `/api/transactions/${transaction.id}/invoices` : null,
+  );
+  const onInvoices = transaction ? invoiceData?.invoices ?? [] : [];
+  const invoiced = onInvoices.reduce((sum, { amount }) => sum + amount, 0);
+  const covered = invoiced > 0 && Number(homeAmount) - Number(foreign?.fee || 0) <= invoiced + 0.004;
   const isHmrcPayment = showVat && vatDraft.choice === "hmrc";
   // An amount worked out from a rate is a guess until the real one is entered.
   const status: TransactionStatus = foreign?.rate ? "pending" : formData.status;
@@ -572,7 +581,14 @@ export function TransactionForm({
               />
             )}
 
-            {showVat && (
+            {onInvoices.length > 0 && (
+              <p className="rounded-xl border border-border/60 bg-secondary/40 p-3 text-[13px] tabular-nums">
+                {covered ? "This is" : `${formatCurrency(invoiced, "GBP")} of this is`} on{" "}
+                {invoiceList(onInvoices.map(({ number }) => number))}, which sets its VAT. To change that, open the
+                invoice on the VAT page.
+              </p>
+            )}
+            {showVat && !covered && (
               <VatFields
                 draft={vatDraft}
                 onChange={(vat: VatDraft) => setFormData((prev) => ({ ...prev, vat }))}

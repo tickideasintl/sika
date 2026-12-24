@@ -22,6 +22,8 @@ import {
   incomeAllocations,
   investmentEvents,
   investments,
+  invoicePayments,
+  invoices,
   loanRepayments,
   loansGiven,
   notificationStates,
@@ -46,7 +48,7 @@ import {
 import { StoredObjectOwnershipError } from "./stored-objects";
 
 export const WORKSPACE_EXPORT_FORMAT = "sika-workspace-export";
-export const WORKSPACE_EXPORT_VERSION = 8;
+export const WORKSPACE_EXPORT_VERSION = 9;
 
 /**
  * User-owned, portable records included in a JSON workspace export.
@@ -77,6 +79,8 @@ export const WORKSPACE_EXPORT_DATASETS = [
   "transactionRules",
   "accountTransfers",
   "transactions",
+  "invoices",
+  "invoicePayments",
   "transactionReviewEvents",
   "transactionDocuments",
   "categories",
@@ -159,6 +163,8 @@ async function readWorkspaceExport(
     ruleRows,
     transferRows,
     transactionRows,
+    invoiceRows,
+    invoicePaymentRows,
     reviewEventRows,
     documentRows,
     categoryRows,
@@ -232,6 +238,8 @@ async function readWorkspaceExport(
       projectId: transactions.projectId,
       projectCostId: transactions.projectCostId,
     }).from(transactions).where(eq(transactions.workspaceId, workspaceId)),
+    await tx.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
+    await tx.select().from(invoicePayments).where(eq(invoicePayments.workspaceId, workspaceId)),
     await tx
       .select()
       .from(transactionReviewEvents)
@@ -300,6 +308,8 @@ async function readWorkspaceExport(
       transactionRules: ruleRows,
       accountTransfers: transferRows,
       transactions: transactionRows.map((row) => ({ ...row, exchangeRate: exchangeRate(row) })),
+      invoices: invoiceRows,
+      invoicePayments: invoicePaymentRows,
       transactionReviewEvents: reviewEventRows,
       transactionDocuments: documentRows,
       categories: categoryRows,

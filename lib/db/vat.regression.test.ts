@@ -128,7 +128,8 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
     it("keeps a start date and an opening amount in either direction", async () => {
       const id = await books({ vat: false });
       assert.deepEqual(await settings(id, { startDate: "2026-11-01", openingBalance: 1240 }), {
-        status: 200, body: { vat_start_date: "2026-11-01", vat_opening_balance: 1240 },
+        status: 200,
+        body: { vat_start_date: "2026-11-01", vat_opening_balance: 1240, vat_basis: null, vat_quarter_ends: null },
       });
       assert.equal((await position(id)).owed, 1240);
       assert.equal((await settings(id, { startDate: START, openingBalance: -55.5 })).status, 200);
@@ -143,7 +144,9 @@ describe("VAT", { skip: !process.env.DATABASE_URL }, () => {
       const id = await books({ opening: 10 });
       await ledger.create(id, { ...paid, amount: 5, vatAmount: 0 });
       assert.equal((await position(id)).canTurnOff, true);
-      assert.deepEqual((await settings(id, { startDate: null })).body, { vat_start_date: null, vat_opening_balance: 0 });
+      assert.deepEqual((await settings(id, { startDate: null })).body, {
+        vat_start_date: null, vat_opening_balance: 0, vat_basis: null, vat_quarter_ends: null,
+      });
       assert.equal(await getVatPosition(id), null);
 
       await settings(id, { startDate: START, openingBalance: 0 });

@@ -520,7 +520,7 @@ describe("projects", { skip: !process.env.DATABASE_URL }, () => {
     const [cost] = (await api.project(project)).costs;
     await api.pay({ amount: 5, projectId: project, projectCostId: cost.id });
     const { version, data } = await createWorkspaceExport(workspaceId);
-    assert.equal(version, 8);
+    assert.equal(version, 9);
     assert.deepEqual([data.projects.length, data.projectProducts.length, data.projectCosts.length], [1, 1, 1]);
     const [exported] = data.transactions as (typeof transactions.$inferSelect)[];
     assert.deepEqual([exported.projectId, exported.projectCostId], [project, cost.id]);

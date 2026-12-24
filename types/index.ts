@@ -271,23 +271,127 @@ export type ApiVatPayment = Pick<
   | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'category' | 'payee' | 'client_id' | 'project_id'
 >
 
-/** Roughly what to set aside for HMRC, from payments dated on or after `start_date`. */
+export type VatBasis = 'invoices' | 'payments'
+
+/** A VAT quarter. Amounts are how much, except `owed`, which is below zero when HMRC owes you. */
+export interface ApiVatQuarter {
+  start: string
+  end: string
+  /** When the return and the payment are normally due. */
+  due: string
+  owed: number
+  sales_invoiced: number
+  /** VAT in money received with no invoice, or before it. */
+  sales_paid: number
+  costs_invoiced: number
+  costs_paid: number
+}
+
+/** Something that counts towards a VAT quarter. */
+export interface ApiVatPiece {
+  date: string
+  /** Below zero when it is reclaimed, or takes VAT off a sale. */
+  owed: number
+  /** "early" is money received before its invoice. */
+  source: 'invoice' | 'credit' | 'early' | 'payment'
+  name: string
+  invoice_id: string | null
+  invoice_number: string | null
+  /** The invoice's VAT counts on another day than the one written on it. */
+  other_day: boolean
+}
+
+/** Roughly what to set aside for HMRC, from what counts on or after `start_date`. */
 export interface ApiVatPosition {
   start_date: string
+  /** Null until the owner says how they account for VAT. Payments apply meanwhile. */
+  basis: VatBasis | null
   opening: number
-  collected: number
-  reclaimed: number
   paid_to_hmrc: number
   received_from_hmrc: number
   /** Below zero when HMRC owes the business. */
   owed: number
+  /** The part of `owed` on invoices that clients have not paid yet. */
+  awaiting_payment: number
+  /** Oldest first. */
+  quarters: ApiVatQuarter[]
   unchecked_count: number
   /** The newest unchecked payments. There can be more than are listed. */
-  unchecked: ApiVatPayment[]
-  /** VAT in what projects still have to receive and pay, or null with no projects. */
+  unchecked: ApiUncheckedPayment[]
+  /** VAT in projects that has not counted yet, or null with no projects. */
   projects: { to_receive: number; to_reclaim: number } | null
-  /** False once VAT is recorded on any payment or project price. */
+  /** False once VAT is recorded on a payment, a project price or an invoice. */
   can_turn_off: boolean
+}
+
+export interface ApiUncheckedPayment extends ApiVatPayment {
+  /** What invoices already cover of it, and the VAT in that. */
+  invoiced_amount: number
+  invoiced_vat: number
+  /** An unpaid invoice it may be for. */
+  invoice: { id: string; number: string } | null
+}
+
+// ─── Invoices ────────────────────────────────────────────────────────────────
+
+export type InvoiceDirection = 'sent' | 'received'
+
+/** A payment that is on an invoice, or could be. */
+export interface ApiInvoicePayment {
+  id: string
+  type: TransactionType
+  amount: number
+  fee_amount: number | null
+  /** Null means not checked. */
+  vat_amount: number | null
+  date: string
+  payee: string | null
+  category: string
+  client_name: string | null
+  project_id: string | null
+  project_cost_id: string | null
+}
+
+/** An invoice, kept only for when its VAT counts. What is paid is worked out from its payments. */
+export interface ApiInvoice {
+  id: string
+  direction: InvoiceDirection
+  project_id: string | null
+  project_name: string | null
+  cost_id: string | null
+  cost_name: string | null
+  client_id: string | null
+  party: string
+  number: string
+  issue_date: string
+  /** The day its VAT counts. */
+  vat_date: string
+  /** With VAT. */
+  amount: number
+  vat_amount: number
+  /** The invoice a credit note reduces. */
+  credits_invoice_id: string | null
+  /** Oldest first, with how much of each goes towards this invoice. */
+  payments: (ApiInvoicePayment & { matched: number })[]
+}
+
+/** An unpaid invoice and payments on no invoice that look like its own, so their VAT may count twice. */
+export interface ApiDoubleCount {
+  invoice_id: string
+  vat: number
+  payments: number
+  amount: number
+  payee: string
+  /** The date of the payment, or of the newest. */
+  date: string
+}
+
+export interface ApiInvoices {
+  /** Null unless VAT counts by invoice date, which is when invoices are used at all. */
+  vat: { start_date: string; quarter_ends: 0 | 1 | 2; owed: number } | null
+  /** Newest first. */
+  invoices: ApiInvoice[]
+  double_counts: ApiDoubleCount[]
 }
 
 export interface ApiFinancialCalendarEvent {

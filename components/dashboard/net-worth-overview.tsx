@@ -129,7 +129,7 @@ export function NetWorthOverview() {
               share(data.loansReceivable),
             )}%, debts owed ${Math.round(share(debtsOwed))}%${
               vatOwed > 0 ? `, VAT owed ${Math.round(share(vatOwed))}%` : ""
-            }${vatRefundDue > 0 ? `, VAT refund due ${Math.round(share(vatRefundDue))}%` : ""}`}
+            }${vatRefundDue > 0 ? `, VAT still to come back ${Math.round(share(vatRefundDue))}%` : ""}`}
           >
             {segments.map((seg, i) =>
               seg.value > 0 ? (
@@ -175,7 +175,7 @@ export function NetWorthOverview() {
               >
                 <span className="min-w-0">
                   <span className="block text-[13px] font-medium">
-                    {vatRefundDue > 0 ? "VAT refund due from HMRC" : "VAT owed to HMRC"}
+                    {vatRefundDue > 0 ? "VAT still to come back to you" : "VAT owed to HMRC"}
                   </span>
                   <span className="mt-0.5 block text-[11.5px] text-muted-foreground transition-colors group-hover:text-foreground">
                     Worked out roughly from payments, not invoices.

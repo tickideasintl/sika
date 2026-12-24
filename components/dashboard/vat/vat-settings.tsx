@@ -60,7 +60,9 @@ export function VatSettings() {
                   opening === 0
                     ? "nothing was owed for earlier quarters"
                     : `${opening < 0 ? "HMRC owed you" : "you owed HMRC"} ${formatCurrency(Math.abs(opening), "GBP")}`
-                }.`
+                }.${activeWorkspace.vat_basis
+                  ? ` VAT counts ${activeWorkspace.vat_basis === "invoices" ? "by invoice date" : "when money moves"}.`
+                  : ""}`
               : "For a VAT-registered business on the standard scheme. Record the VAT in each payment and see roughly what to set aside."}
           </CardDescription>
         </CardHeader>
@@ -83,8 +85,8 @@ export function VatSettings() {
           </div>
           {startDate && data?.vat && !data.vat.can_turn_off && (
             <p className="text-xs text-muted-foreground">
-              VAT cannot be turned off now that payments or project prices have VAT, because past figures would change
-              without warning.
+              VAT cannot be turned off now that payments, project prices or invoices use it, because past figures would
+              change without warning.
             </p>
           )}
         </CardContent>

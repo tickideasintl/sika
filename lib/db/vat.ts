@@ -1,11 +1,13 @@
 import { and, desc, eq, gt, gte, isNotNull, isNull, lte, ne, not, notExists, or, sql, type SQL } from "drizzle-orm";
+import type { VatBasis, VatQuarterEnds } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { vatOwed, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
-import { financialAccounts, projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
+import { financialAccounts, invoices, projectCosts, projectProducts, transactions, workspaces } from "@/db/schema";
 import { canUseVat, VatError } from "@/lib/vat";
+import { settleInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
-import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
+import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatBasisSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
 
 const UNCHECKED_LIMIT = 50;
 
@@ -128,8 +130,8 @@ export async function findPossibleHmrcPayment(
 const recordedVat = (workspaceId: string) =>
   and(eq(transactions.workspaceId, workspaceId), gt(transactions.vatAmount, "0"));
 
-/** Whether taking VAT away would change what a past payment or a project price comes to. */
-async function usesVat(executor: LedgerReader, workspaceId: string) {
+/** Whether taking VAT away would change what a past payment or a project price comes to, or hide an invoice in use. */
+export async function usesVat(executor: LedgerReader, workspaceId: string) {
   const [payment] = await executor
     .select({ id: transactions.id })
     .from(transactions)
@@ -151,7 +153,14 @@ async function usesVat(executor: LedgerReader, workspaceId: string) {
       isNotNull(projectProducts.unitPrice),
     ))
     .limit(1);
-  return product !== undefined;
+  if (product) return true;
+  const [invoice] = await executor
+    .select({ id: invoices.id })
+    .from(invoices)
+    .innerJoin(workspaces, eq(workspaces.id, invoices.workspaceId))
+    .where(and(eq(invoices.workspaceId, workspaceId), eq(workspaces.vatBasis, "invoices")))
+    .limit(1);
+  return invoice !== undefined;
 }
 
 /** VAT needs a business kept in pounds. Pass what the workspace is about to become. */
@@ -165,11 +174,17 @@ export function assertWorkspaceFitsVat(workspace: Pick<typeof workspaces.$inferS
 export async function updateVatSettings(
   userId: string,
   workspaceId: string,
-  input: { startDate: string | null; openingBalance?: number },
+  input: {
+    startDate: string | null;
+    openingBalance?: number;
+    /** Left as it is when empty, because nobody can go back to not having said. */
+    basis?: VatBasis | null;
+    quarterEnds?: VatQuarterEnds | null;
+  },
 ) {
   userIdSchema.parse(userId);
   idSchema.parse(workspaceId);
-  const { startDate, openingBalance } = vatSettingsSchema.parse(input);
+  const { startDate, openingBalance, basis, quarterEnds } = vatSettingsSchema.parse(input);
   return db.transaction(async (tx) => {
     await lockWorkspaceLedger(tx, workspaceId);
     const [existing] = await tx
@@ -184,7 +199,7 @@ export async function updateVatSettings(
       assertWorkspaceFitsVat(existing);
     } else if (await usesVat(tx, workspaceId)) {
       throw new VatError(
-        "VAT cannot be turned off once a payment has VAT recorded or a project price uses it, because past figures would change without warning",
+        "VAT cannot be turned off once a payment has VAT recorded, a project price uses it or an invoice is recorded, because past figures would change without warning",
       );
     }
     const [row] = await tx
@@ -192,10 +207,31 @@ export async function updateVatSettings(
       .set({
         vatStartDate: startDate,
         vatOpeningBalance: startDate ? String(openingBalance ?? existing.vatOpeningBalance) : "0",
+        vatBasis: startDate ? basis ?? existing.vatBasis : null,
+        vatQuarterEnds: startDate ? quarterEnds ?? existing.vatQuarterEnds : null,
         updatedAt: new Date(),
       })
       .where(eq(workspaces.id, workspaceId))
       .returning();
+    if (row.vatBasis === "invoices" && existing.vatBasis !== "invoices") await settleInvoices(tx, workspaceId);
+    return row;
+  });
+}
+
+/** Say how VAT is accounted for. Deletes nothing, and "payments" only hides invoices. Owner only. */
+export async function chooseVatBasis(userId: string, workspaceId: string, input: unknown) {
+  userIdSchema.parse(userId);
+  idSchema.parse(workspaceId);
+  const basis = vatBasisSchema.parse(input);
+  return db.transaction(async (tx) => {
+    await lockWorkspaceLedger(tx, workspaceId);
+    const [row] = await tx
+      .update(workspaces)
+      .set({ vatBasis: basis, updatedAt: new Date() })
+      .where(and(eq(workspaces.id, workspaceId), eq(workspaces.userId, userId), isNotNull(workspaces.vatStartDate)))
+      .returning();
+    if (!row) throw new Error("Workspace not found or unauthorized");
+    if (basis === "invoices") await settleInvoices(tx, workspaceId);
     return row;
   });
 }
@@ -206,7 +242,7 @@ export async function updateVatSettings(
  * The totals behind what is owed, in pence, from the payments that match. Payments only:
  * net worth and safe to spend use it because they do not count unpaid invoices as money.
  */
-async function sumVat(executor: LedgerReader, opening: string, payments: SQL | undefined): Promise<VatTotals> {
+export async function sumVat(executor: LedgerReader, opening: string, payments: SQL | undefined): Promise<VatTotals> {
   const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${transactions.vatAmount})
     filter (where ${transactions.type} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
   const [sums] = await executor
@@ -285,7 +321,10 @@ export async function getVatInNetWorth(workspaceId: string, today: string) {
   return { owed: fromMinorUnits(vatOwed(totals)), leftOutCount };
 }
 
-/** Roughly what to set aside for HMRC, or null while VAT is off. */
+/**
+ * Roughly what to set aside for HMRC by payments alone, or null while VAT is off. The VAT
+ * page counts invoices too, with getVatByQuarter.
+ */
 export async function getVatPosition(workspaceId: string) {
   workspaceIdSchema.parse(workspaceId);
   return db.transaction(async (tx) => {

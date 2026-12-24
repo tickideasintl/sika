@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { InterestBucket } from "@/lib/debt-interest";
 import type { StatementPaymentEvidence } from "@/lib/debt-statement-payments";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -13,6 +14,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -137,6 +139,8 @@ export const projectCostGroupEnum = pgEnum("project_cost_group", [
   "other",
 ]);
 
+export const vatBasisEnum = pgEnum("vat_basis", ["invoices", "payments"]);
+export const invoiceDirectionEnum = pgEnum("invoice_direction", ["sent", "received"]);
 export const projectVatModeEnum = pgEnum("project_vat_mode", ["none", "plus", "included", "amount"]);
 
 // ─── Better Auth tables ──────────────────────────────────────────────────────
@@ -234,6 +238,12 @@ export const workspaces = pgTable(
     vatOpeningBalance: decimal("vat_opening_balance", { precision: 14, scale: 2 })
       .notNull()
       .default("0"),
+    // When VAT counts. Empty means nobody has said yet, and it counts when money
+    // moves. "payments" ignores invoices and hides them.
+    vatBasis: vatBasisEnum("vat_basis"),
+    // The months VAT quarters end in: 0 for March, 1 for April, 2 for May, and
+    // every third month after. Empty follows the start date.
+    vatQuarterEnds: smallint("vat_quarter_ends"),
     isDefault: boolean("is_default").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -241,6 +251,10 @@ export const workspaces = pgTable(
   (t) => [
     index("idx_workspaces_user").on(t.userId),
     uniqueIndex("idx_workspaces_user_name").on(t.userId, t.name),
+    check(
+      "chk_workspaces_vat_quarter_ends",
+      sql`${t.vatQuarterEnds} is null or ${t.vatQuarterEnds} between 0 and 2`,
+    ),
   ],
 );
 
@@ -1065,6 +1079,83 @@ export const transactions = pgTable(
       t.workspaceId,
       t.importFingerprint,
     ),
+  ],
+);
+
+/**
+ * An invoice sent or received, kept only for when its VAT counts. It is not money:
+ * what moved is always a transaction, and what is unpaid is worked out.
+ */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    direction: invoiceDirectionEnum("direction").notNull(),
+    // Deleting a project or cost keeps the invoice, because its VAT is still owed.
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    projectCostId: text("project_cost_id").references(() => projectCosts.id, { onDelete: "set null" }),
+    // Only for a sent invoice with no project, whose client is otherwise the project's.
+    clientId: text("client_id").references(() => clients.id, { onDelete: "set null" }),
+    party: text("party").notNull(),
+    number: text("number").notNull(),
+    issueDate: date("issue_date", { mode: "string" }).notNull(),
+    // The day its VAT counts, which is normally the issue date.
+    vatDate: date("vat_date", { mode: "string" }).notNull(),
+    // The total with VAT, and the VAT in it.
+    amount: decimal("amount", { precision: 14, scale: 2 }).notNull(),
+    vatAmount: decimal("vat_amount", { precision: 14, scale: 2 }).notNull(),
+    // Set on a credit note. Clearing it on delete would turn the credit note into an invoice.
+    creditsInvoiceId: text("credits_invoice_id").references((): AnyPgColumn => invoices.id, {
+      onDelete: "no action",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("idx_invoices_sent_number")
+      .on(t.workspaceId, sql`lower(${t.number})`, sql`(${t.creditsInvoiceId} is null)`)
+      .where(sql`${t.direction} = 'sent'`),
+    uniqueIndex("idx_invoices_received_number")
+      .on(t.workspaceId, sql`lower(${t.party})`, sql`lower(${t.number})`, sql`(${t.creditsInvoiceId} is null)`)
+      .where(sql`${t.direction} = 'received'`),
+    index("idx_invoices_workspace_vat_date").on(t.workspaceId, t.vatDate),
+    index("idx_invoices_project").on(t.projectId),
+    index("idx_invoices_credits").on(t.creditsInvoiceId),
+    check("chk_invoices_amount", sql`${t.amount} > 0`),
+    check("chk_invoices_vat", sql`${t.vatAmount} >= 0 and ${t.vatAmount} <= ${t.amount}`),
+    check("chk_invoices_cost", sql`${t.projectCostId} is null or ${t.direction} = 'received'`),
+    check(
+      "chk_invoices_client",
+      sql`${t.clientId} is null or (${t.direction} = 'sent' and ${t.projectId} is null)`,
+    ),
+    check("chk_invoices_credits_itself", sql`${t.creditsInvoiceId} <> ${t.id}`),
+  ],
+);
+
+/** How much of a payment goes towards an invoice. The money itself stays in transactions. */
+export const invoicePayments = pgTable(
+  "invoice_payments",
+  {
+    invoiceId: text("invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    transactionId: text("transaction_id")
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "invoice_payments_pk", columns: [t.invoiceId, t.transactionId] }),
+    index("idx_invoice_payments_transaction").on(t.transactionId),
+    index("idx_invoice_payments_workspace").on(t.workspaceId),
+    check("chk_invoice_payments_amount", sql`${t.amount} > 0`),
   ],
 );
 

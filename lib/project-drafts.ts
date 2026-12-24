@@ -85,6 +85,21 @@ export function plannedPaymentVat(
   return standard(row?.cost.vat_rate_basis_points ?? null);
 }
 
+/** How much VAT an invoice for this total probably has, going by the agreed price. */
+export function plannedInvoiceVat(
+  project: Pick<ApiProject, "products">,
+  profit: ProjectProfit,
+  /** Null for an invoice to the client. */
+  costId: string | null,
+  total: string,
+): VatDraft {
+  const vat = plannedPaymentVat(project, profit, costId);
+  if (vat.choice !== "unchecked") return vat;
+  // With more than one rate, only an invoice for the whole sale has a known amount.
+  const { agreed } = profit;
+  return { choice: "own", own: Number(total) === agreed.gross / 100 ? (agreed.vat / 100).toFixed(2) : "" };
+}
+
 // ─── What it sells ───────────────────────────────────────────────────────────
 
 export interface ProductDraft {

@@ -19,6 +19,7 @@ import {
   periodMonthSchema,
   workspaceIdSchema,
 } from "@/lib/db/validation";
+import { holdInvoices } from "@/lib/db/invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "@/lib/db/ledger-lock";
 import { assertInWorkspace, assertDateIsOpen } from "@/lib/db/financial-accounts";
 import { getImportCurrency } from "@/lib/db/workspace-currency";
@@ -1025,6 +1026,7 @@ export function createRecurringMoneyOccurrences(
         } else if (transaction?.type === "giving") {
           await reverseGiftFulfillments(tx, transaction);
         }
+        const settleInvoices = await holdInvoices(tx, workspaceId, request.transactionId);
         await tx
           .delete(transactions)
           .where(
@@ -1033,6 +1035,7 @@ export function createRecurringMoneyOccurrences(
               eq(transactions.workspaceId, workspaceId),
             ),
           );
+        await settleInvoices();
       } else {
         await tx
           .delete(recurringMoneySettlements)

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FolderKanban, MoreHorizontal, Plus, TrendingUp } from "lucide-react";
 import { EmptyState, StatTile } from "@/components/dashboard/panel";
+import { InvoiceDialogs, type OpenInvoiceDialog } from "@/components/dashboard/invoices/invoice-dialogs";
+import { InvoicesCard } from "@/components/dashboard/invoices/invoices-card";
 import { EditCostDialog } from "@/components/dashboard/projects/cost-dialog";
 import { send, useSave } from "@/components/dashboard/projects/form-dialog";
 import { MovePaymentDialog } from "@/components/dashboard/projects/move-payment-dialog";
@@ -14,6 +16,8 @@ import { useProjectMoney, useVatOn } from "@/components/dashboard/projects/price
 import { ProductDialog } from "@/components/dashboard/projects/product-dialog";
 import { PartnersCard, PaymentsCard, UnitCard, VatCard } from "@/components/dashboard/projects/project-cards";
 import { EditProjectDialog } from "@/components/dashboard/projects/project-dialog";
+import { VatBasisQuestion } from "@/components/dashboard/vat/vat-basis-question";
+import { useVatSettingsOffered } from "@/components/dashboard/vat/vat-settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -27,6 +31,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { useApiQuery } from "@/hooks/use-api";
+import { useInvoices } from "@/hooks/use-invoices";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
@@ -187,17 +192,24 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const { toast } = useToast();
   const { activeWorkspace } = useWorkspace();
   const canEdit = activeWorkspace !== null && activeWorkspace.role !== "viewer";
-  const { data, error, refresh } = useApiQuery<{ project: ApiProject; defaults: ApiProjectDefaults }>(
+  const { data, error, refresh: refreshProject } = useApiQuery<{ project: ApiProject; defaults: ApiProjectDefaults }>(
     `/api/projects/${projectId}`,
   );
+  const { books, refresh: refreshInvoices } = useInvoices();
+  const canAnswerVat = useVatSettingsOffered();
+  const [invoiceDialog, setInvoiceDialog] = useState<OpenInvoiceDialog | null>(null);
+  const refresh = () => {
+    refreshProject();
+    refreshInvoices();
+  };
   const { saving, failure, save } = useSave();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [open, setOpen] = useState<ReadonlySet<ProjectCostGroup>>(new Set(["production"]));
 
   useEffect(() => {
-    window.addEventListener(TRANSACTION_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(TRANSACTION_CHANGED_EVENT, refresh);
-  }, [refresh]);
+    window.addEventListener(TRANSACTION_CHANGED_EVENT, refreshProject);
+    return () => window.removeEventListener(TRANSACTION_CHANGED_EVENT, refreshProject);
+  }, [refreshProject]);
   useEffect(() => {
     if (failure) toast({ title: "Not saved", description: failure, variant: "destructive" });
   }, [failure, toast]);
@@ -330,6 +342,10 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 
       <Headline profit={profit} status={project.status} />
       <Tiles profit={profit} status={project.status} />
+      {books && (
+        <InvoicesCard books={books} projectId={project.id} canEdit={canEdit} onOpen={setInvoiceDialog} />
+      )}
+      {canAnswerVat && <VatBasisQuestion onChosen={refresh} />}
       <PlanTable
         project={project}
         profit={profit}
@@ -350,11 +366,12 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           <PaymentsCard
             payments={project.payments}
             profit={profit}
+            invoices={books?.invoices}
             onMove={canEdit ? (payment) => setDialog({ kind: "move", payment }) : undefined}
           />
         </div>
         <div className="flex min-w-0 flex-col gap-[18px]">
-          <VatCard profit={profit} cancelled={project.status === "cancelled"} />
+          <VatCard profit={profit} cancelled={project.status === "cancelled"} byInvoice={books !== undefined} />
           <PartnersCard profit={profit} cancelled={project.status === "cancelled"} />
           {project.notes && (
             <Card>
@@ -370,6 +387,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           project={project}
           defaults={data.defaults}
           kind={dialog.kind}
+          books={books}
           onClose={close}
           onSaved={(group) => { if (group) setGroupOpen(group, true); refresh(); }}
         />
@@ -384,6 +402,16 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {dialog?.kind === "move" && (
         <MovePaymentDialog project={project} payment={dialog.payment} onClose={close} onSaved={refresh} />
       )}
+      {books && (
+        <InvoiceDialogs
+          open={invoiceDialog}
+          books={books}
+          project={project}
+          canEdit={canEdit}
+          onOpen={setInvoiceDialog}
+          onSaved={refresh}
+        />
+      )}
       <ConfirmDialog
         open={dialog?.kind === "cancel"}
         onOpenChange={(next) => { if (!next) close(); }}
@@ -397,7 +425,10 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         open={dialog?.kind === "delete"}
         onOpenChange={(next) => { if (!next) close(); }}
         title={`Delete ${project.name}?`}
-        description="Its plan, prices and partner terms go for good. Its payments stay in Transactions, no longer on a project."
+        description={`Its plan, prices and partner terms go for good. Its payments stay in Transactions, no longer on a project.${
+          books?.invoices.some((invoice) => invoice.project_id === project.id)
+            ? " Its invoices stay on the VAT page, because their VAT is still owed."
+            : ""}`}
         confirmText="Delete project"
         variant="destructive"
         onConfirm={() => void remove()}
