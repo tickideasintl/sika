@@ -212,6 +212,8 @@ export function formatStatementCurrency(amount: number, currency: string): strin
     const formatted = new Intl.NumberFormat("en-GB", {
       style: "currency",
       currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     }).format(amount);
     return sanitizePdfText(formatted);
   } catch {

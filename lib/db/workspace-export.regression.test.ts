@@ -135,7 +135,7 @@ describe(
 
         const exported = await createWorkspaceExport(workspaceId, generatedAt);
         assert.equal(exported.format, WORKSPACE_EXPORT_FORMAT);
-        assert.equal(exported.version, 5);
+        assert.equal(exported.version, 6);
         assert.equal(exported.generatedAt, generatedAt.toISOString());
         assert.equal(exported.workspace.id, workspaceId);
         assert.deepEqual(Object.keys(exported.data), [...WORKSPACE_EXPORT_DATASETS]);

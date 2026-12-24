@@ -72,6 +72,10 @@ const REQUIRED_COLUMNS = [
   { table: "recurring_outgoings", column: "end_date" },
   // migration 0049 — debt payments already recorded as transactions
   { table: "debts_credits", column: "payments_in_transactions" },
+  // migration 0050 — payments in other currencies
+  { table: "transactions", column: "original_currency" },
+  { table: "transactions", column: "original_amount" },
+  { table: "transactions", column: "fee_amount" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

@@ -1,3 +1,5 @@
+import { exchangeRate, originalAmountText } from "@sika/core/foreign-payment";
+
 export type StatementPeriod = "week" | "month" | "quarter";
 export type StatementFormat = "csv" | "html";
 
@@ -15,6 +17,9 @@ export type StatementTransaction = {
   amount: string;
   currency: string;
   status: "pending" | "cleared" | "reconciled";
+  originalCurrency?: string | null;
+  originalAmount?: string | null;
+  feeAmount?: string | null;
 };
 
 export type TransactionStatement = {
@@ -62,6 +67,17 @@ function statementRow(transaction: StatementTransaction) {
   };
 }
 
+function foreignPayment(transaction: StatementTransaction) {
+  const { originalCurrency, originalAmount, feeAmount } = transaction;
+  if (!originalCurrency || !originalAmount) return null;
+  return {
+    currency: originalCurrency,
+    amount: originalAmountText(originalAmount, originalCurrency),
+    fee: feeAmount ?? "",
+    rate: String(exchangeRate(transaction) ?? ""),
+  };
+}
+
 function csvCell(value: string) {
   return `"${value.replace(/"/g, '""')}"`;
 }
@@ -75,14 +91,18 @@ export function statementCsv({ transactions }: TransactionStatement) {
   const header = [
     "date", "description", "category", "account", "account_id", "direction",
     "type", "signed_amount", "currency", "transaction_id", "status", "notes",
+    "original_currency", "original_amount", "fee_amount", "exchange_rate",
   ];
   const rows = transactions.map((transaction) => {
     const { description, direction, signedAmount } = statementRow(transaction);
+    const foreign = foreignPayment(transaction);
     return [
       csvCell(transaction.date), csvText(description), csvText(transaction.category),
       csvText(transaction.accountName), csvText(transaction.accountId), csvCell(direction),
       csvCell(transaction.type), csvCell(signedAmount), csvText(transaction.currency),
       csvText(transaction.id), csvCell(transaction.status), csvText(transaction.notes),
+      csvCell(foreign?.currency ?? ""), csvCell(foreign?.amount ?? ""),
+      csvCell(foreign?.fee ?? ""), csvCell(foreign?.rate ?? ""),
     ].join(",");
   });
   return [header.join(","), ...rows].join("\r\n") + "\r\n";
@@ -118,9 +138,18 @@ export function statementHtml(statement: TransactionStatement, range: StatementR
   const totals = totalsByCurrency(statement).map(([currency, { incoming, outgoing }]) => (
     `<tr><th scope="row">${htmlText(currency)}</th><td class="amount">${decimal(incoming)}</td><td class="amount">${decimal(outgoing)}</td><td class="amount">${decimal(incoming - outgoing)}</td></tr>`
   ));
+  const showForeign = statement.transactions.some(foreignPayment);
   const rows = statement.transactions.map((transaction) => {
     const { description, signedAmount } = statementRow(transaction);
-    return `<tr><td>${transaction.date}</td><td>${htmlText(description)}</td><td>${htmlText(transaction.category)}</td><td>${htmlText(transaction.accountName) || "Unassigned"}</td><td>${transaction.type}</td><td class="amount">${signedAmount} ${htmlText(transaction.currency)}</td><td>${transaction.status}</td></tr>`;
+    const foreign = foreignPayment(transaction);
+    const foreignCells = showForeign
+      ? [
+          foreign ? `${foreign.amount} ${foreign.currency}` : "",
+          foreign?.fee ? `${foreign.fee} ${htmlText(transaction.currency)}` : "",
+          foreign?.rate ?? "",
+        ].map((cell) => `<td class="amount">${cell}</td>`).join("")
+      : "";
+    return `<tr><td>${transaction.date}</td><td>${htmlText(description)}</td><td>${htmlText(transaction.category)}</td><td>${htmlText(transaction.accountName) || "Unassigned"}</td><td>${transaction.type}</td><td class="amount">${signedAmount} ${htmlText(transaction.currency)}</td><td>${transaction.status}</td>${foreignCells}</tr>`;
   });
   return `<!doctype html>
 <html lang="en">
@@ -150,7 +179,7 @@ th, td { text-align: left; padding: .55em; border-bottom: 1px solid #ccc; vertic
 <p>Includes pending, cleared and reconciled transactions. Outgoing includes expenses and giving. Account transfers are not included.</p>
 <h2>Transactions (${rows.length})</h2>
 ${rows.length ? `<div class="table-wrap"><table>
-<thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="amount">Signed amount</th><th scope="col">Status</th></tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Category</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="amount">Signed amount</th><th scope="col">Status</th>${showForeign ? '<th scope="col" class="amount">Original amount</th><th scope="col" class="amount">Fee included</th><th scope="col" class="amount">Rate</th>' : ""}</tr></thead>
 <tbody>${rows.join("\n")}</tbody>
 </table></div>` : "<p>No transactions in this period.</p>"}
 </body>

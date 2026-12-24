@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { exchangeRate, fitsDecimals, originalCurrencyDecimals } from "@sika/core/foreign-payment";
+import { toMinorUnits } from "@sika/core/money";
 import { db } from "@/db/client";
 import {
   transactionDocuments,
@@ -7,6 +9,7 @@ import {
   transactions,
   users,
   workspaceMemberships,
+  workspaces,
 } from "@/db/schema";
 import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
@@ -64,6 +67,64 @@ async function assertGivingAttribution(
   }
 }
 
+export class ForeignPaymentError extends Error {}
+
+interface ForeignPayment {
+  originalCurrency?: string | null;
+  originalAmount?: number | null;
+  feeAmount?: number | null;
+}
+
+async function assertForeignPayment(
+  workspaceId: string,
+  amount: number,
+  { originalCurrency, originalAmount, feeAmount }: ForeignPayment,
+  executor: LedgerReader,
+) {
+  if (originalCurrency == null && originalAmount == null) {
+    if (feeAmount != null) {
+      throw new ForeignPaymentError("A fee can only be recorded with an original currency and amount");
+    }
+    return;
+  }
+  if (originalCurrency == null || originalAmount == null) {
+    throw new ForeignPaymentError("Enter both the original currency and the original amount");
+  }
+  const decimals = originalCurrencyDecimals(originalCurrency);
+  if (!fitsDecimals(originalAmount, decimals)) {
+    throw new ForeignPaymentError(
+      decimals === 0
+        ? `${originalCurrency} amounts have no decimal places`
+        : `${originalCurrency} amounts can have at most ${decimals} decimal places`,
+    );
+  }
+  if (feeAmount != null && (amount < 0.01 || toMinorUnits(feeAmount) >= toMinorUnits(amount))) {
+    throw new ForeignPaymentError("The fee must be less than the full amount");
+  }
+  const [workspace] = await executor
+    .select({ currency: workspaces.currency })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (workspace?.currency === originalCurrency) {
+    throw new ForeignPaymentError(
+      `This workspace already uses ${originalCurrency}. Choose a different original currency, or leave it out`,
+    );
+  }
+}
+
+/** The original-currency part of a transaction's API response. */
+export function foreignPaymentResponse(
+  row: Pick<typeof transactions.$inferSelect, "amount" | "originalCurrency" | "originalAmount" | "feeAmount">,
+) {
+  return {
+    original_currency: row.originalCurrency,
+    original_amount: row.originalAmount == null ? null : Number(row.originalAmount),
+    fee_amount: row.feeAmount == null ? null : Number(row.feeAmount),
+    exchange_rate: exchangeRate(row),
+  };
+}
+
 export interface ListFilters {
   type?: TransactionType;
   accountId?: string;
@@ -83,7 +144,7 @@ export interface PaginatedFilters extends ListFilters {
   cursor?: string; // createdAt ISO cursor for keyset pagination
 }
 
-export interface CreateInput {
+export interface CreateInput extends ForeignPayment {
   amount: number;
   grossIncomeAmount?: number | null;
   date: string;
@@ -100,7 +161,7 @@ export interface CreateInput {
   receiptStorageId?: string | null;
 }
 
-export interface UpdateInput {
+export interface UpdateInput extends ForeignPayment {
   amount?: number;
   grossIncomeAmount?: number | null;
   date?: string;
@@ -331,6 +392,18 @@ export async function getById(workspaceId: string, id: string) {
   return row ?? null;
 }
 
+/** The original currency entered most recently, so the form can offer it first. */
+export async function lastOriginalCurrency(workspaceId: string) {
+  workspaceIdSchema.parse(workspaceId);
+  const [row] = await db
+    .select({ currency: transactions.originalCurrency })
+    .from(transactions)
+    .where(and(eq(transactions.workspaceId, workspaceId), isNotNull(transactions.originalCurrency)))
+    .orderBy(desc(transactions.createdAt), desc(transactions.id))
+    .limit(1);
+  return row?.currency ?? null;
+}
+
 /** Create and return the new row. */
 export async function create(workspaceId: string, input: CreateInput) {
   workspaceIdSchema.parse(workspaceId);
@@ -363,6 +436,7 @@ export async function create(workspaceId: string, input: CreateInput) {
       financialAccountsService.assertDateIsOpen(account, input.date);
     }
     await assertStoredObjectInWorkspace(workspaceId, input.receiptStorageId, tx);
+    await assertForeignPayment(workspaceId, input.amount, input, tx);
     const [row] = await tx
       .insert(transactions)
       .values({
@@ -372,6 +446,9 @@ export async function create(workspaceId: string, input: CreateInput) {
         amount: String(input.amount),
         grossIncomeAmount: input.type === "income" && input.grossIncomeAmount != null
           ? String(input.grossIncomeAmount) : null,
+        originalCurrency: input.originalCurrency ?? null,
+        originalAmount: input.originalAmount == null ? null : String(input.originalAmount),
+        feeAmount: input.feeAmount == null ? null : String(input.feeAmount),
         date: input.date,
         type: input.type,
         accountId: input.accountId ?? null,
@@ -663,10 +740,31 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       }
     }
 
+    if (
+      input.amount !== undefined ||
+      input.originalCurrency !== undefined ||
+      input.originalAmount !== undefined ||
+      input.feeAmount !== undefined
+    ) {
+      const stored = foreignPaymentResponse(existing);
+      await assertForeignPayment(workspaceId, input.amount ?? Number(existing.amount), {
+        originalCurrency: input.originalCurrency === undefined ? stored.original_currency : input.originalCurrency,
+        originalAmount: input.originalAmount === undefined ? stored.original_amount : input.originalAmount,
+        feeAmount: input.feeAmount === undefined ? stored.fee_amount : input.feeAmount,
+      }, tx);
+    }
+
     const [row] = await tx
       .update(transactions)
       .set({
         ...(input.amount !== undefined && { amount: String(input.amount) }),
+        ...(input.originalCurrency !== undefined && { originalCurrency: input.originalCurrency }),
+        ...(input.originalAmount !== undefined && {
+          originalAmount: input.originalAmount === null ? null : String(input.originalAmount),
+        }),
+        ...(input.feeAmount !== undefined && {
+          feeAmount: input.feeAmount === null ? null : String(input.feeAmount),
+        }),
         ...(effectiveType !== "income" ? { grossIncomeAmount: null } : input.grossIncomeAmount !== undefined
           ? { grossIncomeAmount: input.grossIncomeAmount === null ? null : String(input.grossIncomeAmount) }
           : {}),

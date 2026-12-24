@@ -22,6 +22,9 @@ export async function getTransactionStatement(
         type: transactions.type,
         amount: transactions.amount,
         status: transactions.status,
+        originalCurrency: transactions.originalCurrency,
+        originalAmount: transactions.originalAmount,
+        feeAmount: transactions.feeAmount,
       },
     })
     .from(workspaces)

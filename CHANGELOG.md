@@ -2,6 +2,32 @@
 
 All notable changes to Sika will be documented in this file.
 
+## [Unreleased]
+
+### Payments in other currencies
+
+- Record a payment sent or received in another currency. Choose **Paid in another
+  currency?** under Amount, then enter what was sent and any fee included in the
+  total. Sika works out the rate so you can check it against the receipt
+- Your totals, budgets, and reports still use the money that left or arrived in
+  your own currency, fee included. They do not move when exchange rates do, and no
+  existing figure changes when you upgrade
+- If you only know the rate, Sika fills in the total and keeps the payment pending
+  until you enter the real one
+- Transactions show the original amount beneath your own currency. Select it to see
+  the rate and fee
+- Scanning a receipt in another currency fills in that currency and leaves the total
+  that left your account for you to enter
+- Transaction statements have new columns for the original currency, original amount,
+  fee, and rate. In CSV files they come after the existing columns. Workspace exports
+  include the same details and are now version 6
+
+### Fixed
+
+- Amounts in currencies usually written without two decimal places, such as yen and
+  dinars, now show the same two decimals everywhere. Some screens hid part of the
+  amount
+
 ## [1.1.0] - 2026-12-24
 
 Sika 1.1.0 installs from a published image without building anything, lets you
