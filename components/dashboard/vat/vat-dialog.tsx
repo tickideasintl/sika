@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { TaggedCostVatFields } from "@/components/dashboard/vat/rebill-vat-fields";
 import { VatFields } from "@/components/dashboard/vat/vat-fields";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,11 +17,15 @@ import {
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
 import { formatCalendarDate } from "@/lib/civil-date";
+import { rebillVatFields, savedRebillVat } from "@/lib/rebill";
 import { formatCurrency } from "@/lib/utils";
 import { draftVat, savedVatDraft } from "@/lib/vat";
 import type { ApiUncheckedPayment, ApiVatPayment } from "@/types";
 
-export function savePaymentVat(id: string, vat: { vatAmount?: number | null; vatSettlement: boolean }) {
+export function savePaymentVat(
+  id: string,
+  vat: { vatAmount?: number | null; vatSettlement: boolean } & Partial<ReturnType<typeof rebillVatFields>>,
+) {
   return apiFetch(`/api/transactions/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -50,6 +55,7 @@ export function VatDialog({
 }) {
   const { toast } = useToast();
   const [draft, setDraft] = useState(() => savedVatDraft(payment));
+  const [rebillVat, setRebillVat] = useState(() => savedRebillVat(payment));
   const [saving, setSaving] = useState(false);
   const name = payment.payee || payment.category;
   const partly = invoiced && invoiced.invoiced_amount > 0;
@@ -57,16 +63,19 @@ export function VatDialog({
     ? fromMinorUnits(toMinorUnits(payment.amount) - toMinorUnits(invoiced.invoiced_amount))
     : payment.amount;
 
+  const isBilledCost = payment.type === "expense" && payment.client_id !== null;
+  const chosen = draftVat(draft, { amount, fee: payment.fee_amount });
+  const wholeVat = "error" in chosen ? null : partly ? withInvoicedVat(chosen, invoiced) : chosen;
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    const vat = draftVat(draft, { amount, fee: payment.fee_amount });
-    if ("error" in vat) {
-      toast({ title: "Check the VAT", description: vat.error, variant: "destructive" });
+    if (!wholeVat) {
+      toast({ title: "Check the VAT", description: "error" in chosen ? chosen.error : undefined, variant: "destructive" });
       return;
     }
     setSaving(true);
     try {
-      await savePaymentVat(payment.id, partly ? withInvoicedVat(vat, invoiced) : vat);
+      await savePaymentVat(payment.id, { ...wholeVat, ...(isBilledCost && rebillVatFields("at_cost", rebillVat)) });
       toast({ title: "VAT saved", description: name });
       onSaved();
       onClose();
@@ -100,6 +109,15 @@ export function VatDialog({
             type={payment.type}
             allowHmrc={!partly && !payment.client_id && !payment.project_id && !payment.original_currency}
           />
+          {isBilledCost && (
+            <TaggedCostVatFields
+              paymentId={payment.id}
+              draft={rebillVat}
+              onChange={setRebillVat}
+              amount={payment.amount}
+              vatAmount={wholeVat?.vatAmount ?? null}
+            />
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
               Cancel

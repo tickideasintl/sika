@@ -40,6 +40,14 @@ _Avoid_: bill, sale, receivable
 The part of a Transaction that goes towards an Invoice, which then decides the VAT in it. One Transaction can be on several Invoices, and one Invoice can have several.
 _Avoid_: allocation, settlement (which is Recurring money)
 
+**Recharge**:
+Your own cost charged on to a Client, so their bill carries VAT whether or not you paid any. Sika calls the choice plus VAT.
+_Avoid_: rebill (which covers a Disbursement too), markup
+
+**Disbursement**:
+Something a Client was responsible for paying, which you paid for them and pass on at exactly what it cost, with no VAT added or reclaimed. Sika calls the choice no VAT.
+_Avoid_: expense, recharge
+
 **Credit note**:
 An Invoice that reduces an earlier one. Its own matched payments are refunds.
 _Avoid_: negative invoice, refund (which is the Transaction)

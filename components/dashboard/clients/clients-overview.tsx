@@ -14,6 +14,7 @@ interface ClientsResponse {
     fronted: number;
     received: number;
     not_yet_recovered: number;
+    margin: number;
     monthly_fronted: number;
   };
 }
@@ -36,7 +37,7 @@ export function ClientsOverview() {
   // Margin can be negative long before anything is genuinely unrecovered — a
   // bundled cost expects no separate recovery, so it lands here rather than in
   // notYetRecovered. The sign has to be read before the label is chosen.
-  const margin = totals.received - totals.fronted;
+  const { margin } = totals;
 
   const headline = outstanding
     ? "Not yet recovered"

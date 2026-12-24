@@ -129,6 +129,13 @@ export const rebillModeEnum = pgEnum("rebill_mode", [
   "bundled",
 ]);
 
+/**
+ * How VAT works on the client's bill for a cost carried for them. `plus` recharges the
+ * cost and adds VAT, `included` is a fixed price with VAT inside it, and `none` passes on
+ * exactly what was paid. Null means nobody has chosen, and the bill is what was paid.
+ */
+export const rebillVatModeEnum = pgEnum("rebill_vat_mode", ["none", "plus", "included"]);
+
 export const projectStatusEnum = pgEnum("project_status", ["active", "finished", "cancelled"]);
 
 export const projectCostGroupEnum = pgEnum("project_cost_group", [
@@ -962,6 +969,14 @@ export const projectCosts = pgTable(
   ],
 );
 
+/** A rate goes with a choice that charges VAT, and with nothing else. */
+const rebillVatRateRule = (t: { rebillVatMode: AnyPgColumn; rebillVatRateBasisPoints: AnyPgColumn }) =>
+  sql`coalesce(${t.rebillVatMode} in ('plus', 'included'), false) = (${t.rebillVatRateBasisPoints} is not null) and (${t.rebillVatRateBasisPoints} is null or ${t.rebillVatRateBasisPoints} between 0 and 10000)`;
+
+/** Only a bill of its own can charge VAT, and only a price can have it inside. */
+const rebillVatRule = (t: { rebillVatMode: AnyPgColumn; rebillMode: AnyPgColumn }) =>
+  sql`${t.rebillVatMode} is null or ${t.rebillMode} = 'fixed' or (${t.rebillMode} = 'at_cost' and ${t.rebillVatMode} <> 'included')`;
+
 export const transactions = pgTable(
   "transactions",
   {
@@ -1014,6 +1029,11 @@ export const transactions = pgTable(
     projectCostId: text("project_cost_id").references(() => projectCosts.id, {
       onDelete: "set null",
     }),
+    // How VAT works when an expense tagged to a client is billed to them. An expense
+    // that settles an outgoing follows its occurrence instead. No rule ties this to
+    // `client_id`, because deleting the client clears that column on its own.
+    rebillVatMode: rebillVatModeEnum("rebill_vat_mode"),
+    rebillVatRateBasisPoints: integer("rebill_vat_rate_basis_points"),
     givingRecipientId: text("giving_recipient_id").references(() => givingRecipients.id, {
       onDelete: "restrict",
     }),
@@ -1075,6 +1095,11 @@ export const transactions = pgTable(
       "chk_transactions_project_type",
       sql`${t.projectId} is null or ${t.type} <> 'giving'`,
     ),
+    check(
+      "chk_transactions_rebill_vat",
+      sql`${t.rebillVatMode} is null or (${t.type} = 'expense' and ${t.rebillVatMode} <> 'included')`,
+    ),
+    check("chk_transactions_rebill_vat_rate", rebillVatRateRule(t)),
     uniqueIndex("idx_transactions_workspace_import_fingerprint").on(
       t.workspaceId,
       t.importFingerprint,
@@ -1388,6 +1413,8 @@ export const recurringOutgoings = pgTable(
     }),
     rebillMode: rebillModeEnum("rebill_mode").notNull().default("none"),
     rebillAmount: decimal("rebill_amount", { precision: 10, scale: 2 }), // required when mode is 'fixed'
+    rebillVatMode: rebillVatModeEnum("rebill_vat_mode"),
+    rebillVatRateBasisPoints: integer("rebill_vat_rate_basis_points"),
     startDate: date("start_date", { mode: "string" }),
     endDate: date("end_date", { mode: "string" }),
     notes: text("notes"),
@@ -1419,6 +1446,8 @@ export const recurringOutgoings = pgTable(
       "chk_recurring_outgoings_rebill_type",
       sql`${t.type} = 'expense' OR (${t.rebillMode} = 'none' AND ${t.rebillAmount} IS NULL)`,
     ),
+    check("chk_recurring_outgoings_rebill_vat", rebillVatRule(t)),
+    check("chk_recurring_outgoings_rebill_vat_rate", rebillVatRateRule(t)),
     check(
       "chk_recurring_outgoings_giving_attribution",
       sql`(${t.givingRecipientId} IS NULL AND ${t.givingDesignationId} IS NULL) OR (${t.type} = 'giving' AND ${t.givingRecipientId} IS NOT NULL)`,
@@ -1499,6 +1528,10 @@ export const recurringMoneyOccurrences = pgTable(
     notes: text("notes"),
     rebillMode: rebillModeEnum("rebill_mode").notNull().default("none"),
     rebillAmount: decimal("rebill_amount", { precision: 10, scale: 2 }),
+    // Taken from the schedule when the first payment is recorded, and kept, so a later
+    // choice does not change what a client was already billed.
+    rebillVatMode: rebillVatModeEnum("rebill_vat_mode"),
+    rebillVatRateBasisPoints: integer("rebill_vat_rate_basis_points"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1514,6 +1547,8 @@ export const recurringMoneyOccurrences = pgTable(
       sql`EXTRACT(DAY FROM ${t.periodMonth}) = 1`,
     ),
     check("chk_recurring_money_drafts_positive_amount", sql`${t.expectedAmount} > 0`),
+    check("chk_recurring_money_drafts_rebill_vat", rebillVatRule(t)),
+    check("chk_recurring_money_drafts_rebill_vat_rate", rebillVatRateRule(t)),
     check(
       "chk_recurring_money_drafts_giving_attribution",
       sql`(${t.givingRecipientId} IS NULL AND ${t.givingDesignationId} IS NULL) OR (${t.type} = 'giving' AND ${t.givingRecipientId} IS NOT NULL)`,

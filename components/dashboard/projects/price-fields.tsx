@@ -1,13 +1,11 @@
 "use client";
 
-import { useId } from "react";
 import { toMinorUnits } from "@sika/core/money";
 import { ChoiceChips } from "@/components/dashboard/choice-chips";
 import { FigureStrip } from "@/components/dashboard/figure-strip";
 import { TextField } from "@/components/dashboard/projects/form-dialog";
 import { Segmented } from "@/components/dashboard/vat/segmented";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { VatRateSelect } from "@/components/dashboard/vat/vat-rate-select";
 import { useWorkspaceCurrency } from "@/hooks/use-api";
 import { useVatStartDate } from "@/hooks/use-vat";
 import { currencySymbol } from "@/lib/foreign-payment";
@@ -53,7 +51,6 @@ export function PriceFields({
 }) {
   const vatOn = useVatOn();
   const money = useProjectMoney();
-  const rateId = useId();
   const amount = Number(draft.amount);
   const part = draft.vatMode === "amount";
   const valid = amount > 0 && amount < 100_000_000 && (!part || Number(draft.vatAmount) <= amount);
@@ -103,17 +100,7 @@ export function PriceFields({
             )}
           </div>
           {(draft.vatMode === "plus" || draft.vatMode === "included") && (
-            <div className="flex items-center gap-2">
-              <Label htmlFor={rateId}>VAT rate</Label>
-              <Select value={draft.vatRate} onValueChange={(vatRate) => onChange({ ...draft, vatRate })}>
-                <SelectTrigger id={rateId} className="h-9 w-24"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {[...new Set(["20", "5", "0", draft.vatRate])].map((rate) => (
-                    <SelectItem key={rate} value={rate}>{rate}%</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <VatRateSelect value={draft.vatRate} onChange={(vatRate) => onChange({ ...draft, vatRate })} />
           )}
         </>
       )}

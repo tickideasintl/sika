@@ -1,5 +1,10 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { expectedRecoveryForPayment, type RebillMode } from "./rebill";
+import {
+  addsVatToCost,
+  NO_REBILL_VAT,
+  type RebillMode,
+  type RebillVat,
+} from "./rebill";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -8,7 +13,9 @@ export interface ClientStatementService {
   amount: number;
   dayOfMonth: number;
   rebillMode: RebillMode;
+  /** With VAT. Null when nothing is billed for it, or when the bill waits for the payment. */
   expectedPerCycle: number | null;
+  vat?: RebillVat;
 }
 
 export interface ClientStatementRawEntry {
@@ -22,6 +29,8 @@ export interface ClientStatementRawEntry {
   fronted: number;
   /** Recoverable amount expected from the person (0 for payments / bundled). */
   charge: number;
+  /** VAT inside the charge. Zero when none was chosen, and null when nobody has chosen. */
+  vat?: number | null;
   /** Amount received from the person (0 for charges). */
   payment: number;
   note?: string | null;
@@ -39,6 +48,8 @@ export interface BuildClientStatementInput {
   };
   workspaceName: string;
   currency: string;
+  /** Says on the statement that it is not a VAT invoice. */
+  vatOn?: boolean;
   /** YYYY-MM-DD */
   generatedAt: string;
   /** Optional inclusive YYYY-MM-DD start date. */
@@ -53,6 +64,7 @@ export interface ClientStatement {
   client: BuildClientStatementInput["client"];
   workspaceName: string;
   currency: string;
+  vatOn: boolean;
   generatedAt: string;
   from: string | null;
   to: string | null;
@@ -61,6 +73,8 @@ export interface ClientStatement {
   rows: ClientStatementRow[];
   totalFronted: number;
   totalExpected: number;
+  /** The VAT known to be in `totalExpected`. */
+  totalVat: number;
   totalReceived: number;
   closingBalance: number;
   outstanding: number;
@@ -78,18 +92,6 @@ const KIND_ORDER: Record<ClientStatementRawEntry["kind"], number> = {
   tagged_expense: 1,
   payment: 2,
 };
-
-/**
- * Compute recoverable charge for a settled recurring occurrence so the
- * statement ledger always reconciles with `rollUpClient`.
- */
-export function statementChargeForOccurrence(
-  rebillMode: RebillMode,
-  amountPaid: number,
-  rebillAmount: number | null,
-): number {
-  return round2(expectedRecoveryForPayment(rebillMode, amountPaid, rebillAmount));
-}
 
 export function buildClientStatement(input: BuildClientStatementInput): ClientStatement {
   const from = input.from ?? null;
@@ -120,6 +122,7 @@ export function buildClientStatement(input: BuildClientStatementInput): ClientSt
   let running = openingBalance;
   let totalFronted = 0;
   let totalExpected = 0;
+  let totalVat = 0;
   let totalReceived = 0;
 
   const rows: ClientStatementRow[] = inRange.map((entry) => {
@@ -128,6 +131,7 @@ export function buildClientStatement(input: BuildClientStatementInput): ClientSt
     const payment = round2(entry.payment);
     totalFronted = round2(totalFronted + fronted);
     totalExpected = round2(totalExpected + charge);
+    totalVat = round2(totalVat + (entry.vat ?? 0));
     totalReceived = round2(totalReceived + payment);
     running = round2(running + charge - payment);
     return {
@@ -145,6 +149,7 @@ export function buildClientStatement(input: BuildClientStatementInput): ClientSt
     client: input.client,
     workspaceName: input.workspaceName,
     currency: input.currency,
+    vatOn: input.vatOn ?? false,
     generatedAt: input.generatedAt,
     from,
     to,
@@ -153,6 +158,7 @@ export function buildClientStatement(input: BuildClientStatementInput): ClientSt
     rows,
     totalFronted,
     totalExpected,
+    totalVat,
     totalReceived,
     closingBalance,
     outstanding: round2(Math.max(0, closingBalance)),
@@ -332,6 +338,13 @@ function rebillModeLabel(mode: RebillMode): string {
   }
 }
 
+/** The terms with VAT, and only the terms where nobody has chosen. */
+function serviceTerms({ rebillMode, vat = NO_REBILL_VAT }: ClientStatementService): string {
+  const terms = rebillModeLabel(rebillMode);
+  if (vat.vatMode === null || vat.vatMode === "none") return terms;
+  return rebillMode === "at_cost" ? `${terms} + VAT` : `${terms} inc. VAT`;
+}
+
 export async function renderClientStatementPdf(
   statement: ClientStatement,
 ): Promise<Uint8Array> {
@@ -438,6 +451,17 @@ export async function renderClientStatementPdf(
     cursorY -= 14;
   }
 
+  if (statement.vatOn) {
+    page.drawText("This is a statement of account, not a VAT invoice.", {
+      x: MARGIN_X,
+      y: cursorY,
+      font: fontRegular,
+      size: 9.5,
+      color: COLOR_INK,
+    });
+    cursorY -= 14;
+  }
+
   cursorY -= 8;
 
   // ─── Summary cards (3 columns) ──────────────────────────────────────────────
@@ -466,7 +490,9 @@ export async function renderClientStatementPdf(
         : COLOR_INK;
 
   const paymentRows = statement.rows.filter((r) => r.payment > 0);
+  const showVat = statement.totalVat > 0;
   const hasFixedOrBundled =
+    showVat ||
     statement.totalFronted !== statement.totalExpected ||
     statement.rows.some((r) => r.charge !== r.fronted) ||
     statement.services.some((s) => s.rebillMode === "fixed" || s.rebillMode === "bundled");
@@ -474,8 +500,9 @@ export async function renderClientStatementPdf(
     {
       label: hasFixedOrBundled ? "TOTAL CHARGED (EXPECTED)" : "TOTAL PAID OUT",
       value: fmt(statement.totalExpected),
-      note:
-        statement.totalFronted !== statement.totalExpected
+      note: showVat
+        ? `Includes ${fmt(statement.totalVat)} VAT`
+        : statement.totalFronted !== statement.totalExpected
           ? `Paid out: ${fmt(statement.totalFronted)}`
           : statement.openingBalance !== 0
             ? `Opening bal: ${fmt(statement.openingBalance)}`
@@ -610,7 +637,7 @@ export async function renderClientStatementPdf(
         size: 8.5,
         color: COLOR_INK,
       });
-      page.drawText(rebillModeLabel(service.rebillMode), {
+      page.drawText(serviceTerms(service), {
         x: MARGIN_X + 245,
         y: rowBottom + 6,
         font: fontRegular,
@@ -628,7 +655,7 @@ export async function renderClientStatementPdf(
         service.expectedPerCycle !== null ? service.expectedPerCycle : service.amount;
       drawRightAligned(
         page,
-        fmt(monthlyValue),
+        addsVatToCost(service.rebillMode, service.vat ?? NO_REBILL_VAT) ? "Cost + VAT" : fmt(monthlyValue),
         PAGE_WIDTH - MARGIN_X - 8,
         rowBottom + 6,
         fontBold,
@@ -804,7 +831,8 @@ export async function renderClientStatementPdf(
   // ─── Statement ledger table ─────────────────────────────────────────────────
   const colDateX = MARGIN_X + 8;
   const colDescX = MARGIN_X + 82;
-  const colChargeRight = MARGIN_X + 355;
+  const colChargeRight = MARGIN_X + (showVat ? 300 : 355);
+  const colVatRight = MARGIN_X + 362;
   const colPaidRight = MARGIN_X + 430;
   const colBalRight = PAGE_WIDTH - MARGIN_X - 8;
   const descMaxWidth = colChargeRight - colDescX - 66;
@@ -847,6 +875,7 @@ export async function renderClientStatementPdf(
       8,
       white,
     );
+    if (showVat) drawRightAligned(page, "VAT in it", colVatRight, textY, fontBold, 8, white);
     drawRightAligned(page, "Received", colPaidRight, textY, fontBold, 8, white);
     drawRightAligned(page, "Balance", colBalRight, textY, fontBold, 8, white);
     cursorY -= h;
@@ -974,6 +1003,11 @@ export async function renderClientStatementPdf(
         drawRightAligned(page, "-", colChargeRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
       }
 
+      if (showVat) {
+        const vatText = row.vat == null ? "-" : row.vat > 0 ? fmt(row.vat) : "No VAT";
+        drawRightAligned(page, vatText, colVatRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
+      }
+
       if (row.payment > 0) {
         drawRightAligned(
           page,
@@ -1036,6 +1070,9 @@ export async function renderClientStatementPdf(
     8.8,
     COLOR_EXPENSE,
   );
+  if (showVat) {
+    drawRightAligned(page, fmt(statement.totalVat), colVatRight, totalsBottom + 8, fontBold, 8.8, COLOR_MUTED);
+  }
   drawRightAligned(
     page,
     fmt(statement.totalReceived),

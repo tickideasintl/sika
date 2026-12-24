@@ -1,6 +1,6 @@
 "use client";
 
-import type { RebillMode } from "@/types";
+import type { RebillMode, RebillVatMode } from "@/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -27,9 +27,12 @@ export function rebillModeHint(mode: RebillMode): string {
 
 export function RebillModeBadge({
   mode,
+  vatMode = null,
   className,
 }: {
   mode: RebillMode;
+  /** Adds the VAT on the bill to the terms. */
+  vatMode?: RebillVatMode | null;
   className?: string;
 }) {
   return (
@@ -41,6 +44,8 @@ export function RebillModeBadge({
       )}
     >
       {MODE_COPY[mode].label}
+      {vatMode === "plus" && " + VAT"}
+      {vatMode === "included" && " inc. VAT"}
     </span>
   );
 }

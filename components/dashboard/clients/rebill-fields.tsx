@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useApiQuery } from "@/hooks/use-api";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useVatStartDate } from "@/hooks/use-vat";
-import type { ApiClient, RebillMode } from "@/types";
+import { billFor, draftRebillVat, expectsRecovery, RECHARGE_VAT, type RebillVatDraft } from "@/lib/rebill";
+import type { ApiClient, ApiRecurringOutgoing, RebillMode } from "@/types";
+import { RebillVatFields } from "@/components/dashboard/vat/rebill-vat-fields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -24,6 +26,9 @@ export interface RebillFormData {
   clientId: string;
   rebillMode: RebillMode;
   rebillAmount: string;
+  rebillVat: RebillVatDraft;
+  /** Use the VAT choice for months already paid too. */
+  applyVatToPaid: boolean;
 }
 
 export const EMPTY_REBILL: RebillFormData = {
@@ -31,6 +36,8 @@ export const EMPTY_REBILL: RebillFormData = {
   clientId: NO_CLIENT,
   rebillMode: "none",
   rebillAmount: "",
+  rebillVat: RECHARGE_VAT,
+  applyVatToPaid: false,
 };
 
 const MODE_OPTIONS: { value: RebillMode; label: string }[] = [
@@ -49,10 +56,13 @@ const MODE_OPTIONS: { value: RebillMode; label: string }[] = [
 export function RebillFields({
   value,
   onChange,
+  paidVat = [],
   idPrefix = "outgoing",
 }: {
   value: RebillFormData;
   onChange: (updates: Partial<RebillFormData>) => void;
+  /** The VAT choices on months already paid. */
+  paidVat?: NonNullable<ApiRecurringOutgoing["paid_vat"]>;
   idPrefix?: string;
 }) {
   const labels = usePartyLabels();
@@ -61,6 +71,25 @@ export function RebillFields({
   const clients = data?.clients ?? [];
 
   const attached = value.clientId !== NO_CLIENT;
+  const vat = draftRebillVat(value.rebillMode, value.rebillVat);
+  const paidOtherwise = paidVat
+    .filter((paid) => paid.rebill_vat_mode !== vat.vatMode || paid.rebill_vat_rate_basis_points !== vat.vatRateBasisPoints)
+    .reduce((sum, { count }) => sum + count, 0);
+  const price = Number(value.rebillAmount);
+  const bill = value.rebillMode === "fixed" && price > 0 && price < 100_000_000
+    ? billFor({ amountPaid: 0, rebillMode: "fixed", rebillAmount: price, vat })
+    : null;
+
+  const handleModeChange = (next: RebillMode) => {
+    const { mode } = value.rebillVat;
+    onChange({
+      rebillMode: next,
+      ...(next !== "fixed" && { rebillAmount: "" }),
+      // A cost has no VAT inside it yet, and a retainer never had a choice to keep.
+      ...(next === "at_cost" && mode === "included" && { rebillVat: { ...value.rebillVat, mode: "plus" } }),
+      ...(value.rebillMode === "bundled" && mode === "unset" && { rebillVat: RECHARGE_VAT }),
+    });
+  };
 
   const handleClientChange = (next: string) => {
     onChange(
@@ -119,12 +148,7 @@ export function RebillFields({
             <Label htmlFor={`${idPrefix}-rebill-mode`}>How it comes back</Label>
             <Select
               value={value.rebillMode}
-              onValueChange={(next) =>
-                onChange({
-                  rebillMode: next as RebillMode,
-                  ...(next !== "fixed" && { rebillAmount: "" }),
-                })
-              }
+              onValueChange={(next) => handleModeChange(next as RebillMode)}
             >
               <SelectTrigger id={`${idPrefix}-rebill-mode`} aria-label="Rebill terms">
                 <SelectValue />
@@ -137,11 +161,12 @@ export function RebillFields({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">
-              {rebillModeHint(value.rebillMode)}
-              {vatOn && value.rebillMode === "at_cost" &&
-                ". This is what you paid. If you add VAT, your invoice will be higher."}
-            </p>
+            {/* With VAT on, the choice below says what a cost comes back at. */}
+            {!(vatOn && value.rebillMode === "at_cost") && (
+              <p className="text-xs text-muted-foreground">
+                {rebillModeHint(value.rebillMode)}
+              </p>
+            )}
           </div>
 
           {value.rebillMode === "fixed" && (
@@ -160,6 +185,35 @@ export function RebillFields({
                 required
               />
             </div>
+          )}
+
+          {vatOn && expectsRecovery(value.rebillMode) && (
+            <>
+              <RebillVatFields
+                terms={value.rebillMode === "fixed" ? "fixed" : "at_cost"}
+                draft={value.rebillVat}
+                onChange={(rebillVat) => onChange({ rebillVat })}
+                bill={bill}
+                kept={bill ? ["You keep", bill.total - (bill.vat ?? 0)] : undefined}
+              />
+              {paidOtherwise > 0 && (
+                <label className="flex items-start gap-3 rounded-xl border border-border/60 p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-px size-[18px] flex-none accent-primary"
+                    checked={value.applyVatToPaid}
+                    onChange={(event) => onChange({ applyVatToPaid: event.target.checked })}
+                  />
+                  <span>
+                    Also use this VAT for the {paidOtherwise === 1 ? "month" : `${paidOtherwise} months`} already paid
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      This changes what the {labels.lowerSingular} owes you. Left off,{" "}
+                      {paidOtherwise === 1 ? "that month keeps the VAT it was" : "those months keep the VAT they were"} billed with.
+                    </span>
+                  </span>
+                </label>
+              )}
+            </>
           )}
         </>
       )}

@@ -48,7 +48,7 @@ import {
 import { StoredObjectOwnershipError } from "./stored-objects";
 
 export const WORKSPACE_EXPORT_FORMAT = "sika-workspace-export";
-export const WORKSPACE_EXPORT_VERSION = 9;
+export const WORKSPACE_EXPORT_VERSION = 10;
 
 /**
  * User-owned, portable records included in a JSON workspace export.
@@ -237,6 +237,8 @@ async function readWorkspaceExport(
       vatSettlement: transactions.vatSettlement,
       projectId: transactions.projectId,
       projectCostId: transactions.projectCostId,
+      rebillVatMode: transactions.rebillVatMode,
+      rebillVatRateBasisPoints: transactions.rebillVatRateBasisPoints,
     }).from(transactions).where(eq(transactions.workspaceId, workspaceId)),
     await tx.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
     await tx.select().from(invoicePayments).where(eq(invoicePayments.workspaceId, workspaceId)),

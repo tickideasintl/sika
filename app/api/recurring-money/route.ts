@@ -3,6 +3,7 @@ import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import { errorResponse } from "@/lib/api-errors";
 import { getCurrentUtcDate, getPeriodMonthFromDate } from "@/lib/outgoings-date";
 import * as recurringMoneyService from "@/lib/db/recurring-outgoings";
+import { rebillVatResponse } from "@/lib/db/vat";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import {
   getNextScheduledAmountChange,
@@ -47,6 +48,7 @@ function toRecurringMoney(
     giving_designation_name: row.givingDesignationName,
     rebill_mode: row.rebillMode,
     rebill_amount: row.rebillAmount === null ? null : Number(row.rebillAmount),
+    ...rebillVatResponse(row),
     start_date: row.startDate,
     end_date: row.endDate,
     notes: row.notes,
@@ -70,10 +72,11 @@ export async function GET(request: NextRequest) {
     const periodMonth =
       request.nextUrl.searchParams.get("periodMonth") ??
       getPeriodMonthFromDate(today);
-    const [rows, { occurrences }, allAmountChanges] = await Promise.all([
+    const [rows, { occurrences }, allAmountChanges, paidVat] = await Promise.all([
       recurringMoneyService.list(workspaceId, undefined, type),
       recurringMoneyOccurrences.month(workspaceId, periodMonth),
       recurringMoneyService.listAmountChanges(workspaceId),
+      recurringMoneyService.listPaidVat(workspaceId),
     ]);
     const changesBySchedule = new Map<string, AmountChangeRow[]>();
     for (const change of allAmountChanges) {
@@ -90,6 +93,11 @@ export async function GET(request: NextRequest) {
       const mapped = toRecurringMoney(row, changes, today);
       return {
         ...mapped,
+        paid_vat: (paidVat.get(row.id) ?? []).map(({ vatMode, vatRateBasisPoints, count }) => ({
+          rebill_vat_mode: vatMode,
+          rebill_vat_rate_basis_points: vatRateBasisPoints,
+          count,
+        })),
         occurrence: occurrence
           ? {
               id: occurrence.id,
@@ -163,6 +171,10 @@ export async function POST(request: NextRequest) {
       rebillAmount: Object.hasOwn(body, "rebillAmount")
         ? body.rebillAmount
         : body.rebill_amount,
+      rebillVatMode: Object.hasOwn(body, "rebillVatMode") ? body.rebillVatMode : body.rebill_vat_mode,
+      rebillVatRateBasisPoints: Object.hasOwn(body, "rebillVatRateBasisPoints")
+        ? body.rebillVatRateBasisPoints
+        : body.rebill_vat_rate_basis_points,
       startDate: Object.hasOwn(body, "startDate") ? body.startDate : body.start_date,
       endDate: Object.hasOwn(body, "endDate") ? body.endDate : body.end_date,
       notes: body.notes,

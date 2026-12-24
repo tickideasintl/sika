@@ -24,7 +24,9 @@ import { ownerUserId } from "./workspaces";
 import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
 import { isIncomeSinceOptIn, listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
-import { amountWithoutVat, resolvePaymentVat, vatResponse, type VatInput } from "./vat";
+import {
+  amountWithoutVat, type RebillVatInput, rebillVatResponse, resolvePaymentVat, resolveRebillVat, vatResponse, type VatInput,
+} from "./vat";
 import {
   idSchema,
   limitSchema,
@@ -145,6 +147,7 @@ export function vatPaymentResponse(row: typeof transactions.$inferSelect): ApiVa
     category: row.category,
     payee: row.payee,
     client_id: row.clientId,
+    ...rebillVatResponse(row),
     project_id: row.projectId,
   };
 }
@@ -168,7 +171,7 @@ export interface PaginatedFilters extends ListFilters {
   cursor?: string; // createdAt ISO cursor for keyset pagination
 }
 
-export interface CreateInput extends ForeignPayment, VatInput, PaymentProjectInput {
+export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput {
   amount: number;
   grossIncomeAmount?: number | null;
   date: string;
@@ -187,7 +190,7 @@ export interface CreateInput extends ForeignPayment, VatInput, PaymentProjectInp
   receiptStorageId?: string | null;
 }
 
-export interface UpdateInput extends ForeignPayment, VatInput, PaymentProjectInput {
+export interface UpdateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput {
   amount?: number;
   grossIncomeAmount?: number | null;
   date?: string;
@@ -241,6 +244,10 @@ async function savedRow(tx: LedgerTransaction, id: string) {
   const [row] = await tx.select().from(transactions).where(eq(transactions.id, id)).limit(1);
   return row;
 }
+
+/** An expense tagged to a client is billed to them at cost. Nothing else is billed. */
+const taggedRebillMode = (type: TransactionType, clientId: string | null | undefined) =>
+  type === "expense" && clientId ? "at_cost" : "none";
 
 function genId() {
   return crypto.randomUUID();
@@ -500,6 +507,7 @@ export async function create(workspaceId: string, input: CreateInput) {
       clientId: input.clientId ?? null,
       vatSettlement: vat.vatSettlement,
     }, input);
+    const rebillVat = await resolveRebillVat(tx, workspaceId, taggedRebillMode(input.type, input.clientId), input);
     const [row] = await tx
       .insert(transactions)
       .values({
@@ -521,6 +529,7 @@ export async function create(workspaceId: string, input: CreateInput) {
         payee: input.payee?.trim() || null,
         clientId: input.clientId ?? null,
         ...project,
+        ...rebillVat,
         givingRecipientId: input.givingRecipientId ?? null,
         givingDesignationId: input.givingDesignationId ?? null,
         notes: input.notes ?? null,
@@ -861,6 +870,14 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       clientId: effectiveClientId,
       vatSettlement: vat ? vat.vatSettlement : existing.vatSettlement,
     }, input, existing);
+    // A choice made for one client says nothing about the next.
+    const rebillVat = await resolveRebillVat(
+      tx,
+      workspaceId,
+      taggedRebillMode(effectiveType, effectiveClientId),
+      input,
+      effectiveClientId === existing.clientId ? existing : undefined,
+    );
 
     const [updated] = await tx
       .update(transactions)
@@ -893,6 +910,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         ...(input.payee !== undefined && { payee: input.payee?.trim() || null }),
         ...(clientId !== undefined && { clientId }),
         ...project,
+        ...rebillVat,
         ...(input.givingRecipientId !== undefined && {
           givingRecipientId: input.givingRecipientId ?? null,
         }),

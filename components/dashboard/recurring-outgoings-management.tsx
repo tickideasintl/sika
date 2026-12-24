@@ -57,6 +57,8 @@ import {
 } from "@/components/dashboard/clients/rebill-fields";
 import { RebillModeBadge } from "@/components/dashboard/clients/rebill-mode-badge";
 import { usePartyLabels } from "@/hooks/use-party-labels";
+import { useVatStartDate } from "@/hooks/use-vat";
+import { RECHARGE_VAT, rebillVatFields, savedRebillVat } from "@/lib/rebill";
 
 const OUTGOING_CATEGORIES = [
   "Housing",
@@ -133,6 +135,7 @@ function itemIsPaid(item: RecurringMoneyItem) {
 export function RecurringOutgoingsManagement() {
   const { toast } = useToast();
   const partyLabels = usePartyLabels();
+  const vatOn = useVatStartDate() !== null;
   const {
     data,
     loading,
@@ -208,6 +211,7 @@ export function RecurringOutgoingsManagement() {
         clientId && form.rebillMode === "fixed" && !Number.isNaN(rebillAmount)
           ? rebillAmount
           : null,
+      ...(vatOn && rebillVatFields(clientId ? form.rebillMode : "none", form.rebillVat)),
     };
   };
 
@@ -344,6 +348,7 @@ export function RecurringOutgoingsManagement() {
           endDate: formData.endDate || null,
           notes: formData.notes || null,
           ...rebillPayload(formData),
+          applyVatToPaid: vatOn && formData.applyVatToPaid,
         }),
       });
       toast({ title: "Success", description: "Outgoing updated" });
@@ -384,6 +389,8 @@ export function RecurringOutgoingsManagement() {
       clientId: item.client_id ?? NO_CLIENT,
       rebillMode: item.rebill_mode,
       rebillAmount: item.rebill_amount?.toString() ?? "",
+      rebillVat: item.client_id ? savedRebillVat(item) : RECHARGE_VAT,
+      applyVatToPaid: false,
     });
     setIsEditOpen(true);
   };
@@ -644,6 +651,7 @@ export function RecurringOutgoingsManagement() {
       <RebillFields
         value={formData}
         onChange={(updates) => setFormData((prev) => ({ ...prev, ...updates }))}
+        paidVat={editingItem?.paid_vat}
       />
 
       <div className="grid grid-cols-2 gap-3">
@@ -1045,7 +1053,7 @@ export function RecurringOutgoingsManagement() {
                       {item.client_name && (
                         <>
                           <span>· for {item.client_name}</span>
-                          <RebillModeBadge mode={item.rebill_mode} />
+                          <RebillModeBadge mode={item.rebill_mode} vatMode={item.rebill_vat_mode} />
                         </>
                       )}
                     </span>
