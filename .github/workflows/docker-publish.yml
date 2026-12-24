@@ -100,7 +100,7 @@ jobs:
 
       - run: |
           mapfile -t tags <<< "$TAGS"
-          mapfile -t images < <(cat "$RUNNER_TEMP"/digests/*)
+          images=("$(cat "$RUNNER_TEMP/digests/amd64")" "$(cat "$RUNNER_TEMP/digests/arm64")")
           docker buildx imagetools create "${tags[@]/#/--tag=}" "${images[@]}"
           docker buildx imagetools inspect "${tags[0]}"
         env:
