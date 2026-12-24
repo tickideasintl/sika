@@ -26,6 +26,7 @@ import { getAnalytics } from "./analytics";
 import * as clients from "./clients";
 import * as projectsService from "./projects";
 import * as recurring from "./recurring-outgoings";
+import { lockWorkspaceLedger } from "./ledger-lock";
 import { saveExampleProject } from "./project-examples.fixture";
 import * as ledger from "./transactions";
 import { findPossibleHmrcPayment, updateVatSettings } from "./vat";
@@ -292,6 +293,39 @@ describe("projects", { skip: !process.env.DATABASE_URL }, () => {
     );
   });
 
+  it("does not let billing an outgoing slip past a payment that is joining a project", async () => {
+    await books();
+    const client = await clients.create(workspaceId, { name: "Client" });
+    const month = `${new Date().toISOString().slice(0, 7)}-01`;
+    const own = await recurring.create(workspaceId, { name: "Own", amount: 30, dayOfMonth: 5, category: "Hosting" });
+    const { transactionId } = await settle(workspaceId, { action: "mark-paid", occurrenceId: `recurring-money:${own.id}:${month}` });
+    const projectId = await newProject();
+    const projectCostId = await newCost(projectId);
+    let billing!: Promise<unknown>;
+    await db.transaction(async (tx) => {
+      await lockWorkspaceLedger(tx, workspaceId);
+      billing = recurring.update(workspaceId, own.id, { clientId: client.id, rebillMode: "at_cost" })
+        .then(() => "saved", (error: Error) => error.message);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await tx.update(transactions).set({ projectId, projectCostId }).where(eq(transactions.id, transactionId));
+    });
+    assert.match(String(await billing), /is on a project/);
+  });
+
+  it("does not delete a project's payment when the outgoing it paid is undone", async () => {
+    await books();
+    const month = `${new Date().toISOString().slice(0, 7)}-01`;
+    const own = await recurring.create(workspaceId, { name: "Own", amount: 30, dayOfMonth: 5, category: "Hosting" });
+    const occurrenceId = `recurring-money:${own.id}:${month}`;
+    const { transactionId } = await settle(workspaceId, { action: "mark-paid", occurrenceId });
+    const project = await newProject();
+    assert.equal((await api.change(transactionId, { projectId: project, projectCostId: await newCost(project) })).status, 200);
+    await assert.rejects(settle(workspaceId, { action: "unmatch", occurrenceId, transactionId }), /Take it off the project first/);
+    assert.equal((await api.project(project)).payments.length, 1);
+    assert.equal((await api.change(transactionId, { projectId: null })).status, 200);
+    await settle(workspaceId, { action: "unmatch", occurrenceId, transactionId });
+  });
+
   it("offers payments that are not on a project, and one of the same amount within a week", async () => {
     await books();
     const project = await newProject();
@@ -402,6 +436,7 @@ describe("projects", { skip: !process.env.DATABASE_URL }, () => {
     assert.equal((await answer(await readVat())).body.vat.can_turn_off, false);
     await assert.rejects(updateVatSettings(owner, workspaceId, { startDate: null }), /a project price uses it/);
     await api.removeCost(project, cost);
+    await newProject({ product: { name: "Not priced yet", quantity: 1, unitPrice: null, ...plusVat } });
     assert.equal((await answer(await readVat())).body.vat.can_turn_off, true);
   });
 

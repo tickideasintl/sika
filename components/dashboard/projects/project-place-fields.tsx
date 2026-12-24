@@ -13,6 +13,7 @@ import {
 import { useApiQuery } from "@/hooks/use-api";
 import { type ProjectPlace, NEW_COST } from "@/lib/project-place";
 import { PROJECT_COST_GROUPS } from "@/lib/project-profit";
+import { PROJECT_STATUS_LABELS } from "@/lib/project-text";
 import type { ApiProject, ApiProjectSummary, TransactionType } from "@/types";
 
 const NO_PROJECT = "__none__";
@@ -32,7 +33,8 @@ export function ProjectPlaceFields({
 }) {
   const { data } = useApiQuery<{ projects: ApiProjectSummary[] }>("/api/projects");
   const { data: chosen } = useApiQuery<{ project: ApiProject }>(place.projectId ? `/api/projects/${place.projectId}` : null);
-  const projects = (data?.projects ?? []).filter((project) => project.status === "active" || project.id === place.projectId);
+  // A refund or a late bill can still arrive once a project is finished or cancelled.
+  const projects = data?.projects ?? [];
   if (projects.length === 0) return null;
   const costs = chosen?.project.id === place.projectId ? chosen?.project.costs ?? [] : [];
   const income = type === "income";
@@ -48,7 +50,11 @@ export function ProjectPlaceFields({
           <SelectTrigger id="payment-project"><SelectValue /></SelectTrigger>
           <SelectContent>
             {optional && <SelectItem value={NO_PROJECT}>Not on a project</SelectItem>}
-            {projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
+            {projects.map((project) => (
+              <SelectItem key={project.id} value={project.id}>
+                {project.name}{project.status !== "active" && ` (${PROJECT_STATUS_LABELS[project.status].toLowerCase()})`}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         {optional && place.projectId && (

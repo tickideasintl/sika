@@ -1020,6 +1020,11 @@ export function createRecurringMoneyOccurrences(
         if (transaction?.status === "reconciled") {
           throw new RecurringMoneyConstraintError("Reconciled transactions cannot be deleted");
         }
+        if (transaction?.projectId) {
+          throw new RecurringMoneyConstraintError(
+            "This payment is on a project, and undoing it would delete it there too. Take it off the project first",
+          );
+        }
         if (transaction?.accountId) {
           const account = await assertInWorkspace(workspaceId, transaction.accountId, tx);
           assertDateIsOpen(account, transaction.date);

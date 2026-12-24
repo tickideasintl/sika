@@ -31,7 +31,7 @@ import {
   workspaceIdSchema,
 } from "./validation";
 import { ownerUserId } from "./workspaces";
-import type { LedgerReader } from "./ledger-lock";
+import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -566,6 +566,9 @@ export async function update(
   if (expectedType) ownership.push(eq(recurringOutgoings.type, expectedType));
 
   return db.transaction(async (tx) => {
+    // A payment can join a project while its outgoing is being billed to a
+    // client. Both wait for the ledger, so whichever is second sees the first.
+    await lockWorkspaceLedger(tx, workspaceId);
     // Occurrence materialisation takes the same row lock, so a schedule edit
     // cannot race the snapshot that deliberate settlement records.
     const [existing] = await tx

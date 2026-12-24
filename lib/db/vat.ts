@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { vatOwed } from "@sika/core/vat";
 import { db } from "@/db/client";
@@ -129,15 +129,22 @@ async function usesVat(executor: LedgerReader, workspaceId: string) {
     .where(recordedVat(workspaceId))
     .limit(1);
   if (payment) return true;
-  for (const table of [projectProducts, projectCosts]) {
-    const [price] = await executor
-      .select({ id: table.id })
-      .from(table)
-      .where(and(eq(table.workspaceId, workspaceId), ne(table.vatMode, "none")))
-      .limit(1);
-    if (price) return true;
-  }
-  return false;
+  const [cost] = await executor
+    .select({ id: projectCosts.id })
+    .from(projectCosts)
+    .where(and(eq(projectCosts.workspaceId, workspaceId), ne(projectCosts.vatMode, "none")))
+    .limit(1);
+  if (cost) return true;
+  const [product] = await executor
+    .select({ id: projectProducts.id })
+    .from(projectProducts)
+    .where(and(
+      eq(projectProducts.workspaceId, workspaceId),
+      ne(projectProducts.vatMode, "none"),
+      isNotNull(projectProducts.unitPrice),
+    ))
+    .limit(1);
+  return product !== undefined;
 }
 
 /** VAT needs a business kept in pounds. Pass what the workspace is about to become. */

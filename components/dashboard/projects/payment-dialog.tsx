@@ -111,6 +111,8 @@ export function PaymentDialog({
       })?.toFixed(2) ?? ""
     : "";
   const total = currency ? draft.home ?? guess : draft.amount;
+  // As on the transaction form, a total worked out from a rate waits for the real one.
+  const status = currency && draft.home === null ? "pending" as const : "cleared" as const;
   const suggestedCategory = defaults.categories[income ? "sale" : draft.group] ?? "";
   const category = draft.category ??
     (categories.some((item) => item.name === suggestedCategory) ? suggestedCategory : "");
@@ -183,7 +185,7 @@ export function PaymentDialog({
       original_amount: have ? picked!.original_amount : currency ? Number(draft.amount) : null,
       fee_amount: fee || null,
       vat_amount: vatOn ? checkedVat.vatAmount : null, vat_settlement: false,
-      date: draft.date, payee, category, notes: null, status: "cleared",
+      date: draft.date, payee, category, notes: null, status: have ? "cleared" : status,
     };
     const next: ApiProject = {
       ...project,
@@ -210,7 +212,7 @@ export function PaymentDialog({
       next,
       save: {
         run: () => send("/api/transactions", "POST", {
-          type, amount, date: draft.date, category, payee: payee.trim() || null,
+          type, amount, status, date: draft.date, category, payee: payee.trim() || null,
           accountId: accountId === NO_ACCOUNT ? null : accountId,
           ...(currency && { originalCurrency: currency, originalAmount: Number(draft.amount), feeAmount: fee || null }),
           ...vatFields,
@@ -365,7 +367,10 @@ export function PaymentDialog({
                 value={draft.fee}
                 onChange={(fee) => change({ fee })}
                 error={errors.fee}
-                hint={converted
+                hint={converted && status === "pending"
+                  ? `The ${currencyWord(money.currency).toLowerCase()} are worked out from the planned rate of ${
+                      rateText(cost!.planned_rate!, currency)}. This is saved as pending until you enter the real total.`
+                  : converted
                   ? `The project's cost is the full ${formatCurrency(Number(total), money.currency)}. The rate was ${
                       rateText(converted, currency)} to ${currencySymbol(money.currency)}1${Number(draft.fee) > 0 ? " before the fee" : ""}${
                       cost?.planned_rate ? `, and the plan used ${rateText(cost.planned_rate, currency)}` : ""}.`

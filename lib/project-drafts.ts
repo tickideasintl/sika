@@ -1,6 +1,6 @@
 import { fitsDecimals, originalCurrencyDecimals } from "@sika/core/foreign-payment";
 import type { ProjectProfit } from "@/lib/project-profit";
-import type { VatDraft } from "@/lib/vat";
+import { UNCHECKED_VAT, type VatDraft } from "@/lib/vat";
 import type { ApiProject, ApiProjectCost, ApiProjectProduct, ProjectCostGroup, ProjectVatMode } from "@/types";
 
 /**
@@ -75,7 +75,8 @@ export function plannedPaymentVat(
     basisPoints ? { choice: "standard", own: "", basisPoints } : { choice: "none", own: "" };
   if (costId === null) {
     const rates = new Set(project.products.map((product) => product.vat_rate_basis_points));
-    return standard(rates.size === 1 ? [...rates][0] : null);
+    // Nothing says which part of the sale a payment covers when the rates differ.
+    return rates.size === 1 ? standard([...rates][0]) : UNCHECKED_VAT;
   }
   const row = profit.groups.flatMap(({ rows }) => rows).find(({ cost }) => cost.id === costId);
   if (row?.cost.vat_mode === "amount" && row.left.vat > 0) {
