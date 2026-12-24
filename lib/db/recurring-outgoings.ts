@@ -568,7 +568,7 @@ export async function update(
   return db.transaction(async (tx) => {
     // A payment can join a project while its outgoing is being billed to a
     // client. Both wait for the ledger, so whichever is second sees the first.
-    await lockWorkspaceLedger(tx, workspaceId);
+    if (input.clientId !== undefined || input.rebillMode !== undefined) await lockWorkspaceLedger(tx, workspaceId);
     // Occurrence materialisation takes the same row lock, so a schedule edit
     // cannot race the snapshot that deliberate settlement records.
     const [existing] = await tx
