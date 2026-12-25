@@ -173,7 +173,16 @@ export interface RefundedPart {
 export const isAllRefund = ({ amountPaid, refunded }: Pick<FrontedPayment, "amountPaid" | "refunded">) =>
   !!refunded && refunded.amount >= amountPaid;
 
-const less = (whole: number, part: number) => fromMinorUnits(toMinorUnits(whole.toFixed(2)) - toMinorUnits(part.toFixed(2)));
+/** The payment without what went back to the client, which leaves the cost itself. */
+export function withoutRefund<Payment extends FrontedPayment>(payment: Payment): Payment {
+  const { amountPaid, vatPaid, refunded } = payment;
+  if (!refunded) return payment;
+  const less = (whole: number, part: number) =>
+    fromMinorUnits(Math.max(0, toMinorUnits(whole.toFixed(2)) - toMinorUnits(part.toFixed(2))));
+  return {
+    ...payment, amountPaid: less(amountPaid, refunded.amount), vatPaid: vatPaid == null ? vatPaid : less(vatPaid, refunded.vat),
+  };
+}
 
 /** What the client owes for one cost, and the VAT in it. The VAT is null when nobody has said. */
 export interface Bill {
@@ -182,13 +191,7 @@ export interface Bill {
 }
 
 export function billFor(payment: FrontedPayment): Bill {
-  const { rebillMode, rebillAmount, vat = NO_REBILL_VAT, refunded } = payment;
-  let { amountPaid, vatPaid } = payment;
-  if (refunded && rebillMode === "at_cost") {
-    if (isAllRefund(payment)) return { total: 0, vat: null };
-    amountPaid = less(amountPaid, refunded.amount);
-    vatPaid = vatPaid == null ? vatPaid : Math.max(0, less(vatPaid, refunded.vat));
-  }
+  const { amountPaid, rebillMode, rebillAmount, vatPaid, vat = NO_REBILL_VAT } = withoutRefund(payment);
   const asPaid = expectedRecoveryForPayment(rebillMode, amountPaid, rebillAmount);
   if (!expectsRecovery(rebillMode) || vat.vatMode === null) return { total: asPaid, vat: null };
   // VAT you reclaim costs you nothing, so a recharge starts from what is left.

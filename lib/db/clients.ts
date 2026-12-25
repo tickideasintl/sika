@@ -25,6 +25,7 @@ import {
   expectedPerCycle,
   isAllRefund,
   rollUpClient,
+  withoutRefund,
   type ClientRollup,
   type FrontedPayment,
   type RebillMode,
@@ -106,8 +107,9 @@ function countVatChecks(
   hasVatChoice: boolean,
 ): ClientVatChecks {
   if (!startDate) return { undecided: 0, unchecked: 0, reclaimed: 0 };
-  const billed = costs.filter((cost) =>
-    cost.rebillMode === "fixed" || (cost.rebillMode === "at_cost" && !isAllRefund(cost)));
+  const billed = costs
+    .filter((cost) => cost.rebillMode === "fixed" || (cost.rebillMode === "at_cost" && !isAllRefund(cost)))
+    .map(withoutRefund);
   const atCost = (mode: "none" | "plus") =>
     billed.filter(({ rebillMode, vat }) => rebillMode === "at_cost" && vat?.vatMode === mode);
   return {
@@ -560,6 +562,7 @@ export async function getStatementData(
     const mode = row.rebillMode as RebillMode;
     const paid = Number(row.amountPaid);
     const refunded = refunds.get(row.transactionId);
+    const isRefund = mode === "at_cost" && isAllRefund({ amountPaid: paid, refunded });
     const bill = billFor({
       refunded,
       amountPaid: paid,
@@ -593,9 +596,9 @@ export async function getStatementData(
         kind: "recurring_charge",
         fronted: paid,
         charge: bill.total,
-        vat: bill.vat,
+        vat: isRefund ? null : bill.vat,
         payment: 0,
-        note: mode === "bundled" ? "Bundled" : isAllRefund({ amountPaid: paid, refunded }) ? "Refund" : null,
+        note: mode === "bundled" ? "Bundled" : isRefund ? "Refund" : null,
       });
     }
   }
@@ -621,6 +624,7 @@ export async function getStatementData(
     if (tx.type === "expense") {
       const amount = Number(tx.amount);
       const refunded = refunds.get(tx.id);
+      const isRefund = isAllRefund({ amountPaid: amount, refunded });
       const bill = billFor({
         refunded,
         amountPaid: amount,
@@ -637,9 +641,9 @@ export async function getStatementData(
         kind: "tagged_expense",
         fronted: amount,
         charge: bill.total,
-        vat: bill.vat,
+        vat: isRefund ? null : bill.vat,
         payment: 0,
-        note: isAllRefund({ amountPaid: amount, refunded }) ? "Refund" : tx.notes?.trim() ? tx.category : null,
+        note: isRefund ? "Refund" : tx.notes?.trim() ? tx.category : null,
       });
     } else if (tx.type === "income") {
       const amount = Number(tx.amount);

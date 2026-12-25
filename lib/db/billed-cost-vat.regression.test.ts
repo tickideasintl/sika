@@ -168,7 +168,7 @@ describe("VAT on costs billed to clients", { skip: !process.env.DATABASE_URL }, 
     await invoices.changeMatch(w, credit, mixed, { amount: 70 });
     assert.deepEqual(await totals(w, client), [100, 30, 5, 0, 30, -83.33]);
     await invoices.changeMatch(w, credit, mixed, { amount: 100 });
-    assert.deepEqual((await totals(w, client)).slice(0, 5), [100, 0, 0, 0, 0]);
+    assert.deepEqual(await totals(w, client), [100, 0, 0, 0, 0, -83.33], "the margin still leaves VAT out");
 
     const { body } = await addOutgoing({ name: "Instalment", amount: 50, clientId: client, rebillMode: "at_cost", ...plus });
     const settled = await settle(w, body.id, "2028-10");
@@ -180,6 +180,13 @@ describe("VAT on costs billed to clients", { skip: !process.env.DATABASE_URL }, 
     await invoices.unmatch(w, credit, mixed);
     assert.equal((await totals(w, client))[4], 160, "taken off, it is a cost again");
     assert.deepEqual(await checks(w, client), { undecided: 0, unchecked: 1, reclaimed: 0 });
+
+    const passedOn = (await pay({
+      type: "expense", amount: 100, date: "2026-11-13", clientId: client, vatAmount: 10, ...none,
+    })).body.transaction.id as string;
+    assert.equal((await checks(w, client)).reclaimed, 1);
+    await invoices.match(w, credit, { paymentIds: [passedOn], amounts: { [passedOn]: 60 } });
+    assert.equal((await checks(w, client)).reclaimed, 0, "its VAT is all in the refund");
   });
 
   it("changes nothing but the client's figures", async () => {
