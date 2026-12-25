@@ -136,6 +136,13 @@ export async function partReader(executor: LedgerReader, workspaceId: string) {
   };
 }
 
+/**
+ * Whether all of a payment counts for one client or their own projects. If not, they must not
+ * be shown its full amount, because the rest could be what another client paid.
+ */
+export const isAllForClient = (parts: readonly CountedPart[], clientId: string, projectIds: ReadonlySet<string>) =>
+  parts.every(({ place }) => place.clientId === clientId || (place.projectId !== null && projectIds.has(place.projectId)));
+
 export type PartReader = Awaited<ReturnType<typeof partReader>>;
 
 /** What each part of a payment is for, largest first. */

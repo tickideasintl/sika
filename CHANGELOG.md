@@ -2,7 +2,21 @@
 
 All notable changes to Sika will be documented in this file.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-25
+
+Sika 1.4.0 lets one payment cover a project and costs you billed to a client, with each
+part counted in the right place.
+
+> ### Upgrading from 1.3.0
+>
+> Back up the database first (see `docs/BACKUP_AND_RESTORE.md`). Migrations run on
+> startup. **No amount, date, or figure changes when you upgrade.** Coming from 1.2.0 or
+> earlier, read the warnings for the versions below as well.
+>
+> **1. If you matched payments to invoices in 1.3.0, look at the VAT page.** It lists any
+> payment that counts somewhere other than its invoice, and you choose what to do.
+>
+> **2. Anything that reads Sika's files.** Workspace exports are now version 12.
 
 ### One payment for more than one thing
 
@@ -12,6 +26,8 @@ All notable changes to Sika will be documented in this file.
   £1,700.00 received, and the client's page and PDF statement show £200.00
 - It also works for one payment across two projects or two clients, and for one payment to a
   supplier across two projects
+- If a payment also covers another client, or part of it is not matched yet, a client's page
+  and PDF statement show only their own part. The statement leaves out the payment's notes too
 - It is still one payment in Transactions, Reports, account balances, and reconciliation, and
   no VAT figure changes
 - Open the payment to see what each part is for. The forms say how it divides before you save
@@ -26,6 +42,14 @@ All notable changes to Sika will be documented in this file.
   pages. Choose whether to count that part with its invoice or leave it as it is. If you
   allowed for it another way, such as in the project's price, leave it
 - Workspace exports are now version 12, with where each part counts
+
+### Small changes
+
+- In Chrome on a phone, tapping above a tall window, such as **Add transaction**, now closes
+  it, as clicking outside already did on a computer. Anything typed in it is lost
+- Screen readers can now read messages that appear over an open window
+- After you save in a window that stays open, the Tab key carries on from the button you used
+- Library updates
 
 ## [1.3.0] - 2026-12-25
 

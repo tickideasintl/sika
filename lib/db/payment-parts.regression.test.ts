@@ -133,6 +133,20 @@ describe("one payment for more than one thing", { skip: !process.env.DATABASE_UR
     }
   });
 
+  it("leaves the part for billed costs out of the VAT a project still has to invoice", async () => {
+    for (const costsFirst of [false, true]) {
+      const { w, juno, menus, forMenus, forCosts } = await example();
+      await projects.addProduct(w, menus, { name: "Menu", quantity: 100, unitPrice: 30, vatMode: "plus", vatRateBasisPoints: 2000 });
+      const toInvoice = async () => (await getVatByQuarter(w, "2026-12-24"))!.projects!.to_receive;
+      assert.equal(await toInvoice(), 316.67, "£600.00 of VAT in the plan, less the £283.33 invoiced");
+      const paid = await receive(w, 2020, { projectId: menus, vatAmount: 336.66 });
+      assert.equal(await toInvoice(), 0, "until it is matched, all of its VAT is the project's");
+      for (const id of costsFirst ? [forCosts, forMenus] : [forMenus, forCosts]) await invoices.match(w, id, { paymentIds: [paid.id] });
+      assert.deepEqual(await money(w, { menus, juno }), { project: 1820, client: 200 });
+      assert.equal(await toInvoice(), 296.67, "less the £20.00 in what is on no invoice, and not the client's £33.33");
+    }
+  });
+
   it("is one payment everywhere else, and moves no other figure", async () => {
     const at = await example();
     const { w, bank, juno, forMenus, forCosts } = at;
@@ -308,6 +322,42 @@ describe("one payment for more than one thing", { skip: !process.env.DATABASE_UR
     assert.deepEqual([await spent(menus), await spent(signs)], [[[printMenus, 120, 20]], [[printSigns, 60, 10]]]);
     assert.equal(projectProfit((await projects.get(w, signs))).receivedLessSpent, 20000);
     await assert.rejects(projects.removeCost(w, signs, printSigns), /Payments are recorded on this cost/);
+  });
+
+  it("shows a client the full amount of a payment only when all of it is theirs", async () => {
+    const { w, juno, menus, forMenus, forCosts } = await example();
+    const other = (await clients.create(w, { name: "Elm Studio" })).id;
+    const signs = await projects.create(w, { name: "Shop signs", clientId: other });
+    const shown = async (id: string, transactionId: string) => {
+      const row = (await clients.getStatementData(w, id)).rows.find((line) => line.id === `tx:${transactionId}`)!;
+      const { activity } = await (await getClient(new NextRequest("http://sika.test"), { params: Promise.resolve({ id }) })).json();
+      const { amount, whole_amount: whole } = activity.find((line: { id: string }) => line.id === transactionId);
+      return [row.payment + row.fronted, row.description, row.note, amount, whole];
+    };
+    const notes = "£1,900.00 for Juno and Elm";
+    const plain = "Payment received (Sales)";
+
+    const onlyJuno = await receive(w, 1900, { notes: "Menus and train" });
+    for (const id of [forMenus, forCosts]) await invoices.match(w, id, { paymentIds: [onlyJuno.id] });
+    assert.deepEqual(await shown(juno, onlyJuno.id), [200, "Menus and train", "£200.00 of £1,900.00, Sales", 200, 1900]);
+    await projects.update(w, menus, { clientId: other });
+    assert.deepEqual(await shown(juno, onlyJuno.id), [200, plain, null, 200, 200], "the project is another client's now");
+    await ledger.remove(w, onlyJuno.id);
+
+    const forElm = await invoices.create(w, { ...sent, number: "1045", amount: 1700, vatAmount: 0, clientId: other });
+    const both = await receive(w, 1900, { notes });
+    await invoices.match(w, forCosts, { paymentIds: [both.id] });
+    assert.deepEqual(await shown(juno, both.id), [200, plain, null, 200, 200], "nobody has said whose the rest is");
+    await invoices.match(w, forElm, { paymentIds: [both.id] });
+    assert.deepEqual(await shown(juno, both.id), [200, plain, null, 200, 200]);
+    assert.deepEqual(await shown(other, both.id), [1700, plain, null, 1700, 1700]);
+    await ledger.remove(w, both.id);
+
+    const forSigns = await invoices.create(w, { ...sent, number: "1046", amount: 1700, vatAmount: 0, projectId: signs });
+    const withProject = await receive(w, 1900, { notes });
+    for (const id of [forCosts, forSigns]) await invoices.match(w, id, { paymentIds: [withProject.id] });
+    assert.deepEqual(await shown(juno, withProject.id), [200, plain, null, 200, 200]);
+    assert.ok(!JSON.stringify(await clients.getStatementData(w, juno)).includes("1,900"));
   });
 
   it("moves only the part on no invoice, and offers only that", async () => {

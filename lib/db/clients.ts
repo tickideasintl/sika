@@ -44,7 +44,7 @@ import {
   workspaceIdSchema,
 } from "./validation";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
-import { countsForClients, partReader } from "./payment-parts";
+import { countsForClients, isAllForClient, partReader } from "./payment-parts";
 import { ownerUserId } from "./workspaces";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -499,7 +499,7 @@ export async function getStatementData(
     throw new Error("Client not found or unauthorized");
   }
 
-  const [settlementRows, serviceRows, taggedRows, allSettlementRows, credits, partsOf] = await Promise.all([
+  const [settlementRows, serviceRows, taggedRows, allSettlementRows, credits, partsOf, projectRows] = await Promise.all([
     db
       .select({
         occurrenceId: recurringMoneyOccurrences.id,
@@ -557,7 +557,9 @@ export async function getStatementData(
       .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
     loadCredits(workspaceId),
     partReader(db, workspaceId),
+    db.select({ id: projects.id }).from(projects).where(and(eq(projects.workspaceId, workspaceId), eq(projects.clientId, id))),
   ]);
+  const projectIds = new Set(projectRows.map((row) => row.id));
 
   const today = getCurrentUtcDate();
   const activeServiceRows = serviceRows.filter((row) =>
@@ -669,12 +671,15 @@ export async function getStatementData(
   const settledTransactionIds = new Set(allSettlementRows.map((row) => row.transactionId));
   for (const tx of taggedRows) {
     if (tx.type === "expense" && settledTransactionIds.has(tx.id)) continue;
-    const part = partsOf(tx).find(({ place }) => place.clientId === id);
+    const parts = partsOf(tx);
+    const part = parts.find(({ place }) => place.clientId === id);
     if (!part) continue;
     const { amount, vatAmount: vatPaid, refunded } = part;
-    const notes = tx.notes?.trim();
+    // The client reads this, so neither the total nor the notes of a payment they share with someone else.
+    const isTheirs = isAllForClient(parts, id, projectIds);
+    const notes = isTheirs ? tx.notes?.trim() : undefined;
     // The rest of the payment is for something that is not on this statement.
-    const share = amount < Number(tx.amount)
+    const share = isTheirs && amount < Number(tx.amount)
       ? `${formatStatementCurrency(amount, workspaceRow.currency)} of ${formatStatementCurrency(Number(tx.amount), workspaceRow.currency)}`
       : null;
     if (tx.type === "expense") {

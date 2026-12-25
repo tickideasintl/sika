@@ -3,7 +3,7 @@ import { db } from "@/db/client";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as clientsService from "@/lib/db/clients";
 import * as outgoingsService from "@/lib/db/recurring-outgoings";
-import { partReader } from "@/lib/db/payment-parts";
+import { isAllForClient, partReader } from "@/lib/db/payment-parts";
 import * as projectsService from "@/lib/db/projects";
 import * as transactionsService from "@/lib/db/transactions";
 import { errorResponse } from "@/lib/api-errors";
@@ -37,6 +37,8 @@ export async function GET(
       workspaceId,
       clientOutgoings.map((row) => row.id),
     );
+    const clientProjects = projects.filter((project) => project.client_id === id);
+    const projectIds = new Set(clientProjects.map((project) => project.id));
     const today = getCurrentUtcDate();
 
     const services = clientOutgoings.map((row) => {
@@ -81,20 +83,24 @@ export async function GET(
         refunded: fromMinorUnits(credit.refunds.reduce((sum, { amount }) => sum + toMinorUnits(amount), 0)),
         refunded_billed_costs: sumCredits([credit]).refunded,
       })),
-      projects: projects.filter((project) => project.client_id === id).map(projectsService.summarise),
+      projects: clientProjects.map(projectsService.summarise),
       // The rollup figures above come from the full set; only the visible list
       // is capped, and the count below lets the page say so rather than
       // silently showing a partial history.
-      activity: activity.slice(0, ACTIVITY_LIMIT).map((row) => ({
-        id: row.id,
+      activity: activity.slice(0, ACTIVITY_LIMIT).map((row) => {
+        const parts = partsOf(row);
         // The rest of the payment is for something else.
-        amount: partsOf(row).find(({ place }) => place.clientId === id)?.amount ?? Number(row.amount),
-        whole_amount: Number(row.amount),
-        date: row.date,
-        type: row.type,
-        category: row.category,
-        notes: row.notes,
-      })),
+        const amount = parts.find(({ place }) => place.clientId === id)?.amount ?? Number(row.amount);
+        return {
+          id: row.id,
+          amount,
+          whole_amount: isAllForClient(parts, id, projectIds) ? Number(row.amount) : amount,
+          date: row.date,
+          type: row.type,
+          category: row.category,
+          notes: row.notes,
+        };
+      }),
       activity_total: activity.length,
     });
   } catch (error) {

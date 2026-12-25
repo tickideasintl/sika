@@ -33,11 +33,11 @@ A Transaction that settles VAT with HMRC, in either direction. All of it is VAT,
 _Avoid_: VAT bill, tax expense, VAT income
 
 **Invoice**:
-A record that an invoice was sent to a customer or received from a supplier, kept so its VAT counts on the right day. A sent one can be linked to a Client, through its Project when it has one. It is not a Transaction, and never income, spending, or money owed in any other figure. Sika does not make or send invoices.
+A record that an invoice was sent to a customer or received from a supplier, kept so its VAT counts on the right day. A sent one can be linked to a Client, through its Project when it has one. It also decides which Project or Client its Matched payments count for. It is not a Transaction, and never income, spending, or money owed in any other figure. Sika does not make or send invoices.
 _Avoid_: bill, sale, receivable
 
 **Matched payment**:
-The part of a Transaction that goes towards an Invoice, which then decides the VAT in it. One Transaction can be on several Invoices, and one Invoice can have several. Sika suggests as much as fits, and a person can lower it.
+The part of a Transaction that goes towards an Invoice, which then decides the VAT in it and where it counts: on the Invoice's Project, or for its Client when it is on none. Anything on no Invoice counts where the Transaction itself is. One Transaction can be on several Invoices, and one Invoice can have several. Sika suggests as much as fits, and a person can lower it.
 _Avoid_: allocation, settlement (which is Recurring money)
 
 **Recharge**:
@@ -61,7 +61,7 @@ What a Workspace has less what it owes today: account balances, investments, and
 _Avoid_: net position, balance, equity
 
 **Project**:
-A job with a price: what is sold, what it is expected to cost, and the Transactions attached to it. It holds a plan, never money of its own. A Transaction on a Project has no Client; the Project names the Client.
+A job with a price: what is sold, what it is expected to cost, and the Transactions attached to it. It holds a plan, never money of its own. A Transaction is on a Project or has a Client, never both; the Project names the Client. Its Matched payments can still count elsewhere.
 _Avoid_: job, order, deal, stock
 
 **Project cost**:
