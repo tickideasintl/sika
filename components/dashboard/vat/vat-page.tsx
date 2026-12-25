@@ -163,7 +163,10 @@ function NotCountedYet({ projects, byInvoice }: { projects: NonNullable<ApiVatPo
 const SHOWN_PIECES = 6;
 
 function howCounted(piece: ApiVatPiece, byInvoice: boolean) {
-  if (piece.source === "payment") return byInvoice ? "Payment, no invoice" : "Payment";
+  if (piece.source === "payment") {
+    const name = piece.is_refund ? "Refund" : "Payment";
+    return byInvoice ? `${name}, no invoice` : name;
+  }
   if (piece.source === "refund") return `Refund for credit note ${piece.invoice_number}`;
   if (piece.source === "early") return `Paid before invoice ${piece.invoice_number}`;
   const name = `${piece.source === "credit" ? "Credit note" : "Invoice"} ${piece.invoice_number}`;

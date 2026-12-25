@@ -466,8 +466,12 @@ export const importAnswersSchema = z.record(
     match: idSchema.optional(),
     declined: z.array(idSchema).optional(),
     transferAccountId: idSchema.optional(),
+    /** The category of the money this row undoes. */
+    refundCategory: z.string().trim().min(1).max(100).optional(),
   }).refine((answer) => !(answer.match && answer.transferAccountId), {
     message: "A row can be matched or recorded as a new transfer, not both",
+  }).refine((answer) => !answer.refundCategory || !(answer.match || answer.transferAccountId), {
+    message: "A refund cannot also be matched or recorded as a transfer",
   }),
 );
 
@@ -647,6 +651,7 @@ const rebillVatFields = {
 export const transactionCreateSchema = z.object({
   amount: amountSchema,
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
+  isRefund: z.boolean().optional(),
   ...foreignPaymentFields,
   ...vatFields,
   date: dateStringSchema,
@@ -666,9 +671,20 @@ export const transactionCreateSchema = z.object({
   receiptStorageId: z.string().nullish(),
 });
 
+/** A payment being entered or looked at, as far as it says whether it is a refund. */
+export const refundCandidateSchema = z.object({
+  id: idSchema.optional(),
+  type: transactionTypeSchema,
+  payee: z.string().trim().max(200).nullable().default(null),
+  notes: z.string().nullable().default(null),
+  amount: amountSchema,
+  date: dateStringSchema,
+});
+
 export const transactionUpdateSchema = z.object({
   amount: amountSchema.optional(),
   grossIncomeAmount: z.number().positive().max(99_999_999.99).nullish(),
+  isRefund: z.boolean().optional(),
   ...foreignPaymentFields,
   ...vatFields,
   date: dateStringSchema.optional(),

@@ -97,6 +97,7 @@ export async function GET(
           whole_amount: isAllForClient(parts, id, projectIds) ? Number(row.amount) : amount,
           date: row.date,
           type: row.type,
+          is_refund: row.isRefund,
           category: row.category,
           notes: row.notes,
         };

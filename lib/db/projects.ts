@@ -129,6 +129,7 @@ async function load(executor: LedgerReader, workspaceId: string, projectId?: str
       category: row.category,
       notes: row.notes,
       status: row.status,
+      is_refund: row.isRefund,
     })),
   }));
 }
@@ -201,9 +202,9 @@ export async function formDefaults(workspaceId: string): Promise<ApiProjectDefau
       .where(and(
         eq(transactions.workspaceId, workspaceId),
         or(isNotNull(transactions.projectId), isNotNull(invoicePayments.projectId)),
-        // A refund has an income category, which its cost cannot use.
+        // A refund has a category from the other side, which its cost cannot use.
         or(
-          and(eq(transactions.type, "expense"), sql`${costId} is not null`),
+          and(eq(transactions.type, "expense"), sql`${costId} is not null`, eq(transactions.isRefund, false)),
           and(eq(transactions.type, "income"), sql`${costId} is null`),
         ),
       ))
@@ -236,6 +237,8 @@ const attachable = (workspaceId: string, type: "income" | "expense") => and(
   isNull(transactions.projectId),
   // What an invoice places stays there, so there has to be something else to move.
   hasOwnPart,
+  // Money back from a supplier is not the client paying.
+  type === "income" ? eq(transactions.isRefund, false) : undefined,
   eq(transactions.vatSettlement, false),
   notExists(settlesClientOutgoing(db, transactions.id)),
 );
@@ -264,6 +267,7 @@ function attachableResponse(
     payee: payment.payee,
     category: payment.category,
     client_name: clientName,
+    is_refund: payment.isRefund,
   };
 }
 
@@ -666,9 +670,10 @@ export async function resolvePaymentProject(
     type: "expense" | "giving" | "income";
     clientId: string | null;
     vatSettlement: boolean;
+    isRefund: boolean;
   },
   input: PaymentProjectInput,
-  existing?: Pick<typeof transactions.$inferSelect, "id" | "type"> & PaymentProject,
+  existing?: Pick<typeof transactions.$inferSelect, "id" | "type" | "isRefund"> & PaymentProject,
 ): Promise<PaymentProject> {
   const projectId = input.projectId === undefined ? existing?.projectId ?? null : input.projectId;
   if (!projectId) {
@@ -694,8 +699,10 @@ export async function resolvePaymentProject(
     ? input.projectCostId
     : moved ? null : existing.projectCostId;
   if (projectCostId && (moved || projectCostId !== existing.projectCostId)) await findCost(tx, projectId, projectCostId);
-  const placed = moved || input.projectCostId !== undefined || payment.type !== existing.type;
-  if (placed && payment.type === "expense" && !projectCostId) {
+  const placed = moved || input.projectCostId !== undefined || payment.type !== existing.type
+    || payment.isRefund !== existing.isRefund;
+  // Income with no cost is the client paying, which a refund is not.
+  if (placed && (payment.type === "expense" || payment.isRefund) && !projectCostId) {
     throw new ProjectError("Choose what this payment was for on the project");
   }
   return { projectId, projectCostId };

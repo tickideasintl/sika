@@ -123,7 +123,9 @@ describe(
         assert.deepEqual(await figures(), figuresBefore);
         assert.deepEqual(
           await rows(),
-          rowsBefore.map((table) => table.map((row) => ({ ...row, rebill_vat_mode: null, rebill_vat_rate_basis_points: null }))),
+          rowsBefore.map((table, index) => table.map((row) => ({
+            ...row, rebill_vat_mode: null, rebill_vat_rate_basis_points: null, ...(tables[index] === "transactions" && { is_refund: false }),
+          }))),
         );
         assert.deepEqual(await storage(), storageBefore, "no table is rewritten");
       } finally {

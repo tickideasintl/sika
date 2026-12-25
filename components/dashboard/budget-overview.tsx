@@ -8,6 +8,7 @@ import type { ApiBudget } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { barFill, belowZeroNote } from "@/lib/refund-copy";
 import { formatCurrency } from "@/lib/utils";
 import { SectionHeading } from "@/components/dashboard/panel";
 import {
@@ -160,13 +161,13 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
               <div className="flex items-baseline justify-between gap-3">
                 <p className="truncate text-[13.5px] font-medium">{budget.category}</p>
                 <p className={`flex-none text-[12.5px] font-semibold tabular-nums ${statusTone}`}>
-                  {Math.round(budget.percentage)}%
+                  {Math.round(Math.max(0, budget.percentage))}%
                 </p>
               </div>
 
               <div
                 role="progressbar"
-                aria-valuenow={Math.min(Math.round(budget.percentage), 100)}
+                aria-valuenow={Math.round(barFill(budget.percentage))}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-label={
@@ -178,7 +179,7 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
               >
                 <div
                   className={`h-full rounded-full transition-all duration-500 ${fill}`}
-                  style={{ width: `${Math.min(budget.percentage, 100)}%` }}
+                  style={{ width: `${barFill(budget.percentage)}%` }}
                 />
               </div>
 
@@ -186,6 +187,7 @@ export function BudgetOverview({ period }: { period: DashboardPeriod }) {
                 {formatCurrency(budget.spent)} of {formatCurrency(budget.amount)}
                 {" · "}
                 <span className={statusTone}>{remainder}</span>
+                {budget.spent < 0 && <span className="block">{belowZeroNote(budget.type, budget.spent)}</span>}
               </p>
             </Link>
           );

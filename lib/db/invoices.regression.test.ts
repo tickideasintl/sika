@@ -201,7 +201,7 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       assert.equal(Math.round(pieces.reduce((sum, piece) => sum + piece.owed * 100, 0)), 196840);
       assert.deepEqual(pieces[0], {
         date: "2026-12-14", owed: -70, source: "invoice", name: "Crown Test Labs", invoice_id: pieces[0].invoice_id,
-        invoice_number: "CTL-8831", other_day: false,
+        invoice_number: "CTL-8831", is_refund: false, other_day: false,
       });
       assert.equal(pieces.find((piece) => piece.invoice_id === id)?.owed, 2400);
       assert.equal(pieces.some((piece) => piece.source === "payment" && piece.name === "Brightwater Hotels"), false);
@@ -1109,7 +1109,7 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       const payment = await ledger.create(w, { ...received, amount: 1200, date: "2026-12-01" });
       const id = await invoices.create(w, { ...sent, paymentIds: [payment.id] });
       const { version, workspace, data } = await createWorkspaceExport(w);
-      assert.equal(version, 12);
+      assert.equal(version, 13);
       assert.deepEqual([workspace.vatBasis, workspace.vatQuarterEnds], ["invoices", null]);
       assert.deepEqual(data.invoices.map((row) => (row as { id: string }).id), [id]);
       assert.deepEqual(

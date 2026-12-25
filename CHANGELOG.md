@@ -2,6 +2,37 @@
 
 All notable changes to Sika will be documented in this file.
 
+## [Unreleased]
+
+### Refunds
+
+- **You can mark a payment as a refund.** Money back on something you bought lowers spending
+  in the category you choose, instead of counting as income. Spend £50.00 on Shopping in
+  November and get £20.00 back in December, and November stays at £50.00 while December's
+  Shopping goes down by £20.00
+- **Money you pay back to a client works the same way in reverse.** It lowers income in the
+  category you choose, instead of adding to spending
+- Mark one when you add or edit a payment, when you review a bank file, or with the new
+  button on each row in Transactions. The button also works on reconciled payments
+- Sika suggests what a refund may be for and says why, such as an earlier payment to the same
+  shop. It never marks anything itself
+- **A category can go below zero** in a month with a big refund and little spending. Reports,
+  budgets, and Overview then say **More refunded than spent**, or **More paid back than
+  received**
+- The Income and Expense filters in Transactions follow what a payment counts as, so a refund
+  from a shop is under Expense. Statements still show it as money in
+- Account balances, reconciliation, transfers, project profit, and the VAT you owe do not
+  change when you mark a refund. The VAT page takes its VAT off costs or sales instead of
+  adding it to the other side
+- If you set money aside for giving, marking income as a refund puts back what was set aside
+  from it, and a refund to a client lowers what is set aside. Gifts you have recorded do not
+  change
+- A refund marked as paid to a client is never billed back to them, with or without a credit
+  note
+- **No figure changes when you upgrade.** Older payments count as before until you mark them
+- Workspace exports are now version 13, with which payments are refunds. Statement CSVs gain
+  an `is_refund` column only when there is a refund in them
+
 ## [1.4.0] - 2026-12-25
 
 Sika 1.4.0 lets one payment cover a project and costs you billed to a client, with each

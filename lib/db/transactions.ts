@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { exchangeRate, fitsDecimals, originalCurrencyDecimals } from "@sika/core/foreign-payment";
 import { toMinorUnits } from "@sika/core/money";
+import { countsAs } from "@sika/core/refunds";
 import { db } from "@/db/client";
 import {
   transactionDocuments,
@@ -18,6 +19,8 @@ import * as givingRecipientsService from "./giving-recipients";
 import { holdInvoices, type InvoiceMatchInput, matchSavedPayment } from "./invoices";
 import { countsForClients } from "./payment-parts";
 import { type PaymentProjectInput, resolvePaymentProject } from "./projects";
+import { suggestRefunds } from "./refund-suggestions";
+import { countedAmount, countsAsType, resolveRefund } from "./refunds";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import * as transactionRulesService from "./transaction-rules";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
@@ -26,7 +29,7 @@ import type { ImportAnswers } from "@/lib/import-matching";
 import { assertStoredObjectInWorkspace } from "./stored-objects";
 import { isIncomeSinceOptIn, listPlanVersions, releaseReserves, reverseGiftFulfillments, syncIncomeAllocation } from "./stewardship-allocations";
 import {
-  amountWithoutVat, type RebillVatInput, rebillVatResponse, resolvePaymentVat, resolveRebillVat, vatResponse, type VatInput,
+  type RebillVatInput, rebillVatResponse, resolvePaymentVat, resolveRebillVat, vatResponse, type VatInput,
 } from "./vat";
 import {
   idSchema,
@@ -145,6 +148,7 @@ export function vatPaymentResponse(row: typeof transactions.$inferSelect): ApiVa
     ...vatResponse(row),
     date: row.date,
     type: row.type,
+    is_refund: row.isRefund,
     category: row.category,
     payee: row.payee,
     client_id: row.clientId,
@@ -175,6 +179,8 @@ export interface PaginatedFilters extends ListFilters {
 export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput, InvoiceMatchInput {
   amount: number;
   grossIncomeAmount?: number | null;
+  /** It undoes money that moved the other way. `category` is then that money's. */
+  isRefund?: boolean;
   date: string;
   type: TransactionType;
   accountId?: string | null;
@@ -192,6 +198,8 @@ export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, P
 export interface UpdateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput, InvoiceMatchInput {
   amount?: number;
   grossIncomeAmount?: number | null;
+  /** It undoes money that moved the other way. `category` is then that money's. */
+  isRefund?: boolean;
   date?: string;
   type?: TransactionType;
   accountId?: string | null;
@@ -222,6 +230,7 @@ export interface ImportInput extends ForeignPayment {
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   needsReview?: boolean;
+  isRefund?: boolean;
   /** The row's date with day and month swapped, when an earlier import may have read it that way. */
   swappedDate?: string;
   /** The fee inside `amount`, in the home currency. */
@@ -242,9 +251,9 @@ async function savedRow(tx: LedgerTransaction, id: string) {
   return row;
 }
 
-/** An expense tagged to a client is billed to them at cost. Nothing else is billed. */
-const taggedRebillMode = (type: TransactionType, clientId: string | null | undefined) =>
-  type === "expense" && clientId ? "at_cost" : "none";
+/** An expense tagged to a client is billed to them at cost. Nothing else is billed, and nor is money paid back to them. */
+const taggedRebillMode = (type: TransactionType, clientId: string | null | undefined, isRefund: boolean) =>
+  type === "expense" && clientId && !isRefund ? "at_cost" : "none";
 
 function genId() {
   return crypto.randomUUID();
@@ -342,7 +351,8 @@ function buildWhere(workspaceId: string, filters: ListFilters) {
     eq(transactions.workspaceId, workspaceId),
   ];
 
-  if (filters.type) conditions.push(eq(transactions.type, filters.type));
+  // By how it counts, so the list for a category holds what makes up its total.
+  if (filters.type) conditions.push(eq(countsAsType, filters.type));
   if (filters.accountId) conditions.push(eq(transactions.accountId, filters.accountId));
   if (filters.status) conditions.push(eq(transactions.status, filters.status));
   if (filters.needsReview !== undefined) {
@@ -499,12 +509,14 @@ export async function create(workspaceId: string, input: CreateInput) {
       clientId: input.clientId ?? null,
       originalCurrency: input.originalCurrency ?? null,
     }, input);
+    const isRefund = resolveRefund({ type: input.type, vatSettlement: vat.vatSettlement }, input.isRefund);
     const project = await resolvePaymentProject(tx, workspaceId, {
       type: input.type,
       clientId: input.clientId ?? null,
       vatSettlement: vat.vatSettlement,
+      isRefund,
     }, input);
-    const rebillVat = await resolveRebillVat(tx, workspaceId, taggedRebillMode(input.type, input.clientId), input);
+    const rebillVat = await resolveRebillVat(tx, workspaceId, taggedRebillMode(input.type, input.clientId, isRefund), input);
     const [row] = await tx
       .insert(transactions)
       .values({
@@ -512,7 +524,8 @@ export async function create(workspaceId: string, input: CreateInput) {
         userId,
         workspaceId,
         amount: String(input.amount),
-        grossIncomeAmount: input.type === "income" && input.grossIncomeAmount != null
+        isRefund,
+        grossIncomeAmount: input.type === "income" && !isRefund && input.grossIncomeAmount != null
           ? String(input.grossIncomeAmount) : null,
         originalCurrency: input.originalCurrency ?? null,
         originalAmount: input.originalAmount == null ? null : String(input.originalAmount),
@@ -554,10 +567,18 @@ export async function reviewImport(
     accountId,
     candidates,
   });
+  const settled = new Set([...result.matchedLineNumbers, ...result.duplicateLineNumbers]);
+  const asked = candidates.filter(({ lineNumber }) => !settled.has(lineNumber));
+  const suggestions = await suggestRefunds(workspaceId, asked);
+  const refunds = asked.flatMap(({ lineNumber }, index) => {
+    const suggestion = suggestions[index];
+    return suggestion ? [{ lineNumber, ...suggestion }] : [];
+  });
   return {
     ready: result.ready,
     duplicateLineNumbers: result.duplicateLineNumbers,
     ...(result.questions.length > 0 && { questions: result.questions }),
+    ...(refunds.length > 0 && { refunds }),
     ...(result.matchedLineNumbers.length > 0 && {
       matchedLineNumbers: result.matchedLineNumbers,
     }),
@@ -573,7 +594,11 @@ export async function importRows(
   /** What the user said about rows that may already be recorded, or are transfers. */
   answers: ImportAnswers = {},
 ) {
-  const candidates = await validateImport(workspaceId, accountId, rows);
+  const candidates = await validateImport(workspaceId, accountId, rows.map((row) => {
+    const category = answers[row.lineNumber]?.refundCategory;
+    return category === undefined ? row
+      : { ...row, category, isRefund: resolveRefund({ type: row.type, vatSettlement: false }, true) };
+  }));
   const result = await recurringMoneyOccurrences.importTransactions(workspaceId, {
     mode: "commit",
     accountId,
@@ -652,10 +677,10 @@ export async function bulkUpdateMetadata(
       })
       .where(inArray(transactions.id, ids))
       .returning();
-    if (validInput.category !== undefined && rows.some((row) => row.type === "income")) {
+    if (validInput.category !== undefined && rows.some((row) => countsAs(row) === "income")) {
       const versions = await listPlanVersions(workspaceId, tx);
       for (const row of rows) {
-        if (row.type === "income") {
+        if (countsAs(row) === "income") {
           await syncIncomeAllocation(tx, row, "adjustment", "Income category changed", versions);
         }
       }
@@ -734,7 +759,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       input.accountId !== undefined ||
       input.status !== undefined;
     const changesAllocation = changesLedger || input.grossIncomeAmount !== undefined ||
-      input.vatAmount !== undefined || input.vatSettlement !== undefined || input.category !== undefined || input.tags !== undefined;
+      input.vatAmount !== undefined || input.vatSettlement !== undefined || input.isRefund !== undefined || input.category !== undefined || input.tags !== undefined;
     const changesGiftAttribution = input.givingRecipientId !== undefined ||
       input.givingDesignationId !== undefined;
     if (changesLedger && existing.workspaceId) {
@@ -838,6 +863,15 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       }, tx, stored.original_currency);
     }
 
+    const isRefund = resolveRefund(
+      { type: effectiveType, vatSettlement: input.vatSettlement ?? existing.vatSettlement },
+      input.isRefund,
+      existing,
+    );
+    if (isRefund && !existing.isRefund) {
+      await recurringMoneyOccurrences.assertChange(workspaceId, { kind: "transaction-refund", transactionId: id }, tx);
+    }
+
     const changesVat = [
       input.amount, input.type, input.feeAmount, input.originalCurrency,
       clientId, input.vatAmount, input.vatSettlement,
@@ -849,6 +883,7 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         ? (existing.feeAmount == null ? null : Number(existing.feeAmount))
         : input.feeAmount,
       vatSettlement: input.vatSettlement ?? existing.vatSettlement,
+      isRefund,
       // The form sends the VAT back as it was when nobody touched it.
       vatAmount: input.vatAmount === (existing.vatAmount == null ? null : Number(existing.vatAmount))
         ? undefined
@@ -866,12 +901,13 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       type: effectiveType,
       clientId: effectiveClientId,
       vatSettlement: vat ? vat.vatSettlement : existing.vatSettlement,
+      isRefund,
     }, input, existing);
     // A choice made for one client says nothing about the next.
     const rebillVat = await resolveRebillVat(
       tx,
       workspaceId,
-      taggedRebillMode(effectiveType, effectiveClientId),
+      taggedRebillMode(effectiveType, effectiveClientId, isRefund),
       input,
       effectiveClientId === existing.clientId ? existing : undefined,
     );
@@ -888,7 +924,8 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
           feeAmount: input.feeAmount === null ? null : String(input.feeAmount),
         }),
         ...vat,
-        ...(effectiveType !== "income" ? { grossIncomeAmount: null } : input.grossIncomeAmount !== undefined
+        isRefund,
+        ...(effectiveType !== "income" || isRefund ? { grossIncomeAmount: null } : input.grossIncomeAmount !== undefined
           ? { grossIncomeAmount: input.grossIncomeAmount === null ? null : String(input.grossIncomeAmount) }
           : {}),
         ...(input.date !== undefined && { date: input.date }),
@@ -924,13 +961,16 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
     const settled = await settleInvoices();
     const matched = await matchSavedPayment(tx, workspaceId, input, id);
     const row = settled || matched ? await savedRow(tx, id) : updated;
-    if (changesAllocation && (existing.type === "income" || row.type === "income")) {
+    if (changesAllocation && (countsAs(existing) === "income" || countsAs(row) === "income")) {
+      const refundChanged = row.isRefund !== existing.isRefund;
       const vatChanged = row.vatAmount !== existing.vatAmount || row.vatSettlement !== existing.vatSettlement;
       const incomeChanged = row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||
         row.date !== existing.date || row.type !== existing.type || row.status !== existing.status ||
         row.category !== existing.category || JSON.stringify(row.tags) !== JSON.stringify(existing.tags);
-      if (incomeChanged || (vatChanged && await isIncomeSinceOptIn(tx, row))) {
-        await syncIncomeAllocation(tx, row, "adjustment", "Income changed");
+      // Marking an old payment, with the category it needs, says nothing about giving from before the plan.
+      if (refundChanged || vatChanged ? (incomeChanged && !refundChanged) || await isIncomeSinceOptIn(tx, row) : incomeChanged) {
+        const note = !refundChanged ? "Income changed" : row.isRefund ? "Marked as a refund" : "No longer marked as a refund";
+        await syncIncomeAllocation(tx, row, "adjustment", note);
       }
     }
     if ((changesLedger || changesGiftAttribution) && existing.type === "giving" && (
@@ -1013,7 +1053,7 @@ export async function remove(workspaceId: string, id: string) {
 }
 
 /**
- * Sum of what each payment counts for, without its VAT, grouped by type and category for a date range.
+ * Sum of what each payment counts for, without its VAT, grouped by how it counts and category for a date range.
  */
 export async function sumByTypeAndCategory(
   workspaceId: string,
@@ -1023,9 +1063,9 @@ export async function sumByTypeAndCategory(
   workspaceIdSchema.parse(workspaceId);
   return db
     .select({
-      type: transactions.type,
+      type: countsAsType,
       category: transactions.category,
-      total: sql<string>`sum(${amountWithoutVat})`.as("total"),
+      total: sql<string>`sum(${countedAmount})`.as("total"),
     })
     .from(transactions)
     .where(
@@ -1035,5 +1075,5 @@ export async function sumByTypeAndCategory(
         lte(transactions.date, endDate),
       ),
     )
-    .groupBy(transactions.type, transactions.category);
+    .groupBy(countsAsType, transactions.category);
 }

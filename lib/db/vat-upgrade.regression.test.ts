@@ -140,7 +140,7 @@ describe(
           await rows(),
           rowsBefore.map((row) => ({
             ...row, vat_amount: null, vat_settlement: false, project_id: null, project_cost_id: null,
-            rebill_vat_mode: null, rebill_vat_rate_basis_points: null,
+            rebill_vat_mode: null, rebill_vat_rate_basis_points: null, is_refund: false,
           })),
         );
         assert.equal(await storage(), storageBefore, "the table is not rewritten");

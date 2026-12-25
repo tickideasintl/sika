@@ -14,6 +14,8 @@
  * Counting by payment ignores invoices.
  */
 
+import { countedAmount, countsAs } from "./refunds";
+
 export type VatBasis = "invoices" | "payments";
 export type InvoiceDirection = "sent" | "received";
 
@@ -26,6 +28,8 @@ export interface VatPayment {
   /** Null when nobody has checked. */
   vat: number | null;
   date: string;
+  /** Money back from a supplier, or paid back to a client. Its VAT comes off costs or sales. */
+  isRefund?: boolean;
 }
 
 export interface VatInvoice {
@@ -256,7 +260,9 @@ export function vatPieces(books: VatBooks, basis: VatBasis): VatPiece[] {
   }
   const parts = byInvoice ? invoicedParts(books) : new Map<string, { amount: number; vat: number }>();
   for (const payment of books.payments) {
-    add(payment.type === "income" ? "sales" : "costs", uninvoiced(payment, parts.get(payment.id)).vat ?? 0, {
+    const vat = uninvoiced(payment, parts.get(payment.id)).vat ?? 0;
+    // The same VAT is owed either way. A refund only changes which side it is on.
+    add(countsAs(payment) === "income" ? "sales" : "costs", countedAmount(vat, payment), {
       date: payment.date, source: "payment", invoiceId: null, paymentId: payment.id,
     });
   }

@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { withRefundMark } from "./borrowed-columns.fixture";
 import { BOOKS_FROM_1_3_0 } from "./payment-parts-upgrade.fixture";
 
 // Upgrades a database of its own, so every figure can be read on both sides of the
@@ -81,7 +82,7 @@ describe(
           needs_check: "boolean not null default false",
         };
         for (const [name, type] of Object.entries(columns)) await client.query(`alter table invoice_payments add column ${name} ${type}`);
-        const before = await figures();
+        const before = await withRefundMark(client, figures);
         for (const name of Object.keys(columns)) await client.query(`alter table invoice_payments drop column ${name}`);
         assert.deepEqual(before.rollups.map(({ name, received }) => [name, received]), [["Elm Studio", 0], ["Juno Cafe", 30]]);
         const payments = async () => (await client.query("select * from transactions order by id")).rows;
@@ -90,7 +91,7 @@ describe(
         await migrate(drizzle(client), { migrationsFolder: migrations });
 
         assert.deepEqual(await figures(), before);
-        assert.deepEqual(await payments(), paymentsBefore);
+        assert.deepEqual(await payments(), paymentsBefore.map((row) => ({ ...row, is_refund: false })));
         const { rows } = await client.query(
           "select transaction_id, invoice_id, has_place, project_id, project_cost_id, client_id from invoice_payments where not needs_check order by 1, 2",
         );

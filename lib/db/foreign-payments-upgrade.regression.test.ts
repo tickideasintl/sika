@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { withRefundMark } from "./borrowed-columns.fixture";
 
 // Upgrades a database of its own, so the reports can be read on both sides of the
 // migration. The services bind to DATABASE_URL on import, so they load after it
@@ -98,7 +99,7 @@ describe(
           alter table transactions add column vat_amount numeric(10, 2), add column vat_settlement boolean default false not null;
           alter table workspaces add column vat_start_date date, add column vat_opening_balance numeric(14, 2) default '0' not null;
         `);
-        const totalsBefore = await totals();
+        const totalsBefore = await withRefundMark(client, totals);
         await client.query(`
           alter table transactions drop column vat_amount, drop column vat_settlement;
           alter table workspaces drop column vat_start_date, drop column vat_opening_balance;
@@ -117,7 +118,7 @@ describe(
             original_currency: null, original_amount: null, fee_amount: null,
             vat_amount: null, vat_settlement: false,
             project_id: null, project_cost_id: null,
-            rebill_vat_mode: null, rebill_vat_rate_basis_points: null,
+            rebill_vat_mode: null, rebill_vat_rate_basis_points: null, is_refund: false,
           })),
         );
         assert.equal(await storage(), storageBefore, "the table is not rewritten");

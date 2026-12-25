@@ -19,6 +19,7 @@ import { apiFetch, useApiQuery, useWorkspaceCurrency } from "@/hooks/use-api";
 import { currencyLabel } from "@/lib/currency";
 import type { DateOrder } from "@/lib/file-dates";
 import { openQuestions, type ImportAnswers, type MatchQuestion } from "@/lib/import-matching";
+import type { RefundSuggestion } from "@/lib/refund-suggestions";
 import type { ApiFinancialAccount, ApiTransactionImportProfile } from "@/types";
 import {
   analyzeTransactionImport,
@@ -45,6 +46,8 @@ interface ImportReview {
   duplicates: number;
   duplicate_rows: number[];
   questions: MatchQuestion[];
+  /** Rows that look like refunds. */
+  refunds: (RefundSuggestion & { lineNumber: number })[];
   invalid: number;
 }
 
@@ -325,6 +328,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
   const foreignCurrencies = analysis && foreignCurrencyMessage(analysis, currency);
   const canCheck = !!analysis && missingRequiredMappings.length === 0 && analysis.validRowCount > 0 && !uploading;
   const openRows = openQuestions(review?.questions ?? [], answers);
+  const uncategorised = Object.values(answers).filter(({ refundCategory }) => refundCategory === "").length;
   const matchedLines = Object.keys(answers).filter((line) => answers[line].match).map(Number);
   const alreadyInSika = new Set([...(review?.duplicate_rows ?? []), ...matchedLines]).size;
   const newRows = (analysis?.validRowCount ?? 0) - alreadyInSika;
@@ -370,7 +374,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
             </DialogTitle>
             <DialogDescription>
               {review
-                ? "Say what any repeated rows are and mark transfers, then import."
+                ? "Say what any repeated rows are and mark transfers and refunds, then import."
                 : format === "csv"
                 ? "Map a signed amount or separate debit and credit columns. Sika checks for payments it already has before importing."
                 : "Review the bank transactions Sika found. Sika checks for payments it already has before importing."}
@@ -574,6 +578,7 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
                 review={review && {
                   ...review,
                   options: new Map(review.questions.map(({ lineNumber, options }) => [lineNumber, options])),
+                  refunds: new Map(review.refunds.map(({ lineNumber, ...suggestion }) => [lineNumber, suggestion])),
                 }}
                 open={openRows}
                 answers={answers}
@@ -609,12 +614,14 @@ export function TransactionImport({ onImported }: TransactionImportProps) {
             {review ? (
               <Button
                 type="button" onClick={() => void handleImport("commit")}
-                disabled={uploading || openRows.size > 0 || (newRows === 0 && matchedLines.length === 0)}
+                disabled={uploading || openRows.size > 0 || uncategorised > 0 || (newRows === 0 && matchedLines.length === 0)}
               >
                 {uploading
                   ? "Importing..."
                   : openRows.size > 0
                     ? `Answer ${openRows.size} question${openRows.size === 1 ? "" : "s"} first`
+                    : uncategorised > 0
+                    ? `Choose what ${uncategorised === 1 ? "the refund is" : `${uncategorised} refunds are`} of first`
                     : newRows > 0
                       ? `Import ${rowCount(newRows)}`
                       : matchedLines.length > 0 ? "Save matches" : "Nothing new to import"}

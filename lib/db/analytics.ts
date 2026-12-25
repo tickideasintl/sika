@@ -12,7 +12,8 @@ import { getCostOfBorrowing } from "./debt-statements";
 import { balanceAt } from "./financial-accounts";
 import { getMonthlyTotal as getRecurringMonthlyTotal } from "./recurring-outgoings";
 import { getSafeToSpendReserves } from "./stewardship-allocations";
-import { amountWithoutVat, getVatRefundOwed } from "./vat";
+import { countedAmount, countsAsType } from "./refunds";
+import { getVatRefundOwed } from "./vat";
 import {
   analyticsQuerySchema,
   workspaceIdSchema,
@@ -161,13 +162,13 @@ async function getTotalsForRange(
 
   const typeTotals = await db
     .select({
-      type: transactions.type,
-      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
+      type: countsAsType,
+      total: sql<string>`coalesce(sum(${countedAmount}), 0)`,
       cnt: sql<number>`count(*)::int`,
     })
     .from(transactions)
     .where(where)
-    .groupBy(transactions.type);
+    .groupBy(countsAsType);
 
   let totalExpenses = 0;
   let totalGivings = 0;
@@ -301,8 +302,10 @@ async function getSpendingPrediction(
   const projectedMonthlyIncome = latest.totalIncome * 0.7 + baselineIncome * 0.3;
   const projectedMonthlyExpenses = latest.totalExpenses * 0.7 + baselineExpenses * 0.3;
 
-  const incomeTrend = projectedMonthlyIncome / baselineIncome;
-  const expenseTrend = projectedMonthlyExpenses / baselineExpenses;
+  // Refunds can take a baseline below zero, where dividing by it would turn a rise into a fall.
+  const trend = (now: number, before: number) => (before < 0 ? (now > before ? Infinity : now < before ? 0 : 1) : now / before);
+  const incomeTrend = trend(projectedMonthlyIncome, baselineIncome);
+  const expenseTrend = trend(projectedMonthlyExpenses, baselineExpenses);
 
   let trendDirection: "improving" | "stable" | "declining";
   let insight: string;
@@ -479,7 +482,7 @@ async function getCommittedMonthlyExpenses(
 /**
  * Full analytics payload that mirrors the existing `/api/analytics` response.
  * All aggregation is done in SQL where possible. Transactions count without their
- * VAT; runway follows account balances, which keep the full amount.
+ * VAT, and a refund counts below zero in what it undoes; runway follows account balances, which keep the full amount.
  *
  * Now also includes:
  * - Logged outgoing payments as expenses (category: "Recurring Outgoings" or their outgoing category)
@@ -512,14 +515,14 @@ export async function getAnalytics(
   // 1. Totals by type (single query)
   const typeTotals = await db
     .select({
-      type: transactions.type,
-      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
-      recordedTotal: sql<string>`coalesce(sum(${amountWithoutVat}) filter (where ${transactions.status} <> 'pending'), 0)`,
+      type: countsAsType,
+      total: sql<string>`coalesce(sum(${countedAmount}), 0)`,
+      recordedTotal: sql<string>`coalesce(sum(${countedAmount}) filter (where ${transactions.status} <> 'pending'), 0)`,
       cnt: sql<number>`count(*)::int`,
     })
     .from(transactions)
     .where(where)
-    .groupBy(transactions.type);
+    .groupBy(countsAsType);
 
   let totalExpenses = 0;
   let totalGivings = 0;
@@ -539,13 +542,13 @@ export async function getAnalytics(
   // 2. By-category aggregates (single query)
   const catAggs = await db
     .select({
-      type: transactions.type,
+      type: countsAsType,
       category: transactions.category,
-      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
+      total: sql<string>`coalesce(sum(${countedAmount}), 0)`,
     })
     .from(transactions)
     .where(where)
-    .groupBy(transactions.type, transactions.category);
+    .groupBy(countsAsType, transactions.category);
 
   const expensesByCategoryArray: CategoryAggregate[] = [];
   const givingsByCategoryArray: CategoryAggregate[] = [];
@@ -608,12 +611,12 @@ export async function getAnalytics(
   const dailyRows = await db
     .select({
       date: transactions.date,
-      type: transactions.type,
-      total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
+      type: countsAsType,
+      total: sql<string>`coalesce(sum(${countedAmount}), 0)`,
     })
     .from(transactions)
     .where(where)
-    .groupBy(transactions.date, transactions.type)
+    .groupBy(transactions.date, countsAsType)
     .orderBy(transactions.date);
 
   const dailyMap = new Map<string, DailyTrend>();
@@ -676,6 +679,8 @@ export async function getAnalytics(
     firstRecordDate !== null && firstRecordDate <= previousRange.startDate;
   const compare = (current: number, previous: number) =>
     hasPreviousPeriod ? getPercentChange(current, previous) : null;
+  // A percentage of a total that refunds took below zero means nothing.
+  const compareTotal = (current: number, previous: number) => (previous < 0 ? null : compare(current, previous));
 
   const costOfBorrowing = await getCostOfBorrowing(workspaceId, range);
 
@@ -717,9 +722,9 @@ export async function getAnalytics(
     previousPeriod: previousRange,
     comparisonMode,
     comparisons: {
-      expensesChange: compare(totalExpenses, previousTotals.totalExpenses),
+      expensesChange: compareTotal(totalExpenses, previousTotals.totalExpenses),
       givingsChange: compare(totalGivings, previousTotals.totalGivings),
-      incomeChange: compare(totalIncome, previousTotals.totalIncome),
+      incomeChange: compareTotal(totalIncome, previousTotals.totalIncome),
       netBalanceChange: compare(netBalance, previousNetBalance),
       transactionCountChange: compare(transactionCount, previousTotals.transactionCount),
     },

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { countsAs } from "@sika/core/refunds";
 import { db } from "@/db/client";
 import {
   allocationBuckets, allocationPlanVersions, budgets, goals, incomeAllocations,
@@ -13,6 +14,7 @@ import {
 import { assertDateIsOpen, assertInWorkspace } from "./financial-accounts";
 import { assertDesignationInWorkspace, assertRecipientInWorkspace } from "./giving-recipients";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
+import { countsAsType } from "./refunds";
 
 type Plan = typeof allocationPlanVersions.$inferSelect;
 type Bucket = typeof allocationBuckets.$inferSelect;
@@ -24,7 +26,7 @@ type PlanInput = z.input<typeof allocationPlanInputSchema>;
 type Income = Pick<
   Transaction,
   "amount" | "grossIncomeAmount" | "vatAmount" | "vatSettlement" | "category" | "date" | "status" | "type" | "tags"
->;
+> & Partial<Pick<Transaction, "isRefund">>;
 
 export class StewardshipError extends Error {}
 
@@ -94,7 +96,7 @@ export async function createPlanVersion(workspaceId: string, input: PlanInput) {
           eq(incomeAllocations.sourceTransactionId, transactions.id),
         )).where(and(
           eq(transactions.workspaceId, workspaceId),
-          eq(transactions.type, "income"),
+          eq(countsAsType, "income"),
           gte(transactions.date, version.effectiveDate),
           or(gte(transactions.createdAt, previous.createdAt), sql`${incomeAllocations.id} is not null`),
         ));
@@ -119,11 +121,13 @@ function calculated(income: Income, version: PlanVersion, preview = false) {
   if (!isEligibleIncome(income, version, preview)) return null;
   const incomeMinor = getIncomeBasisMinor(income, version);
   if (incomeMinor === null) return { incomeMinor, unallocatedMinor: null, buckets: [] };
-  const allocation = calculateAllocations(incomeMinor, version.buckets, version.roundingBucketKey);
+  const allocation = calculateAllocations(Math.abs(incomeMinor), version.buckets, version.roundingBucketKey);
+  // Money paid back to a client takes out what the same income would have put in.
+  const sign = incomeMinor < 0 ? -1 : 1;
   return {
     incomeMinor,
-    unallocatedMinor: allocation.unallocatedMinor,
-    buckets: allocation.amounts.map((amount, i) => ({ ...version.buckets[i], amountMinor: amount.amountMinor })),
+    unallocatedMinor: sign * allocation.unallocatedMinor,
+    buckets: allocation.amounts.map((amount, i) => ({ ...version.buckets[i], amountMinor: sign * amount.amountMinor })),
   };
 }
 
@@ -155,9 +159,9 @@ export async function syncIncomeAllocation(
   note?: string,
   versions?: PlanVersion[],
 ) {
-  if (entryType === "allocation" && (income.type !== "income" || income.status !== "cleared")) return;
+  if (entryType === "allocation" && (countsAs(income) !== "income" || income.status !== "cleared")) return;
   const workspaceId = income.workspaceId;
-  const plan = income.type === "income"
+  const plan = countsAs(income) === "income"
     ? applicablePlan(versions ?? await listPlanVersions(workspaceId, tx), income.date)
     : undefined;
   const target = plan ? calculated(income, plan) : null;
@@ -217,7 +221,7 @@ export async function reverseGiftFulfillments(tx: AllocationWriter, gift: Transa
 
 /** Undo what a transaction set aside or fulfilled, before it is removed. */
 export async function releaseReserves(tx: AllocationWriter, transaction: Transaction) {
-  if (transaction.type === "income") {
+  if (countsAs(transaction) === "income") {
     await syncIncomeAllocation(tx, { ...transaction, status: "pending" }, "adjustment", "Income removed");
   } else if (transaction.type === "giving") {
     await reverseGiftFulfillments(tx, transaction);
@@ -377,10 +381,10 @@ export async function getAllocationOverview(workspaceId: string, today = localDa
       .groupBy(incomeAllocations.sourceTransactionId)
       .orderBy(desc(sql`max(${incomeAllocations.createdAt})`)).limit(12),
     db.select().from(transactions).where(and(
-      eq(transactions.workspaceId, workspaceId), eq(transactions.type, "income"), eq(transactions.status, "pending"),
+      eq(transactions.workspaceId, workspaceId), eq(countsAsType, "income"), eq(transactions.status, "pending"),
     )).orderBy(desc(transactions.date)).limit(12),
     db.select().from(transactions).where(and(
-      eq(transactions.workspaceId, workspaceId), eq(transactions.type, "income"),
+      eq(transactions.workspaceId, workspaceId), eq(transactions.type, "income"), eq(transactions.isRefund, false),
       ne(transactions.status, "pending"), isNull(transactions.grossIncomeAmount),
     )).orderBy(desc(transactions.date)).limit(12),
     db.select({

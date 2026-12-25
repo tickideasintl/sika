@@ -1,4 +1,5 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { countsAs } from "@sika/core/refunds";
 import { db } from "@/db/client";
 import {
   recurringMoneyAmountChanges,
@@ -137,6 +138,7 @@ export interface ValidatedImportCandidate extends ImportMovement {
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   needsReview?: boolean;
+  isRefund?: boolean;
 }
 
 export type ImportRequest =
@@ -180,6 +182,10 @@ export type RelatedChange =
       kind: "transaction-type";
       transactionId: string;
       nextType: MoneyType;
+    }
+  | {
+      kind: "transaction-refund";
+      transactionId: string;
     }
   | {
       kind: "schedule-deletion";
@@ -776,6 +782,7 @@ async function findImportMatches(
         moneyInPence(occurrence.expectedAmount) -
         moneyInPence(occurrence.recordedAmount + provisional);
       return (
+        !candidate.isRefund &&
         occurrence.type === candidate.type &&
         moneyInPence(candidate.amount) <= outstanding &&
         dateDistance(occurrence.dueDate, candidate.date) <= 7 &&
@@ -950,7 +957,7 @@ export function createRecurringMoneyOccurrences(
           clock.now(),
         );
         const [transaction] = await tx
-          .select({ id: transactions.id, type: transactions.type, onProject: sql<boolean>`${countsOnProject()}` })
+          .select({ id: transactions.id, type: transactions.type, isRefund: transactions.isRefund, onProject: sql<boolean>`${countsOnProject()}` })
           .from(transactions)
           .where(
             and(
@@ -961,6 +968,11 @@ export function createRecurringMoneyOccurrences(
           .limit(1)
           .for("update");
         if (!transaction) throw new RecurringMoneyOccurrenceError("Transaction not found or unauthorized");
+        if (transaction.isRefund) {
+          throw new RecurringMoneyConstraintError(
+            "This payment is marked as a refund, so it cannot settle Recurring money",
+          );
+        }
         if (transaction.type !== recorded.type) {
           throw new RecurringMoneyConstraintError(
             "Transaction type must match the Recurring money occurrence",
@@ -1271,6 +1283,7 @@ export function createRecurringMoneyOccurrences(
               feeAmount: candidate.feeAmount == null ? null : String(candidate.feeAmount),
               date: candidate.date,
               type: candidate.type,
+              isRefund: candidate.isRefund ?? false,
               status: "cleared" as const,
               needsReview: match ? false : (candidate.needsReview ?? true),
               category: match?.category ?? candidate.category,
@@ -1296,7 +1309,7 @@ export function createRecurringMoneyOccurrences(
         })
         .returning();
 
-      if (inserted.some((row) => row.type === "income")) {
+      if (inserted.some((row) => countsAs(row) === "income")) {
         const versions = await listPlanVersions(workspaceId, tx);
         for (const row of inserted) await syncIncomeAllocation(tx, row, "allocation", undefined, versions);
       }
@@ -1346,7 +1359,7 @@ export function createRecurringMoneyOccurrences(
 
   async function assertChange(workspaceId: string, request: RelatedChange, executor: LedgerReader = db) {
     workspaceIdSchema.parse(workspaceId);
-    if (request.kind === "transaction-type") {
+    if (request.kind !== "schedule-deletion") {
       idSchema.parse(request.transactionId);
       const [settlement] = await executor
         .select({ occurrenceType: recurringMoneyOccurrences.type })
@@ -1362,7 +1375,12 @@ export function createRecurringMoneyOccurrences(
           ),
         )
         .limit(1);
-      if (settlement && settlement.occurrenceType !== request.nextType) {
+      if (settlement && request.kind === "transaction-refund") {
+        throw new RecurringMoneyConstraintError(
+          "This payment settles Recurring money, so it is not a refund. Unmatch it there first",
+        );
+      }
+      if (settlement && request.kind === "transaction-type" && settlement.occurrenceType !== request.nextType) {
         throw new RecurringMoneyConstraintError(
           "Unmatch this Transaction from Recurring money before changing its type",
         );

@@ -709,7 +709,7 @@ export async function getStatementData(
       entries.push({
         id: `tx:${tx.id}`,
         date: tx.date,
-        description: notes || (tx.category ? `Payment received (${tx.category})` : "Payment received"),
+        description: notes || [tx.isRefund ? "Refund of a cost" : "Payment received", tx.category && `(${tx.category})`].filter(Boolean).join(" "),
         category: tx.category,
         kind: "payment",
         fronted: 0,

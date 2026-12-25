@@ -12,6 +12,7 @@ import {
   vatQuarterEndsFrom,
 } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { countsAs } from "@sika/core/refunds";
 import { vatOwed } from "@sika/core/vat";
 import { db } from "@/db/client";
 import {
@@ -81,6 +82,7 @@ const paymentColumns = {
   clientId: transactions.clientId,
   projectId: transactions.projectId,
   projectCostId: transactions.projectCostId,
+  isRefund: transactions.isRefund,
 };
 
 export function invoicePaymentResponse(
@@ -100,6 +102,7 @@ export function invoicePaymentResponse(
     client_name: clientName,
     project_id: row.projectId,
     project_cost_id: row.projectCostId,
+    is_refund: row.isRefund,
   };
 }
 
@@ -268,6 +271,7 @@ export async function listPayments(workspaceId: string, input: unknown): Promise
     .where(and(
       vatPayments(workspaceId),
       eq(transactions.type, (direction === "sent") === isCredit ? "expense" : "income"),
+      isCredit ? undefined : eq(transactions.isRefund, false),
       sql`${transactions.amount} - coalesce(${transactions.feeAmount}, 0) > ${matched}`,
       search
         ? or(ilike(transactions.payee, pattern), ilike(transactions.category, pattern), ilike(transactions.notes, pattern))
@@ -405,7 +409,7 @@ async function saveVat(
       .set({ vatAmount: String(fromMinorUnits(vat)), updatedAt: new Date() })
       .where(eq(transactions.id, id))
       .returning();
-    if (row.type === "income" && id !== newPaymentId && await isIncomeSinceOptIn(tx, row)) {
+    if (countsAs(row) === "income" && id !== newPaymentId && await isIncomeSinceOptIn(tx, row)) {
       await syncIncomeAllocation(tx, row, "adjustment", "Income changed");
     }
   }
@@ -477,6 +481,9 @@ async function attach(
   for (const row of rows) {
     const payment = sentence(paymentName(row));
     if (row.vatSettlement) throw new InvoiceError(`${payment} is to or from HMRC, so it cannot be on an invoice`);
+    if (row.isRefund && !invoice.credits_invoice_id) {
+      throw new InvoiceError(`${payment} is marked as a refund, so it can only be on a credit note`);
+    }
     if (row.type !== invoicePaymentType(invoice)) {
       throw new InvoiceError(`${name} takes ${invoicePaymentType(invoice) === "income"
         ? "money you received" : "money you paid"}. ${payment} is not that`);
@@ -815,6 +822,7 @@ interface NextPayment {
   amount: number;
   feeAmount: number | null;
   vatSettlement: boolean;
+  isRefund: boolean;
   /** Set only when someone is changing its VAT. */
   vatAmount?: number | null;
 }
@@ -824,6 +832,9 @@ function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; 
   const on = `on ${invoiceList(onto)}`;
   const off = takeOffFirst(onto);
   if (next.vatSettlement) return `This payment is ${on}, so it cannot be a payment to or from HMRC. ${off}`;
+  if (next.isRefund && onto.some((invoice) => !invoice.credits_invoice_id)) {
+    return `This payment is ${on}, so it is not a refund. ${off}`;
+  }
   if (next.type !== payment.type) {
     return `This payment is ${on}, so it has to stay ${payment.type === "income" ? "income" : "an expense"}. ${off}`;
   }
@@ -881,7 +892,7 @@ export async function holdInvoices(
     const parts = await tx.delete(invoicePayments).where(matches).returning();
     const place = parts.sort((one, other) => Number(other.amount) - Number(one.amount)).map(matchPlace).find((part) => part?.projectId || part?.clientId);
     const isRefund = place?.clientId && next.type === "expense";
-    if (!place || isRefund || next.vatSettlement || next.type !== before.payments.find(({ id }) => id === transactionId)!.type) return nothing;
+    if (!place || isRefund || next.isRefund || next.vatSettlement || next.type !== before.payments.find(({ id }) => id === transactionId)!.type) return nothing;
     return async () => (await tx
       .update(transactions)
       .set({ projectId: place.projectId, projectCostId: place.costId, clientId: place.clientId, updatedAt: new Date() })

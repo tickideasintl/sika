@@ -7,7 +7,7 @@ import { AlertCircle, FileText, Loader2, RefreshCw } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { apiFetch } from "@/hooks/use-api";
 import { cn } from "@/lib/utils";
-import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
+import { formatSignedAmount, paymentTone } from "@/lib/money-type";
 import {
   DASHBOARD_PERIOD_OPTIONS,
   dashboardDateRange,
@@ -299,7 +299,7 @@ export default function DashboardPage() {
                       <span
                         className={cn(
                           "size-[7px] flex-none rounded-full",
-                          moneyTypeTone(tx.type).bg,
+                          paymentTone(tx).bg,
                         )}
                       />
                       <span className="min-w-0 flex-1">
@@ -308,13 +308,13 @@ export default function DashboardPage() {
                         </span>
                         <span className="block truncate text-xs capitalize text-muted-foreground">
                           {tx.payee ? `${tx.category} · ` : null}
-                          {tx.type} · {formatCalendarDate(tx.date)}
+                          {tx.is_refund ? "refund" : tx.type} · {formatCalendarDate(tx.date)}
                         </span>
                       </span>
                       <span
                         className={cn(
                           "flex-none text-sm font-semibold tabular-nums",
-                          moneyTypeTone(tx.type).text,
+                          paymentTone(tx).text,
                         )}
                       >
                         {formatSignedAmount(tx.type, tx.amount)}

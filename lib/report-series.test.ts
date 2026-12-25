@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { averageMonthlySpend, buildMonthlySeries, buildReportChartAxis } from "./report-series";
+import { averageMonthlySpend, buildMonthlySeries, buildReportChartAxis, categoryBreakdown } from "./report-series";
 
 describe("buildMonthlySeries", () => {
   it("covers custom ranges longer than 36 months without truncation", () => {
@@ -93,5 +93,21 @@ describe("averageMonthlySpend", () => {
   it("is zero without records or before the first one", () => {
     assert.equal(averageMonthlySpend(0, year, null), 0);
     assert.equal(averageMonthlySpend(0, year, "2027-01-01"), 0);
+  });
+});
+
+describe("categoryBreakdown", () => {
+  it("keeps a category below zero in sight, out of every share", () => {
+    const names = ["Rent", "Food", "Fuel", "Books", "Gifts", "Post"];
+    const { largest, belowZero } = categoryBreakdown([
+      ...names.map((name, index) => ({ name, value: 60 - index * 10 })), { name: "Shopping", value: -20 },
+    ]);
+    assert.deepEqual(largest.map(({ name, share }) => [name, share]), [["Rent", 29], ["Food", 24], ["Fuel", 19], ["Books", 14], ["Gifts", 10]]);
+    assert.deepEqual(belowZero, [{ name: "Shopping", value: -20 }]);
+  });
+
+  it("has no shares when nothing is above zero", () => {
+    assert.deepEqual(categoryBreakdown([{ name: "Shopping", value: -20 }]), { largest: [], belowZero: [{ name: "Shopping", value: -20 }] });
+    assert.deepEqual(categoryBreakdown([]), { largest: [], belowZero: [] });
   });
 });

@@ -8,12 +8,14 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  ReferenceLine,
   type XAxisTickContentProps,
 } from "recharts";
 import { Download, Calendar, TrendingDown, TrendingUp, Wallet, PiggyBank, Sparkles, Target, Receipt, AlertCircle, CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { belowZeroNote } from "@/lib/refund-copy";
 import { formatCurrency } from "@/lib/utils";
 import { apiFetch } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
@@ -23,6 +25,8 @@ import {
   averageMonthlySpend,
   buildMonthlySeries,
   buildReportChartAxis,
+  categoryBreakdown,
+  type CategoryTotal,
   type MonthlySeriesPoint,
 } from "@/lib/report-series";
 
@@ -106,7 +110,7 @@ const PERIOD_OPTIONS: { value: Period; label: string }[] = [
 ];
 
 function formatChangeLabel(value: number | null) {
-  if (value === null) return "No prior data";
+  if (value === null) return "Nothing to compare";
   if (Math.abs(value) < 0.05) return "No change";
   const direction = value > 0 ? "up" : "down";
   return `${Math.abs(value).toFixed(1)}% ${direction}`;
@@ -224,14 +228,27 @@ function SummaryRow({
   );
 }
 
+/** Categories that refunds took below zero. They have no share, so no bar. */
+function BelowZero({ type, items }: { type: "income" | "expense"; items: CategoryTotal[] }) {
+  return items.map((item) => (
+    <div key={item.name} className="flex items-baseline justify-between text-[13px]">
+      <span className="min-w-0 pr-3">
+        <span className="block truncate">{item.name}</span>
+        <span className="block text-xs text-muted-foreground">{belowZeroNote(type, item.value)}</span>
+      </span>
+      <span className="flex-none tabular-nums text-muted-foreground">−{formatCurrency(Math.abs(item.value))}</span>
+    </div>
+  ));
+}
+
 function CategoryList({
   title,
   items,
 }: {
   title: string;
-  items: { name: string; value: number }[];
+  items: CategoryTotal[];
 }) {
-  const topItems = items.slice(0, 5);
+  const { largest: topItems, belowZero } = categoryBreakdown(items);
 
   return (
     <Card>
@@ -239,7 +256,7 @@ function CategoryList({
         <CardTitle className="text-base">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        {topItems.length === 0 ? (
+        {topItems.length === 0 && belowZero.length === 0 ? (
           <p className="text-sm text-muted-foreground">No data yet.</p>
         ) : (
           <div className="space-y-2">
@@ -249,6 +266,8 @@ function CategoryList({
                 <span className="font-medium tabular-nums">{formatCurrency(item.value)}</span>
               </div>
             ))}
+            {/* Giving is never refunded, so this is only ever income. */}
+            <BelowZero type="income" items={belowZero} />
           </div>
         )}
       </CardContent>
@@ -319,16 +338,10 @@ export function AnalyticsCharts() {
   }, [analytics]);
 
   /** Top expense categories with their share, for the tonal-ramp breakdown. */
-  const topExpenses = useMemo(() => {
-    if (!analytics) return [];
-    const total = analytics.expensesByCategoryArray.reduce((sum, c) => sum + c.value, 0);
-    if (total === 0) return [];
-    return analytics.expensesByCategoryArray.slice(0, 5).map((c) => ({
-      name: c.name,
-      value: c.value,
-      share: Math.round((c.value / total) * 100),
-    }));
-  }, [analytics]);
+  const { largest: topExpenses, belowZero: refundedExpenses } = useMemo(
+    () => categoryBreakdown(analytics?.expensesByCategoryArray ?? []),
+    [analytics],
+  );
 
   const netBalance = useMemo(() => {
     if (!analytics) return 0;
@@ -375,6 +388,7 @@ export function AnalyticsCharts() {
     }));
   }, [analytics, monthSeries, period]);
 
+  const dipsBelowZero = chartSeries.some(({ income, expenses }) => income < 0 || expenses < 0);
   const chartAxis = useMemo(() => buildReportChartAxis(chartSeries), [chartSeries]);
 
   const exportCsv = () => {
@@ -537,6 +551,7 @@ export function AnalyticsCharts() {
                   tick={(props) => <MonthTick {...props} series={chartSeries} />}
                 />
                 <YAxis hide />
+                {dipsBelowZero && <ReferenceLine y={0} stroke="var(--color-border)" />}
                 <Tooltip
                   cursor={{ fill: "var(--color-muted)" }}
                   contentStyle={{
@@ -554,6 +569,11 @@ export function AnalyticsCharts() {
               </BarChart>
             </ResponsiveContainer>
           )}
+          {dipsBelowZero && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              A bar below the line means more was refunded than spent, or more paid back than received.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -563,7 +583,7 @@ export function AnalyticsCharts() {
             <CardTitle>Where the money went</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3.5">
-            {topExpenses.length === 0 ? (
+            {topExpenses.length === 0 && refundedExpenses.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No expense categories for this period.
               </p>
@@ -590,6 +610,7 @@ export function AnalyticsCharts() {
                 </div>
               ))
             )}
+            <BelowZero type="expense" items={refundedExpenses} />
           </CardContent>
         </Card>
 

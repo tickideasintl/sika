@@ -8,6 +8,7 @@ import type { ApiBudget } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { barFill, belowZeroNote } from "@/lib/refund-copy";
 import { formatCurrency } from "@/lib/utils";
 import { SectionHeading } from "@/components/dashboard/panel";
 import {
@@ -119,13 +120,13 @@ export function ProjectedIncomeOverview({ period }: { period: DashboardPeriod })
                   {projection.category}
                 </p>
                 <p className="flex-none text-[12.5px] font-semibold tabular-nums text-income">
-                  {Math.round(projection.percentage)}%
+                  {Math.round(Math.max(0, projection.percentage))}%
                 </p>
               </div>
 
               <div
                 role="progressbar"
-                aria-valuenow={Math.min(Math.round(projection.percentage), 100)}
+                aria-valuenow={Math.round(barFill(projection.percentage))}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-label={`${projection.category} income received`}
@@ -134,7 +135,7 @@ export function ProjectedIncomeOverview({ period }: { period: DashboardPeriod })
                 <div
                   className="h-full rounded-full bg-income transition-all duration-500"
                   style={{
-                    width: `${Math.min(projection.percentage, 100)}%`,
+                    width: `${barFill(projection.percentage)}%`,
                   }}
                 />
               </div>
@@ -144,6 +145,7 @@ export function ProjectedIncomeOverview({ period }: { period: DashboardPeriod })
                 {formatCurrency(projection.amount)}
                 {" · "}
                 <span>{note}</span>
+                {projection.spent < 0 && <span className="block">{belowZeroNote("income", projection.spent)}</span>}
               </p>
             </Link>
           );

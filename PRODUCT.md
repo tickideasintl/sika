@@ -121,6 +121,12 @@ today; it is a position, not a measured market finding.)*
   optionally belong to a financial account, and carry pending, cleared, or reconciled
   status. A payment in another currency keeps the original currency, the original
   amount, and any fee included in the home amount; the rate is worked out from them.
+  A payment can be marked as a refund. It keeps the direction it moved, and lowers what it
+  undoes on the day it moved: money back from a supplier lowers spending in its category, and
+  money paid back to a client lowers income. A total can go below zero, and says so. Sika
+  suggests refunds and never marks one. Giving, HMRC payments, payments on an ordinary
+  invoice, and payments that settle Recurring money cannot be marked. A refund is not linked
+  to the purchase it undoes.
 - VAT, for a UK business on the standard scheme: off until the owner of a business
   workspace kept in pounds turns it on in Settings, with a start date and what was owed
   to HMRC then. Each payment can record the VAT inside it, where not checked and no VAT
@@ -157,7 +163,7 @@ today; it is a position, not a measured market finding.)*
   so when its invoice has no client. A project's price is not in that total. If the client
   had already paid, the difference shows as money owed to them. The part of a payment
   matched to a credit note as a refund is money out for that client, and is never billed
-  back.
+  back. Nor is a payment to them that is marked as a refund.
   VAT in money received before a sent invoice counts the day it arrived, and a payment
   with no invoice counts the day it moved. Sika warns when an invoice and a payment look
   like the same sale and are not matched. It never makes, sends, or chases invoices, and
@@ -210,8 +216,8 @@ today; it is a position, not a measured market finding.)*
   is configured, and a list of gifts that have none; and an annual summary by recipient
   and fund with CSV export. Optional **stewardship allocations** set aside a share of
   cleared income in named reserves; a reserve is not a gift until one is recorded
-  against it. Changing the VAT on income corrects what it set aside, never a gift already
-  recorded. These are personal records, not official tax receipts.
+  against it. Changing the VAT on income, or marking a refund, corrects what was set
+  aside, never a gift already recorded. These are personal records, not official tax receipts.
 - Recurring money (expected income, expense, or giving on a day of the month), settled
   only through Transactions: logging a payment creates one, and an imported transaction
   can match one. The Outgoings page creates monthly expenses only; income, giving, and

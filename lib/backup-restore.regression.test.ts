@@ -172,6 +172,28 @@ describe("restoring a backup from an earlier release", { skip }, () => {
     );
   });
 
+  it("keeps which payments are refunds, and marks none from before they could be", async () => {
+    const journal = JSON.parse(await readFile("db/migrations/meta/_journal.json", "utf8"));
+    const refunds = journal.entries.findIndex(({ tag }: { tag: string }) => tag === "0059_refunds");
+    for (const [name, migrations, marked] of [["marked", journal.entries.length, true], ["unmarked", refunds, false]] as const) {
+      const source = await createDatabase(`refunds_${name}`);
+      await migrateTo(source, migrations);
+      await query(databaseUrl(source), `
+        INSERT INTO users (id, name, email) VALUES ('u', 'Ama', 'ama@example.test');
+        INSERT INTO workspaces (id, user_id, name, type, is_default) VALUES ('w', 'u', 'Home', 'personal', true);
+        INSERT INTO transactions (id, user_id, workspace_id, amount, date, type, category)
+          VALUES ('back', 'u', 'w', 20, '2026-12-02', 'income', 'Shopping');
+        ${marked ? "UPDATE transactions SET is_refund = true" : ""}
+      `);
+      const target = await createDatabase(`refunds_${name}_target`);
+      const result = restore(dump(source), target);
+      assert.equal(result.status, 0, result.output);
+      assert.deepEqual(await query(databaseUrl(target), "SELECT type, amount, is_refund FROM transactions"), [
+        { type: "income", amount: "20.00", is_refund: marked },
+      ]);
+    }
+  });
+
   it("refuses a damaged backup without touching the target", async () => {
     const target = await createDatabase("damaged");
     const bytes = await readFile(archive);

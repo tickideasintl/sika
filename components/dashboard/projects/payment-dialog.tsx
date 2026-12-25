@@ -162,6 +162,7 @@ export function PaymentDialog({
         fee_amount: whole?.fee_amount ?? (have ? picked!.fee_amount : null),
         vat_amount: whole ? whole.vat_amount : have ? picked!.vat_amount : null,
         date: paidOn, payee, category, client_id: null, client_name: null, project_id: project.id, project_cost_id: costId,
+        is_refund: have ? picked!.is_refund : false,
       }, forInvoices.map(({ invoice, amount }) => ({
         invoiceId: invoice.id, amount: amount === null ? undefined : typedPence(amount),
       })), books.invoices)
@@ -244,6 +245,7 @@ export function PaymentDialog({
       fee_amount: fee || null,
       vat_amount: vatOn ? checkedVat.vatAmount : null, vat_settlement: false,
       date: draft.date, payee, category, notes: null, status: have ? "cleared" : status,
+      is_refund: have ? picked!.is_refund : false,
     };
     const next: ApiProject = {
       ...project,

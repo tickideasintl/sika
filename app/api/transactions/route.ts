@@ -1,6 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
 import { rebillVatResponse, vatResponse } from "@/lib/db/vat";
+import { RefundError } from "@/lib/db/refunds";
 import { ProjectError } from "@/lib/project-profit";
 import { VatError } from "@/lib/vat";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -28,6 +29,7 @@ function toTransaction(row: Awaited<ReturnType<typeof txService.list>>[number]) 
     ...vatResponse(row),
     date: row.date,
     type: row.type,
+    is_refund: row.isRefund,
     account_id: row.accountId ?? null,
     status: row.status,
     needs_review: row.needsReview,
@@ -170,6 +172,7 @@ export async function POST(request: NextRequest) {
       vatSettlement: body.vatSettlement ?? body.vat_settlement,
       date: body.date,
       type: body.type,
+      isRefund: body.isRefund ?? body.is_refund,
       accountId: body.accountId ?? body.account_id,
       status: body.status,
       category: body.category,
@@ -207,7 +210,8 @@ export async function POST(request: NextRequest) {
       error instanceof txService.GivingAttributionError ||
       error instanceof txService.ForeignPaymentError ||
       error instanceof VatError ||
-      error instanceof ProjectError
+      error instanceof ProjectError ||
+      error instanceof RefundError
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

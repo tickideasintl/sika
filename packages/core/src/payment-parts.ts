@@ -40,6 +40,8 @@ export interface WholePayment {
   /** In the smallest unit of its own currency. */
   original: number | null;
   place: PaymentPlace;
+  /** All of it was paid back to a client, whether or not a credit note says so. */
+  isRefund?: boolean;
 }
 
 export interface PaymentPart {
@@ -115,8 +117,8 @@ export function paymentParts(payment: WholePayment, matches: readonly MatchedPar
       original: original && (part.original ?? 0) + original[index],
       own: part.own + (match?.place ? 0 : amount),
       invoiceIds: match ? [...part.invoiceIds, match.invoiceId] : part.invoiceIds,
-      refunded: match?.isRefund
-        ? { amount: part.refunded.amount + match.amount, vat: part.refunded.vat + match.vat }
+      refunded: match?.isRefund || payment.isRefund
+        ? { amount: part.refunded.amount + sizes[index], vat: part.refunded.vat + (match?.vat ?? vat[index] ?? 0) }
         : part.refunded,
     });
   };

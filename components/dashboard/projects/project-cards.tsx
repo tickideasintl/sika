@@ -271,8 +271,9 @@ export function PaymentsCard({
   const purpose = (payment: ApiProjectPayment) => {
     if (payment.notes) return payment.notes;
     const row = payment.cost_id ? rows.get(payment.cost_id) : undefined;
-    if (!row) return payment.type === "income" ? "Client payment" : "Not matched to a cost";
+    if (!row) return payment.type === "income" && !payment.is_refund ? "Client payment" : "Not matched to a cost";
     if (payment.type === "income") return `Refund of ${row.cost.name}`;
+    if (payment.is_refund) return "Refund to the client";
     return row.cost.group === "partners" ? "Partner payment" : costName(row);
   };
   const onInvoices = (payment: ApiProjectPayment) => {

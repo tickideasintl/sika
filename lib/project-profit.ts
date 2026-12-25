@@ -168,10 +168,10 @@ export interface ProjectProfit {
 }
 
 type ProfitInput = Pick<ApiProject, "status" | "products" | "costs"> & {
-  payments: Pick<
+  payments: (Pick<
     ApiProjectPayment,
     "type" | "cost_id" | "amount" | "vat_amount" | "fee_amount" | "original_currency" | "original_amount"
-  >[];
+  > & Partial<Pick<ApiProjectPayment, "is_refund">>)[];
 };
 
 export function projectProfit({ status, products, costs, payments }: ProfitInput): ProjectProfit {
@@ -185,7 +185,8 @@ export function projectProfit({ status, products, costs, payments }: ProfitInput
   const costOf = (payment: ProfitInput["payments"][number]) =>
     payment.cost_id && known.has(payment.cost_id)
       ? payment.cost_id
-      : payment.type === "expense" ? UNSORTED_COST_ID : null;
+      // Money back from a supplier is never the client paying, even once its cost is deleted.
+      : payment.type === "expense" || payment.is_refund ? UNSORTED_COST_ID : null;
   const byCost = Map.groupBy(payments.filter(({ type }) => type !== "giving"), costOf);
   const received = sum(byCost.get(null) ?? [], paymentSplit);
   const due = cancelled ? ZERO : unpaid(agreed, received);

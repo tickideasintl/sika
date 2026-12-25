@@ -28,6 +28,7 @@ export async function getTransactionStatement(
         feeAmount: transactions.feeAmount,
         vatAmount: transactions.vatAmount,
         vatSettlement: transactions.vatSettlement,
+        isRefund: transactions.isRefund,
       },
     })
     .from(workspaces)
