@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { vatQuarter } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { splitVat, STANDARD_VAT_BASIS_POINTS } from "@sika/core/vat";
@@ -22,12 +23,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useApiQuery } from "@/hooks/use-api";
 import { useDebounce } from "@/hooks/use-debounce";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
+import { usePartyLabels } from "@/hooks/use-party-labels";
 import { localDateString } from "@/lib/civil-date";
 import {
   amountProblem,
   invoiceFigures,
   type InvoicePreview,
   invoicedSoFar,
+  invoiceList,
   previewInvoice,
   projectWithPayments,
   quarterName,
@@ -39,9 +42,10 @@ import { projectProfit } from "@/lib/project-profit";
 import { PROJECT_STATUS_LABELS, projectMoney } from "@/lib/project-text";
 import { formatDate } from "@/lib/utils";
 import { draftVat, savedVatDraft, type VatDraft } from "@/lib/vat";
-import type { ApiInvoice, ApiInvoicePayment, ApiProject, ApiProjectSummary, InvoiceDirection } from "@/types";
+import type { ApiClient, ApiInvoice, ApiInvoicePayment, ApiProject, ApiProjectSummary, InvoiceDirection } from "@/types";
 
 const NO_PROJECT = "__none__";
+const NO_CLIENT = "__none__";
 const money = projectMoney("GBP");
 
 /** Fields left null follow the project until someone changes them. */
@@ -49,6 +53,8 @@ interface InvoiceDraft {
   direction: InvoiceDirection;
   projectId: string | null;
   costId: string | null;
+  /** Used only on no project. Otherwise the project names the client. */
+  clientId: string | null;
   party: string | null;
   number: string;
   date: string;
@@ -72,6 +78,7 @@ function savedDraft(invoice: ApiInvoice): InvoiceDraft {
     direction: invoice.direction,
     projectId: invoice.project_id,
     costId: invoice.cost_id,
+    clientId: invoice.client_id,
     party: invoice.party,
     number: invoice.number,
     date: invoice.issue_date,
@@ -119,6 +126,7 @@ export function InvoicePreviewBox({
   preview,
   project,
   nextProject,
+  client,
   hints,
 }: {
   /** What there is to set aside now, in pence. */
@@ -126,6 +134,8 @@ export function InvoicePreviewBox({
   preview: InvoicePreview | null;
   project: ApiProject | null;
   nextProject: ApiProject | null;
+  /** What a client owes, before and after. */
+  client?: { label: string; value: string } | null;
   hints: Hint[];
 }) {
   const change = (from: number, to: number) =>
@@ -140,6 +150,7 @@ export function InvoicePreviewBox({
           value={change(profit.expectedProfit, projectProfit(nextProject).expectedProfit)}
         />
       )}
+      {client && <PreviewLine label={client.label} value={client.value} />}
       {hints.map(({ text, warn }) => (
         <p key={text} className="pt-1.5 text-xs text-muted-foreground tabular-nums">
           {warn && <b className="font-semibold text-obligation">{warn} </b>}
@@ -243,9 +254,10 @@ export function InvoiceForm({
   onSaved: () => void;
 }) {
   const { saving, failure, save } = useSave();
+  const labels = usePartyLabels();
   const [errors, setErrors] = useState<DraftErrors>({});
   const [draft, setDraft] = useState<InvoiceDraft>(() => invoice ? savedDraft(invoice) : {
-    direction, projectId: ownProject?.id ?? null, costId: null, number: "", date: localDateString(), vatDate: null, ...FOLLOW,
+    direction, projectId: ownProject?.id ?? null, costId: null, clientId: null, number: "", date: localDateString(), vatDate: null, ...FOLLOW,
   });
   const change = (next: Partial<InvoiceDraft>) => {
     setErrors({});
@@ -270,7 +282,11 @@ export function InvoiceForm({
   const cost = costs.find(({ id }) => id === costId) ?? null;
   const importVat = cost?.vat_mode === "amount";
   const suggested = suggest(project, books, { ...draft, costId });
-  const party = draft.party ?? suggested.party;
+  const { data: clientData } = useApiQuery<{ clients: ApiClient[] }>(sent && draft.projectId === null ? "/api/clients" : null);
+  const clientId = sent && draft.projectId === null ? draft.clientId : null;
+  const clients = (clientData?.clients ?? []).filter(({ id, is_active: active }) => active || id === clientId);
+  const linked = clients.find(({ id }) => id === clientId) ?? null;
+  const party = draft.party ?? (suggested.party || (linked?.name ?? ""));
   const total = draft.total ?? suggested.total;
   const vat = draft.vat ?? (project && suggested.hasPrice
     ? plannedInvoiceVat(project, projectProfit(project), costId, total)
@@ -347,7 +363,7 @@ export function InvoiceForm({
     const body = {
       projectId: draft.projectId,
       projectCostId: costId,
-      clientId: draft.projectId ? null : invoice?.client_id ?? null,
+      clientId,
       party: party.trim(),
       number: draft.number.trim(),
       issueDate: draft.date,
@@ -389,6 +405,17 @@ export function InvoiceForm({
         text: `The plan for ${planned.name} is ${money.plain(planned.gross)}. Change the plan if the price has gone up.`,
       });
     }
+  }
+
+  const nextClientId = project ? project.client_id : clientId;
+  const credits = books.invoices.filter((row) => invoice && row.credits_invoice_id === invoice.id);
+  if (invoice && sent && (draft.projectId === null || project) && nextClientId !== invoice.client_id && credits.length > 0) {
+    hints.push(nextClientId
+      ? {
+          warn: `Open ${invoiceList(credits)} next.`,
+          text: `Say how much is for costs you bill ${project?.client_name ?? linked?.name ?? `the ${labels.lowerSingular}`}. Until then, what they owe does not go down.`,
+        }
+      : { text: `Without a ${labels.lowerSingular}, ${invoiceList(credits)} will not lower what anyone owes.` });
   }
 
   const title = invoice
@@ -469,6 +496,36 @@ export function InvoiceForm({
         </p>
       ) : (
         <>
+          {sent && draft.projectId === null && clientData && (clients.length > 0 ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="invoice-client">{labels.singular} (optional)</Label>
+              <Select
+                value={clientId ?? NO_CLIENT}
+                onValueChange={(value) => change({ clientId: value === NO_CLIENT ? null : value })}
+              >
+                <SelectTrigger id="invoice-client" aria-describedby="invoice-client-help"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_CLIENT}>Not linked</SelectItem>
+                  {clients.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <p id="invoice-client-help" className="text-xs text-muted-foreground">
+                Link it so that a credit note can lower what they owe. The invoice itself does not change their total.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              To link it to a {labels.lowerSingular}, add one under{" "}
+              <Link href="/dashboard/clients" className="font-medium text-foreground underline underline-offset-4">{labels.plural}</Link> first.
+            </p>
+          ))}
+          {sent && project && (
+            <p className="text-xs text-muted-foreground">
+              {project.client_name
+                ? `Linked to ${project.client_name} through the project.`
+                : `Not linked to a ${labels.lowerSingular}. Choose one on the project to link it.`}
+            </p>
+          )}
           {!client && (
             <TextField
               label={sent ? "Who you sent it to" : "Who it is from"}

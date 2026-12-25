@@ -20,9 +20,11 @@ import {
 } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { type ProjectProfit, projectProfit } from "@/lib/project-profit";
+import { type ClientBalance, clientBalance, type ClientCredit, sumCredits } from "@/lib/rebill";
 import { formatCurrency } from "@/lib/utils";
 import { VatError } from "@/lib/vat";
 import type {
+  ApiClient,
   ApiDoubleCount,
   ApiInvoice,
   ApiInvoicePayment,
@@ -167,6 +169,40 @@ export function creditProblem(
   return {
     field: "vat",
     text: `Only ${pounds(beforeVat)} before VAT is left to credit, so at least ${pounds(amount - beforeVat)} of this has to be VAT`,
+  };
+}
+
+/** Why a credit note cannot change what a client owes yet, and what to do about it. */
+export const noClientReason = (invoice: Pick<ApiInvoice, "number" | "project_name">, singular = "client") =>
+  invoice.project_name
+    ? `What the ${singular} owes will not change, because ${invoice.project_name} has no ${singular}. To link one, choose the ${singular} on the project.`
+    : `What the ${singular} owes will not change, because invoice ${invoice.number} is not linked to a ${singular}. To link one, open the invoice and choose Change.`;
+
+/** What a credit note does to its client's total, for as much of it as is for costs billed to them. */
+export type CreditEffect = Pick<ClientCredit, "amount" | "billedCosts" | "refunds">;
+
+export const creditEffect = (credit: ApiInvoice): CreditEffect => ({
+  amount: credit.amount,
+  billedCosts: credit.billed_costs_amount,
+  refunds: credit.payments.map(({ id, date, matched }) => ({ paymentId: id, date, amount: matched })),
+});
+
+/** What a client owes now, and once a credit note is saved. */
+export function previewClientBalance(
+  client: Pick<ApiClient, "expected_recovery" | "credited" | "refunded" | "received">,
+  /** What the credit note does now, when it is already recorded. */
+  saved: CreditEffect | null,
+  next: CreditEffect,
+): { now: ClientBalance; next: ClientBalance } {
+  const now = { expected: client.expected_recovery, credited: client.credited, refunded: client.refunded, received: client.received };
+  const [was, will] = [sumCredits(saved ? [saved] : []), sumCredits([next])];
+  return {
+    now: clientBalance(now),
+    next: clientBalance({
+      ...now,
+      credited: now.credited - was.credited + will.credited,
+      refunded: now.refunded - was.refunded + will.refunded,
+    }),
   };
 }
 

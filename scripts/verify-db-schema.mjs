@@ -102,6 +102,8 @@ const REQUIRED_COLUMNS = [
   { table: "recurring_money_drafts", column: "rebill_vat_rate_basis_points" },
   { table: "transactions", column: "rebill_vat_mode" },
   { table: "transactions", column: "rebill_vat_rate_basis_points" },
+  // migration 0057 — credit notes off what clients owe
+  { table: "invoices", column: "billed_costs_amount" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

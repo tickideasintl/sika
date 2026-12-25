@@ -4,10 +4,12 @@ import type { ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
 import {
   amountProblem,
   creditable,
+  creditEffect,
   creditProblem,
   invoiceBooks,
   invoiceFigures,
   invoiceList,
+  previewClientBalance,
   previewInvoice,
   previewSplit,
   projectWithPayments,
@@ -25,7 +27,7 @@ const payment = (id: string, amount: number, vat_amount: number | null, date: st
 });
 const invoice = (change: Partial<ApiInvoice> = {}): ApiInvoice => ({
   id: "i", direction: "sent", project_id: "p", project_name: "Job", cost_id: null, cost_name: null, client_id: null,
-  party: "Client", number: "1042", issue_date: "2026-11-10", vat_date: "2026-11-10", amount: 14400, vat_amount: 2400,
+  client_name: null, billed_costs_amount: null, party: "Client", number: "1042", issue_date: "2026-11-10", vat_date: "2026-11-10", amount: 14400, vat_amount: 2400,
   credits_invoice_id: null, payments: [], ...change,
 });
 
@@ -159,5 +161,19 @@ describe("credit notes and splits on the screens", () => {
     assert.equal(amountProblem("70", 6000), "The most that fits is £60.00.");
     for (const typed of ["", "0", "-5", "abc"]) assert.equal(amountProblem(typed, 0), "Enter an amount.");
     assert.equal(amountProblem("5", 0), "There is nothing left to put on it.");
+  });
+});
+
+describe("what a credit note does to its client's total", () => {
+  const refund = payment("refund", 10, null, "2026-12-12");
+  const saved = invoice({ amount: 24, vat_amount: 4, credits_invoice_id: "i", billed_costs_amount: 24, payments: [{ ...refund, matched: 10 }] });
+  const client = { expected_recovery: 180, received: 90, credited: 0, refunded: 0 };
+  const owed = ({ now, next }: ReturnType<typeof previewClientBalance>) => [now.outstanding, next.outstanding];
+
+  it("counts a new one, and a saved one only once", () => {
+    assert.deepEqual(owed(previewClientBalance(client, null, creditEffect(saved))), [90, 76]);
+    const after = { ...client, credited: 24, refunded: 10 };
+    assert.deepEqual(owed(previewClientBalance(after, creditEffect(saved), creditEffect(saved))), [76, 76]);
+    assert.deepEqual(owed(previewClientBalance(after, creditEffect(saved), { amount: 24, billedCosts: 0, refunds: [] })), [76, 90]);
   });
 });

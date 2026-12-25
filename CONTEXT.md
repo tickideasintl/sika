@@ -33,7 +33,7 @@ A Transaction that settles VAT with HMRC, in either direction. All of it is VAT,
 _Avoid_: VAT bill, tax expense, VAT income
 
 **Invoice**:
-A record that an invoice was sent to a customer or received from a supplier, kept only so its VAT counts on the right day. It is not a Transaction, and never income, spending, or money owed in any other figure. Sika does not make or send invoices.
+A record that an invoice was sent to a customer or received from a supplier, kept so its VAT counts on the right day. A sent one can be linked to a Client, through its Project when it has one. It is not a Transaction, and never income, spending, or money owed in any other figure. Sika does not make or send invoices.
 _Avoid_: bill, sale, receivable
 
 **Matched payment**:
@@ -49,7 +49,7 @@ Something a Client was responsible for paying, which you paid for them and pass 
 _Avoid_: expense, recharge
 
 **Credit note**:
-An Invoice that reduces an earlier one, never by more than it. Its own matched payments are refunds, and its VAT comes off on the day each one moved. Any part with no refund comes off on the credit note's own date.
+An Invoice that reduces an earlier one, never by more than it. Its own matched payments are refunds, and its VAT comes off on the day each one moved. Any part with no refund comes off on the credit note's own date. The part of a sent one that a person says is for costs billed to the Client lowers what they owe, unless it was paid back.
 _Avoid_: negative invoice, refund (which is the Transaction)
 
 **VAT quarter**:

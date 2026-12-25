@@ -1136,6 +1136,9 @@ export const invoices = pgTable(
     creditsInvoiceId: text("credits_invoice_id").references((): AnyPgColumn => invoices.id, {
       onDelete: "no action",
     }),
+    // How much of a credit note is for costs billed to the client, which is all that their
+    // total can lose. Null means nobody has said, and counts as none.
+    billedCostsAmount: decimal("billed_costs_amount", { precision: 14, scale: 2 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1157,6 +1160,10 @@ export const invoices = pgTable(
       sql`${t.clientId} is null or (${t.direction} = 'sent' and ${t.projectId} is null)`,
     ),
     check("chk_invoices_credits_itself", sql`${t.creditsInvoiceId} <> ${t.id}`),
+    check(
+      "chk_invoices_billed_costs",
+      sql`${t.billedCostsAmount} is null or (${t.creditsInvoiceId} is not null and ${t.direction} = 'sent' and ${t.billedCostsAmount} between 0 and ${t.amount})`,
+    ),
   ],
 );
 

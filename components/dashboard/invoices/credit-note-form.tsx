@@ -14,15 +14,19 @@ import {
   useInvoicePayments,
 } from "@/components/dashboard/invoices/invoice-form";
 import { PaymentPicker, withoutAmount } from "@/components/dashboard/invoices/payment-picker";
-import { FormDialog, send, TextField, useSave } from "@/components/dashboard/projects/form-dialog";
+import { FieldError, FormDialog, send, TextField, useSave } from "@/components/dashboard/projects/form-dialog";
 import { useApiQuery } from "@/hooks/use-api";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
+import { usePartyLabels } from "@/hooks/use-party-labels";
 import { localDateString } from "@/lib/civil-date";
 import {
   amountProblem,
   creditable,
+  creditEffect,
   creditProblem,
+  noClientReason,
   payable,
+  previewClientBalance,
   previewInvoice,
   projectWithPayments,
   sameName,
@@ -32,12 +36,26 @@ import {
 } from "@/lib/invoices";
 import type { DraftErrors } from "@/lib/project-drafts";
 import { projectMoney } from "@/lib/project-text";
+import type { ClientBalance } from "@/lib/rebill";
 import { formatDate } from "@/lib/utils";
-import type { ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
+import type { ApiClient, ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
 
 const money = projectMoney("GBP");
 
 type VatChoice = "same" | "none" | "own";
+/** Whether it is for costs billed to the client, which is all that their total holds. */
+type BilledChoice = "all" | "none" | "part";
+
+function savedBilled(credit: ApiInvoice | undefined, invoice: ApiInvoice): BilledChoice | null {
+  // A project's price is in no client's total, so an invoice for one starts as something else.
+  if (!credit) return invoice.project_id ? "none" : null;
+  if (credit.billed_costs_amount === null) return null;
+  if (credit.billed_costs_amount === 0) return "none";
+  return credit.billed_costs_amount === credit.amount ? "all" : "part";
+}
+
+const balanceText = ({ outstanding, owedBack }: ClientBalance) =>
+  owedBack > 0 ? `you owe them ${money.plain(toMinorUnits(owedBack))}` : money.plain(toMinorUnits(outstanding));
 
 /** Records a credit note against an invoice, or changes one already recorded. */
 export function CreditNoteForm({
@@ -56,6 +74,7 @@ export function CreditNoteForm({
   onSaved: () => void;
 }) {
   const { saving, failure, save } = useSave();
+  const labels = usePartyLabels();
   const [errors, setErrors] = useState<DraftErrors>({});
   const most = creditable(invoice, books.invoices, credit?.id);
   /** The invoice's own share of VAT, as far as what is left to credit allows. */
@@ -76,6 +95,8 @@ export function CreditNoteForm({
     refunded: credit ? credit.payments.length > 0 || credit.vat_date !== credit.issue_date : null as boolean | null,
     /** The day it went back, while the refund is not matched. Null for the date on the credit note. */
     refundDate: credit && credit.vat_date !== credit.issue_date ? credit.vat_date : null as string | null,
+    billed: savedBilled(credit, invoice),
+    billedPart: credit?.billed_costs_amount ? credit.billed_costs_amount.toFixed(2) : "",
     picks: {} as Record<string, boolean>,
     amounts: {} as Record<string, string>,
   }));
@@ -122,6 +143,23 @@ export function CreditNoteForm({
       })
     : null;
 
+  // ─── What the client owes ──────────────────────────────────────────────────
+  const clientName = sent ? invoice.client_name : null;
+  const { data: clientData } = useApiQuery<{ client: ApiClient }>(clientName ? `/api/clients/${invoice.client_id}` : null);
+  const billed = draft.billed === null ? null : { all: total, none: 0, part: typedPence(draft.billedPart) }[draft.billed];
+  const joining = picked.filter(({ id }) => preview?.matched.has(id));
+  const balance = clientData && preview && billed !== null && billed <= total
+    // A refund already on their account is billed until it is matched, and the bill is not known here.
+    && !joining.some((payment) => payment.client_name)
+    ? previewClientBalance(clientData.client, credit ? creditEffect(credit) : null, {
+        amount: fromMinorUnits(total),
+        billedCosts: fromMinorUnits(billed),
+        refunds: [...(credit ? creditEffect(credit).refunds : []), ...joining.map(({ id, date }) => (
+          { paymentId: id, date, amount: fromMinorUnits(preview.matched.get(id)!) }
+        ))],
+      })
+    : null;
+
   const check = () => {
     const found: DraftErrors = {};
     if (!draft.number.trim()) found.number = "Enter the number on the credit note.";
@@ -130,6 +168,11 @@ export function CreditNoteForm({
     else if (total < refundsOnIt) found.total = `${money.plain(refundsOnIt)} of refunds are on it. Take one off first.`;
     if (problem) found[problem.field] = `${problem.text}.`;
     if (hasVat && draft.vat === "own" && !(draft.ownVat && Number(draft.ownVat) >= 0)) found.vat = "Enter the VAT.";
+    if (clientName && draft.billed === null) found.billed = "Choose one.";
+    if (clientName && draft.billed === "part") {
+      if (billed === 0) found.billedPart = "Enter an amount.";
+      else if (billed! > total) found.billedPart = "This cannot be more than the credit note.";
+    }
     if (asksDay && !vatDate) found.refundDate = "Choose a date.";
     const taken = books.invoices.some((other) => other.id !== credit?.id && other.credits_invoice_id
       && other.direction === invoice.direction && sameName(other.number, draft.number)
@@ -153,6 +196,7 @@ export function CreditNoteForm({
       vatDate: refunded ? draft.refundDate || draft.date : draft.date,
       amount: fromMinorUnits(total),
       vatAmount: fromMinorUnits(vat),
+      ...(sent && { clientId: invoice.client_id, billedCostsAmount: clientName && billed !== null ? fromMinorUnits(billed) : null }),
       paymentIds: picked.map(({ id }) => id),
       amounts: amountsBody(amounts),
     };
@@ -197,6 +241,15 @@ export function CreditNoteForm({
       hints.push({
         text: `The refund is not on ${project.name}, so the profit there does not change. To take it off the profit, use Add cost on the project and choose Already in Sika.`,
       });
+    }
+    if (balance && balance.next.overCredited > balance.now.overCredited) {
+      hints.push({
+        warn: `This is more than you have billed ${clientName}.`,
+        text: `Credit notes would take off ${money.plain(toMinorUnits(balance.next.overCredited))} more than the costs on their account so far. Check it is for those costs.`,
+      });
+    }
+    if (clientName && billed && asksDay) {
+      hints.push({ text: `Until you match the refund, it still comes off what ${clientName} owes.` });
     }
     hints.push(...spareHint(preview, amounts, "credit note"));
   }
@@ -262,6 +315,34 @@ export function CreditNoteForm({
           </div>
         </div>
       )}
+      {sent && (clientName ? (
+        <div className="space-y-2.5">
+          <ChoiceChips<BilledChoice>
+            label={`Is it for costs you bill ${clientName}?`}
+            options={[{ value: "all", label: "Yes" }, { value: "none", label: "No" }, { value: "part", label: "Part of it" }]}
+            value={draft.billed}
+            onChange={(choice) => change({ billed: choice })}
+          />
+          <FieldError>{errors.billed}</FieldError>
+          {draft.billed === "part" && (
+            <TextField
+              label="How much is for those costs (£)"
+              type="money"
+              value={draft.billedPart}
+              onChange={(billedPart) => change({ billedPart })}
+              error={errors.billedPart}
+            />
+          )}
+          <p className="text-xs text-muted-foreground">
+            Their total only holds costs you bill them{invoice.project_name && `, not the price of ${invoice.project_name}`}.
+            A credit for anything else leaves it the same.
+          </p>
+        </div>
+      ) : (
+        <p role="note" className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px]">
+          {noClientReason(invoice, labels.lowerSingular)}
+        </p>
+      ))}
       {onIt.length === 0 && (
         <ChoiceChips<"no" | "yes">
           label={sent ? "Did you pay money back?" : "Did they pay you back?"}
@@ -307,6 +388,12 @@ export function CreditNoteForm({
         preview={preview}
         project={project}
         nextProject={preview && project && projectWithPayments(project, preview, sent ? [] : picked, invoice.cost_id)}
+        client={balance && {
+          label: `What ${clientName} owes`,
+          value: balanceText(balance.now) === balanceText(balance.next)
+            ? `${balanceText(balance.now)}, no change`
+            : `${balanceText(balance.now)} → ${balanceText(balance.next)}`,
+        }}
         hints={hints}
       />
     </FormDialog>

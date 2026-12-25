@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { invoiceShares } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { db } from "@/db/client";
@@ -6,6 +7,7 @@ import {
   clients,
   invoicePayments,
   invoices,
+  projects,
   recurringMoneySettlements,
   recurringMoneyOccurrences,
   recurringOutgoings,
@@ -18,12 +20,15 @@ import {
   type ClientStatement,
   type ClientStatementRawEntry,
   type ClientStatementService,
+  formatStatementCurrency,
 } from "@/lib/client-statement";
 import {
   type Bill,
   billFor,
+  type ClientCredit,
   expectedPerCycle,
   isAllRefund,
+  refundsOffTotal,
   rollUpClient,
   withoutRefund,
   type ClientRollup,
@@ -41,7 +46,7 @@ import {
   idSchema,
   workspaceIdSchema,
 } from "./validation";
-import type { LedgerReader } from "./ledger-lock";
+import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
 import { ownerUserId } from "./workspaces";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -120,9 +125,12 @@ function countVatChecks(
   };
 }
 
-/** What each payment paid back to a client for credit notes you sent, by payment. */
-async function loadRefunds(workspaceId: string): Promise<Map<string, RefundedPart>> {
-  const rows = await db
+/** Only an invoice you sent has a client: its project's, or its own when it is on no project. Join `projects` to read it. */
+export const invoiceClientId = sql<string | null>`case when ${invoices.direction} = 'sent' then coalesce(${projects.clientId}, ${invoices.clientId}) end`;
+
+/** What was paid back to clients for credit notes you sent, oldest first. */
+const loadRefunds = (workspaceId: string) =>
+  db
     .select({
       creditId: invoices.id,
       amount: invoices.amount,
@@ -141,7 +149,13 @@ async function loadRefunds(workspaceId: string): Promise<Map<string, RefundedPar
       eq(invoicePayments.workspaceId, workspaceId),
       eq(invoices.direction, "sent"),
       isNotNull(invoices.creditsInvoiceId),
-    ));
+    ))
+    .orderBy(asc(transactions.date), asc(transactions.id));
+
+type Refunds = Awaited<ReturnType<typeof loadRefunds>>;
+
+/** What each payment paid back, by payment. */
+function refundedParts(rows: Refunds): Map<string, RefundedPart> {
   const payments = new Map(rows.map((row) => [row.paymentId, row]));
   const parts = new Map<string, { amount: number; vat: number }>();
   for (const matches of Map.groupBy(rows, (row) => row.creditId).values()) {
@@ -164,6 +178,97 @@ async function loadRefunds(workspaceId: string): Promise<Map<string, RefundedPar
       ? { amount: Number(paid), vat: Number(vatPaid ?? 0) }
       : { amount: fromMinorUnits(part.amount), vat: fromMinorUnits(part.vat) }];
   }));
+}
+
+/**
+ * The credit notes you sent, by client, and what each payment paid back for one. What a
+ * client owes does not depend on how VAT is counted, so this does not either.
+ */
+async function loadCredits(workspaceId: string) {
+  const reduced = alias(invoices, "reduced");
+  const [notes, refunds] = await Promise.all([
+    db
+      .select({
+        id: invoices.id,
+        clientId: invoiceClientId,
+        number: invoices.number,
+        invoiceNumber: reduced.number,
+        date: invoices.issueDate,
+        amount: invoices.amount,
+        vat: invoices.vatAmount,
+        billedCosts: invoices.billedCostsAmount,
+      })
+      .from(invoices)
+      .innerJoin(reduced, eq(reduced.id, invoices.creditsInvoiceId))
+      .leftJoin(projects, eq(projects.id, invoices.projectId))
+      .where(and(eq(invoices.workspaceId, workspaceId), eq(invoices.direction, "sent")))
+      .orderBy(asc(invoices.issueDate), asc(invoices.createdAt), asc(invoices.id)),
+    loadRefunds(workspaceId),
+  ]);
+  const refundsOf = Map.groupBy(refunds, ({ creditId }) => creditId);
+  const byClient = new Map<string, ClientCredit[]>();
+  for (const { clientId, amount, vat, billedCosts, ...note } of notes) {
+    if (!clientId) continue;
+    append(byClient, clientId, {
+      ...note,
+      amount: Number(amount),
+      vat: Number(vat),
+      billedCosts: amountOrNull(billedCosts),
+      refunds: (refundsOf.get(note.id) ?? []).map(({ paymentId, date, matched }) => (
+        { paymentId, date, amount: Number(matched) }
+      )),
+    });
+  }
+  return { byClient, refunds: refundedParts(refunds) };
+}
+
+/**
+ * Add each credit note to a statement, and each refund of one, which puts back what it
+ * took off. Returns the refund lines by payment. A refund from before its credit note
+ * waits for it, so nobody is asked for money they were just given. A line that holds only
+ * part of a credit note or a refund says so, because the rest is for work that is not here.
+ */
+function creditEntries(credits: readonly ClientCredit[], entries: ClientStatementRawEntry[], currency: string) {
+  const paidBack = new Map<string, ClientStatementRawEntry[]>();
+  const partOf = (part: number, whole: number) =>
+    `${formatStatementCurrency(part, currency)} of ${formatStatementCurrency(whole, currency)}`;
+  for (const credit of credits) {
+    if (!credit.billedCosts) continue;
+    const line = { category: null, fronted: 0, charge: 0, payment: 0 };
+    entries.push({
+      ...line,
+      id: `credit:${credit.id}`,
+      date: credit.date,
+      description: `Credit note ${credit.number}`,
+      kind: "credit_note",
+      credit: credit.billedCosts,
+      // How the VAT divides is not known when only part of it is for these costs.
+      vat: credit.billedCosts === credit.amount ? credit.vat : null,
+      note: `${credit.billedCosts < credit.amount ? `${partOf(credit.billedCosts, credit.amount)}, ` : ""}invoice ${credit.invoiceNumber}`,
+    });
+    for (const { paymentId, date, amount } of refundsOffTotal(credit)) {
+      const paid = credit.refunds.find((refund) => refund.paymentId === paymentId)!.amount;
+      const entry: ClientStatementRawEntry = {
+        ...line,
+        id: `refund:${credit.id}:${paymentId}`,
+        date: date < credit.date ? credit.date : date,
+        description: `Refund for credit note ${credit.number}`,
+        kind: "refund",
+        refund: amount,
+        note: amount < paid ? `${partOf(amount, paid)} paid back` : null,
+      };
+      entries.push(entry);
+      append(paidBack, paymentId, entry);
+    }
+  }
+  return paidBack;
+}
+
+/** Put what was paid out on the refund's own line, and say whether there is one on that day. */
+function foldIntoRefund(paidBack: ReadonlyMap<string, ClientStatementRawEntry[]>, paymentId: string, date: string, amount: number) {
+  const entry = paidBack.get(paymentId)?.find((row) => row.date === date);
+  if (entry) entry.fronted = amount;
+  return entry !== undefined;
 }
 
 // ─── Service functions ───────────────────────────────────────────────────────
@@ -211,7 +316,7 @@ export async function listWithRollups(
 
   const ids = rows.map((row) => row.id);
 
-  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace], refunds] = await Promise.all([
+  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace], { byClient: credits, refunds }] = await Promise.all([
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
@@ -287,7 +392,7 @@ export async function listWithRollups(
       .select({ vatStartDate: workspaces.vatStartDate })
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId)),
-    loadRefunds(workspaceId),
+    loadCredits(workspaceId),
   ]);
 
   // Group settlements by occurrence so a split-settled bill counts its fixed
@@ -382,6 +487,7 @@ export async function listWithRollups(
       payments: payments.get(row.id) ?? [],
       taggedExpenses: taggedExpenses.get(row.id) ?? [],
       taggedIncome: income,
+      credits: credits.get(row.id),
     });
     return {
       id: row.id,
@@ -411,6 +517,13 @@ export async function getWithRollup(
   return found;
 }
 
+/** The credit notes you sent a client, oldest first. */
+export async function listCredits(workspaceId: string, id: string): Promise<ClientCredit[]> {
+  workspaceIdSchema.parse(workspaceId);
+  idSchema.parse(id);
+  return (await loadCredits(workspaceId)).byClient.get(id) ?? [];
+}
+
 /**
  * Build a full reconciliation statement for a single person/client, applying
  * the exact same recovery rules as `listWithRollups` so PDF totals always
@@ -437,7 +550,7 @@ export async function getStatementData(
     throw new Error("Client not found or unauthorized");
   }
 
-  const [settlementRows, serviceRows, taggedRows, allSettlementRows, refunds] = await Promise.all([
+  const [settlementRows, serviceRows, taggedRows, allSettlementRows, { byClient, refunds }] = await Promise.all([
     db
       .select({
         occurrenceId: recurringMoneyOccurrences.id,
@@ -510,7 +623,7 @@ export async function getStatementData(
       .select({ transactionId: recurringMoneySettlements.transactionId })
       .from(recurringMoneySettlements)
       .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
-    loadRefunds(workspaceId),
+    loadCredits(workspaceId),
   ]);
 
   const today = getCurrentUtcDate();
@@ -548,6 +661,8 @@ export async function getStatementData(
   // emit one ledger row per settlement so installments keep their actual
   // transaction dates across statement date-range boundaries.
   const entries: ClientStatementRawEntry[] = [];
+  // Money paid back shows once, on the line that puts it back on what they owe.
+  const paidBack = creditEntries(byClient.get(id) ?? [], entries, workspaceRow.currency);
   const fixedOccurrences = new Map<
     string,
     {
@@ -587,7 +702,7 @@ export async function getStatementData(
           bill,
         });
       }
-    } else {
+    } else if (!isRefund || !foldIntoRefund(paidBack, row.transactionId, row.txDate, paid)) {
       entries.push({
         id: `settle:${row.occurrenceId}:${row.transactionId}`,
         date: row.txDate,
@@ -625,6 +740,7 @@ export async function getStatementData(
       const amount = Number(tx.amount);
       const refunded = refunds.get(tx.id);
       const isRefund = isAllRefund({ amountPaid: amount, refunded });
+      if (isRefund && foldIntoRefund(paidBack, tx.id, tx.date, amount)) continue;
       const bill = billFor({
         refunded,
         amountPaid: amount,
@@ -731,7 +847,27 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
 }
 
 /**
- * Delete a client, leaving their money in the ledger.
+ * Start the question of what these credit notes are for again. The answer names costs in
+ * one client's total, so it says nothing about another's. Needs the workspace ledger locked.
+ */
+export async function forgetBilledCosts(tx: LedgerTransaction, workspaceId: string, which: SQL) {
+  await tx
+    .update(invoices)
+    .set({ billedCostsAmount: null, updatedAt: new Date() })
+    .where(and(
+      eq(invoices.workspaceId, workspaceId),
+      isNotNull(invoices.billedCostsAmount),
+      inArray(invoices.id, tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .leftJoin(projects, eq(projects.id, invoices.projectId))
+        .where(and(eq(invoices.workspaceId, workspaceId), which))),
+    ));
+}
+
+/**
+ * Delete a client, leaving their money in the ledger. Invoices stay too, because their
+ * VAT is still owed, and only lose the link.
  *
  * The foreign keys are ON DELETE SET NULL, so costs and transactions survive
  * and only lose the attribution. But `chk_recurring_outgoings_rebill_client`
@@ -747,6 +883,8 @@ export async function remove(workspaceId: string, id: string) {
   if (!existing) throw new Error("Client not found or unauthorized");
 
   await db.transaction(async (tx) => {
+    await lockWorkspaceLedger(tx, workspaceId);
+    await forgetBilledCosts(tx, workspaceId, eq(invoiceClientId, id));
     // A client-only import rule has no remaining action once its client is
     // deleted. Disable it before the FK clears the attribution.
     await tx

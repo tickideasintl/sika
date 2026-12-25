@@ -142,15 +142,19 @@ today; it is a position, not a measured market finding.)*
   Flat Rate Scheme, partly exempt sales, and margin schemes are not covered.
 - Invoices, while VAT counts by invoice date: a record of one sent or received, with its
   number, date, total, and VAT, on a project or on none. It decides only when VAT counts
-  and appears in no other figure, because the payment is still the money. Payments are
+  and appears in no other figure, because the payment is still the money. A sent one can be
+  linked to a client, or takes the client of its project. Payments are
   matched to it, in part or across several invoices, and then hold the VAT it gives them.
   The amount for each is filled in and can be changed. A credit note reduces one invoice,
   never by more than its total or its VAT, and takes its VAT off when each refund matched to
   it moved, or on its own date for any part with no refund. A supplier's invoice unpaid
   after six months says that its VAT may have to be paid back, which no figure includes.
-  Invoices and credit notes never change what a client owes for costs billed to them. The
-  part of a payment matched to a credit note as a refund is money out for that client, and
-  is never billed back.
+  An invoice never changes what a client owes for costs billed to them. A sent credit note
+  lowers it by the part someone says is for those costs, less what was paid back, and says
+  so when its invoice has no client. A project's price is not in that total. If the client
+  had already paid, the difference shows as money owed to them. The part of a payment
+  matched to a credit note as a refund is money out for that client, and is never billed
+  back.
   VAT in money received before a sent invoice counts the day it arrived, and a payment
   with no invoice counts the day it moved. Sika warns when an invoice and a payment look
   like the same sale and are not matched. It never makes, sends, or chases invoices, and
@@ -243,7 +247,7 @@ today; it is a position, not a measured market finding.)*
   A cost nobody has chosen for is billed as what was paid. What a client owes includes
   that VAT, and their margin leaves VAT out once a cost has a choice. A new choice leaves
   months already paid alone unless asked. It never adds to the VAT page, and a statement
-  says it is not a VAT invoice.
+  says it is not a VAT invoice. Credit notes and refunds of them have their own lines on it.
 - Debts and credits (credit card, loan, mortgage, overdraft, other) with balance
   snapshots, payments, and per-cycle **statements**: opening and closing balance,
   interest and fees charged, minimum payment, and the interest rate that cycle implies

@@ -4,6 +4,7 @@ import {
   RebillShapeError,
   assertRebillShape,
   billFor,
+  clientBalance,
   expectedRecoveryForPayment,
   expectsRecovery,
   isPassThrough,
@@ -11,6 +12,7 @@ import {
   normaliseRebillAmount,
   rollUpClient,
   splitWorkspaceCosts,
+  sumCredits,
   sumRollups,
   type FrontedPayment,
   type RebillVat,
@@ -368,4 +370,53 @@ test("recorded VAT moves no figure until a cost has a VAT choice", () => {
   );
   const after = rollUpClient({ ...input, payments: [{ ...input.payments[0], vat: none }] });
   assert.deepEqual([after.expectedRecovery, after.margin, after.hasVatChoice], [180, 50, true]);
+});
+
+// ─── Credit notes ────────────────────────────────────────────────────────────
+
+test("a credit note takes off its billed part, or what was not paid back if that is less", () => {
+  const effect = (amount: number, billedCosts: number | null, ...paidBack: number[]) => {
+    const { credited, refunded } = sumCredits([{
+      amount, billedCosts, refunds: paidBack.map((paid, index) => ({ paymentId: String(index), date: "2026-12-01", amount: paid })),
+    }]);
+    return Math.round((credited - refunded) * 100) / 100;
+  };
+  assert.deepEqual([effect(24, 24), effect(24, 24, 10), effect(24, 24, 10, 14)], [24, 14, 0]);
+  assert.deepEqual([effect(24, null), effect(24, 0), effect(24, 0, 24)], [0, 0, 0]);
+  assert.deepEqual([effect(24, 10, 14), effect(24, 10, 14, 4), effect(24, 10, 24)], [10, 6, 0]);
+  for (let round = 0; round < 2000; round += 1) {
+    const pence = (most: number) => Math.floor(Math.random() * (most + 1));
+    const amount = 1 + pence(5000);
+    const billedPart = pence(amount);
+    const first = pence(amount);
+    const second = pence(amount - first);
+    assert.equal(
+      effect(amount / 100, billedPart / 100, first / 100, second / 100),
+      Math.min(billedPart, amount - first - second) / 100,
+      `${amount} ${billedPart} ${first} ${second}`,
+    );
+  }
+});
+
+test("a balance is never a negative amount due, and says what credit notes leave you owing", () => {
+  const read = (expected: number, credited: number, refunded: number, received: number) => {
+    const { outstanding, paidAhead, owedBack, overCredited } = clientBalance({ expected, credited, refunded, received });
+    return [outstanding, paidAhead, owedBack, overCredited];
+  };
+  assert.deepEqual(read(180, 24, 0, 90), [66, 0, 0, 0]);
+  assert.deepEqual(read(180, 24, 0, 156), [0, 0, 0, 0]);
+  assert.deepEqual(read(180, 24, 0, 180), [0, 24, 24, 0]);
+  assert.deepEqual(read(180, 24, 24, 180), [0, 0, 0, 0]);
+  assert.deepEqual(read(180, 24, 0, 680), [0, 524, 24, 0], "the rest was paid for something else");
+  assert.deepEqual(read(0, 24, 0, 0), [0, 24, 0, 24], "nobody is owed back what they never paid");
+});
+
+test("what you owe one client does not hide what another owes you", () => {
+  const cost = { payments: [], taggedExpenses: [{ amount: 100 }] };
+  const credits = [{ id: "c", number: "CN-1", invoiceNumber: "1", date: "2026-12-01", amount: 24, vat: 4, billedCosts: 24, refunds: [] }];
+  const totals = sumRollups([
+    rollUpClient({ ...cost, taggedIncome: [{ amount: 100 }], credits }),
+    rollUpClient({ ...cost, taggedIncome: [] }),
+  ]);
+  assert.deepEqual([totals.notYetRecovered, totals.owedBack], [100, 24]);
 });
