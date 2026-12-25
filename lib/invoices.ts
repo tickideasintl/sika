@@ -19,6 +19,7 @@ import {
   vatShare,
 } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { type MatchedPart, NOWHERE, type PaymentPart, paymentParts, type PaymentPlace, samePlace } from "@sika/core/payment-parts";
 import { type ProjectProfit, projectProfit } from "@/lib/project-profit";
 import { type ClientBalance, clientBalance, type ClientCredit, sumCredits } from "@/lib/rebill";
 import { formatCurrency } from "@/lib/utils";
@@ -42,6 +43,21 @@ import type {
 export class InvoiceError extends VatError {}
 
 const pounds = (minor: number) => formatCurrency(fromMinorUnits(minor), "GBP");
+
+/**
+ * Where an invoice belongs, which is where money on it counts. Null when that is not
+ * known: it is on neither a project nor a client, a supplier's does not say what it was for,
+ * or it is a credit note for a project's sale, because money paid back to a client is a cost
+ * there and a credit note does not say which.
+ */
+export function invoicePlace(
+  invoice: Pick<ApiInvoice, "direction" | "credits_invoice_id" | "project_id" | "cost_id" | "client_id">,
+): PaymentPlace | null {
+  const { direction, credits_invoice_id: credits, project_id: projectId, cost_id: costId, client_id: clientId } = invoice;
+  if (!projectId) return direction === "sent" && clientId ? { ...NOWHERE, clientId } : null;
+  const known = direction === "received" ? costId !== null : credits === null;
+  return known ? { ...NOWHERE, projectId, costId } : null;
+}
 
 /** What it takes to name an invoice or a credit note. */
 export type InvoiceRef = Pick<ApiInvoice, "credits_invoice_id" | "number">;
@@ -178,29 +194,6 @@ export const noClientReason = (invoice: Pick<ApiInvoice, "number" | "project_nam
     ? `What the ${singular} owes will not change, because ${invoice.project_name} has no ${singular}. To link one, choose the ${singular} on the project.`
     : `What the ${singular} owes will not change, because invoice ${invoice.number} is not linked to a ${singular}. To link one, open the invoice and choose Change.`;
 
-/**
- * Says when a payment on an invoice does not count in what a client has paid back. Only a whole
- * payment is on a project or on a client, so one split between the two counts on the project.
- */
-export function clientTotalNote(
-  invoice: { direction: InvoiceDirection; projectName: string | null; clientName: string | null },
-  joining: readonly Pick<ApiInvoicePayment, "project_id" | "client_name">[],
-): string | null {
-  const { direction, projectName, clientName } = invoice;
-  if (projectName) {
-    const tagged = joining.flatMap((payment) => payment.project_id === null && payment.client_name ? [payment.client_name] : []);
-    if (tagged.length === 0) return null;
-    const names = new Intl.ListFormat("en-GB").format(new Set(tagged));
-    const many = tagged.length > 1;
-    return `The payment${many ? "s" : ""} tagged to ${names} join${many ? "" : "s"} ${projectName} as a whole, so none of ${
-      many ? "that money" : "it"} counts in what they ${direction === "sent" ? "have paid you back" : "still owe you back"
-    }. If part of it was for something else, record that part as a payment of its own.`;
-  }
-  return direction === "sent" && clientName && joining.some((payment) => payment.project_id !== null)
-    ? `A payment on a project does not count in what ${clientName} has paid you back. If part of it was for their costs, record that part as a payment of its own.`
-    : null;
-}
-
 /** What a credit note does to its client's total, for as much of it as is for costs billed to them. */
 export type CreditEffect = Pick<ClientCredit, "amount" | "billedCosts" | "refunds">;
 
@@ -261,6 +254,7 @@ export interface InvoicePreview {
   matched: ReadonlyMap<string, number>;
   /** The VAT in each payment afterwards, by payment. */
   vat: ReadonlyMap<string, number | null>;
+  after: VatBooks;
 }
 
 /** What saving an invoice with these payments on it changes, in pence. */
@@ -309,7 +303,65 @@ function describeChange(
     left: invoiceLeft(invoice, after.invoices),
     spare: chosen.reduce((sum, payment) => sum + uninvoiced(payment, parts.get(payment.id)).amount, 0),
     vat: new Map(after.payments.map(({ id, vat }) => [id, vat])),
+    after,
   };
+}
+
+/** The invoice a form is about, and where money on it will count. */
+export interface InvoiceTarget {
+  id: string;
+  place: PaymentPlace | null;
+}
+
+/** Where each part of a payment counts once a form is saved, in pence. */
+export function partsAfter(
+  payment: ApiInvoicePayment,
+  { after }: Pick<InvoicePreview, "after">,
+  target: InvoiceTarget,
+  invoices: readonly ApiInvoice[],
+): PaymentPart[] {
+  const payments = new Map(after.payments.map((row) => [row.id, row]));
+  const matches = after.invoices.flatMap((invoice): MatchedPart[] => {
+    if (!invoice.payments.some(({ id }) => id === payment.id)) return [];
+    const share = invoiceShares(invoice, payments).find(({ id }) => id === payment.id)!;
+    const saved = invoices.find(({ id }) => id === invoice.id);
+    const stays = saved ? invoicePlace(saved) : null;
+    // A part already on the form's invoice only moves when the invoice does.
+    const moves = invoice.id === target.id && !samePlace(stays ?? NOWHERE, target.place ?? NOWHERE);
+    const follows = saved?.payments.find(({ id }) => id === payment.id)?.counts_here === false;
+    const place = moves ? target.place : follows ? null : stays;
+    return [{ invoiceId: invoice.id, amount: share.amount, vat: share.vat, place }];
+  });
+  return paymentParts({
+    amount: toMinorUnits(payment.amount),
+    fee: toMinorUnits(payment.fee_amount ?? 0),
+    vat: payments.get(payment.id)?.vat ?? null,
+    original: null,
+    place: { projectId: payment.project_id, costId: payment.project_cost_id, clientId: payment.client_id },
+  }, matches);
+}
+
+/** Says what each part of a payment will be for, when saving leaves it with more than one. */
+export function partsNote(
+  payment: ApiInvoicePayment,
+  preview: Pick<InvoicePreview, "after">,
+  target: InvoiceTarget & { name: string | null },
+  invoices: readonly ApiInvoice[],
+): string | null {
+  const parts = partsAfter(payment, preview, target, invoices);
+  if (parts.length < 2) return null;
+  const words = parts.map(({ place: { projectId, clientId }, amount }) => {
+    if (!projectId && !clientId) return `${pounds(amount)} for no project or client yet`;
+    const isTarget = projectId ? projectId === target.place?.projectId : clientId === target.place?.clientId;
+    const name = isTarget ? target.name
+      : projectId ? invoices.find((row) => row.project_id === projectId)?.project_name
+      : clientId === payment.client_id ? payment.client_name
+      : invoices.find((row) => row.client_id === clientId)?.client_name;
+    return `${pounds(amount)} for ${name ?? "another project"}`;
+  });
+  const loose = parts.some(({ place }) => !place.projectId && !place.clientId);
+  return `The payment of ${pounds(toMinorUnits(payment.amount))} then counts as ${new Intl.ListFormat("en-GB").format(words)}.${
+    loose ? " Match the rest to its own invoice when you have one." : ""}`;
 }
 
 /** What one payment holds once it is on these invoices, in pence. An amount left out is as much as fits. */
@@ -327,8 +379,18 @@ export function previewSplit(
     matched.set(invoiceId, payments.find(({ id }) => id === payment.id)?.amount ?? 0);
   }
   const own = books.payments.find(({ id }) => id === payment.id)!;
-  return { matched, vat: own.vat, spare: uninvoiced(own, invoicedParts(books).get(payment.id)).amount };
+  const payments = new Map(books.payments.map((row) => [row.id, row]));
+  const already = invoices.filter((invoice) => invoice.payments.some(({ id }) => id === payment.id))
+    .flatMap(({ id }) => invoiceShares(books.invoices.find((row) => row.id === id)!, payments))
+    .reduce((sum, share) => sum + (share.id === payment.id ? share.vat : 0), 0);
+  return { matched, vat: own.vat === null ? null : own.vat - already, spare: uninvoiced(own, invoicedParts(books).get(payment.id)).amount };
 }
+
+/** A payment recorded exactly where an invoice belongs on its project, so likely to be for it. */
+export const isRecordedFor = (
+  payment: Pick<ApiInvoicePayment, "project_id" | "project_cost_id">,
+  invoice: Pick<ApiInvoice, "project_id" | "cost_id">,
+) => invoice.project_id !== null && payment.project_id === invoice.project_id && payment.project_cost_id === invoice.cost_id;
 
 /** An amount someone typed, in pence. What is not money counts as nothing. */
 export const typedPence = (typed: string) => (Number(typed) > 0 ? toMinorUnits(Number(typed).toFixed(2)) : 0);
@@ -344,24 +406,36 @@ export function amountProblem(typed: string | undefined, matched: number): strin
   return matched > 0 ? `The most that fits is ${pounds(matched)}.` : "There is nothing left to put on it.";
 }
 
-/** A project's payments once an invoice has put these on it and given them their VAT. */
+/** A project's payments once an invoice has these on it, with the part of each that then counts there. */
 export function projectWithPayments(
   project: ApiProject,
-  { matched, vat }: Pick<InvoicePreview, "matched" | "vat">,
+  preview: Pick<InvoicePreview, "after">,
   joining: readonly ApiInvoicePayment[],
-  costId: string | null,
+  target: InvoiceTarget,
+  invoices: readonly ApiInvoice[],
 ): ApiProject {
-  const joined = joining.filter(({ id, project_id }) => project_id === null && matched.has(id)).map((payment): ApiProjectPayment => ({
-    ...payment, cost_id: costId, original_currency: null, original_amount: null, vat_settlement: false, notes: null,
-    status: "cleared",
-  }));
-  return {
-    ...project,
-    payments: [...joined, ...project.payments].map((payment) => {
-      const minor = vat.get(payment.id);
-      return minor == null ? payment : { ...payment, vat_amount: fromMinorUnits(minor) };
-    }),
-  };
+  const known = new Map([...(invoices.find(({ id }) => id === target.id)?.payments ?? []), ...joining].map((row) => [row.id, row]));
+  const changed = (preview.after.invoices.find(({ id }) => id === target.id)?.payments ?? [])
+    .flatMap(({ id }) => known.get(id) ?? []);
+  const parts = changed.flatMap((payment) => {
+    const was = project.payments.find(({ id }) => id === payment.id);
+    return partsAfter(payment, preview, target, invoices)
+      .filter(({ place }) => place.projectId === project.id)
+      .map((part): ApiProjectPayment => {
+        const amount = fromMinorUnits(part.amount);
+        const original = was?.amount === amount ? was : null;
+        return {
+          id: payment.id, type: payment.type, cost_id: part.place.costId, amount, whole_amount: payment.amount,
+          own_amount: fromMinorUnits(part.own),
+          original_currency: original?.original_currency ?? null, original_amount: original?.original_amount ?? null,
+          fee_amount: payment.fee_amount === null ? null : fromMinorUnits(part.fee),
+          vat_amount: part.vat === null ? null : fromMinorUnits(part.vat),
+          vat_settlement: false, date: payment.date, payee: payment.payee, category: payment.category,
+          notes: was?.notes ?? null, status: was?.status ?? "cleared",
+        };
+      });
+  });
+  return { ...project, payments: [...parts, ...project.payments.filter(({ id }) => !changed.some((payment) => payment.id === id))] };
 }
 
 /** Invoices less credit notes on one side of a project, in pence. */

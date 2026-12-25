@@ -7,6 +7,7 @@ import { ArrowLeft, FolderKanban, MoreHorizontal, Plus, TrendingUp } from "lucid
 import { EmptyState, StatTile } from "@/components/dashboard/panel";
 import { InvoiceDialogs, type OpenInvoiceDialog } from "@/components/dashboard/invoices/invoice-dialogs";
 import { InvoicesCard } from "@/components/dashboard/invoices/invoices-card";
+import { PartChecks } from "@/components/dashboard/invoices/part-checks";
 import { EditCostDialog } from "@/components/dashboard/projects/cost-dialog";
 import { send, useSave } from "@/components/dashboard/projects/form-dialog";
 import { MovePaymentDialog } from "@/components/dashboard/projects/move-payment-dialog";
@@ -34,6 +35,7 @@ import { useApiQuery } from "@/hooks/use-api";
 import { useInvoices } from "@/hooks/use-invoices";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
+import { invoicesOn } from "@/lib/invoices";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import { type ProjectProfit, projectProfit } from "@/lib/project-profit";
 import { percent, PROJECT_STATUS_LABELS, type ProjectMoney } from "@/lib/project-text";
@@ -342,6 +344,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 
       <Headline profit={profit} status={project.status} />
       <Tiles profit={profit} status={project.status} />
+      <PartChecks projectId={project.id} canEdit={canEdit} onSaved={refresh} />
       {books && (
         <InvoicesCard books={books} projectId={project.id} canEdit={canEdit} onOpen={setInvoiceDialog} />
       )}
@@ -364,6 +367,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         <div className="flex min-w-0 flex-col gap-[18px]">
           {profit.unit && <UnitCard unit={profit.unit} />}
           <PaymentsCard
+            projectId={project.id}
             payments={project.payments}
             profit={profit}
             invoices={books?.invoices}
@@ -400,7 +404,13 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         <EditCostDialog project={project} cost={dialog.cost} onClose={close} onSaved={refresh} />
       )}
       {dialog?.kind === "move" && (
-        <MovePaymentDialog project={project} payment={dialog.payment} onClose={close} onSaved={refresh} />
+        <MovePaymentDialog
+          project={project}
+          payment={dialog.payment}
+          invoices={invoicesOn(books?.invoices ?? [], dialog.payment.id).filter((invoice) => invoice.project_id === project.id)}
+          onClose={close}
+          onSaved={refresh}
+        />
       )}
       {books && (
         <InvoiceDialogs

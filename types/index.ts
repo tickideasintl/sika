@@ -193,7 +193,11 @@ export interface ApiProjectPayment {
   type: TransactionType
   /** What it was for. Null on income means the client paid. */
   cost_id: string | null
+  /** The part that counts here. */
   amount: number
+  whole_amount: number
+  /** How much of the part is here because the payment is, and not because an invoice is. */
+  own_amount: number
   original_currency: string | null
   original_amount: number | null
   fee_amount: number | null
@@ -256,7 +260,9 @@ export interface ApiProjectSummary {
 export interface ApiAttachablePayment {
   id: string
   type: TransactionType
+  /** The part that would move. Money on an invoice stays where the invoice is. */
   amount: number
+  whole_amount: number
   original_currency: string | null
   original_amount: number | null
   fee_amount: number | null
@@ -351,6 +357,7 @@ export interface ApiInvoicePayment {
   date: string
   payee: string | null
   category: string
+  client_id: string | null
   client_name: string | null
   project_id: string | null
   project_cost_id: string | null
@@ -380,7 +387,40 @@ export interface ApiInvoice {
   /** How much of a sent credit note is for costs billed to the client. Null when nobody has said. */
   billed_costs_amount: number | null
   /** Oldest first, with how much of each goes towards this invoice. */
-  payments: (ApiInvoicePayment & { matched: number })[]
+  payments: (ApiInvoicePayment & {
+    matched: number
+    /** Whether that part counts where the invoice belongs. False when it counts wherever the payment does. */
+    counts_here: boolean
+  })[]
+}
+
+/** What one part of a payment is for. With no project and no client, it is on neither. */
+export interface ApiPaymentPart {
+  amount: number
+  /** How much of it follows the payment itself, and not an invoice. */
+  own_amount: number
+  project_id: string | null
+  project_name: string | null
+  cost_name: string | null
+  client_id: string | null
+  client_name: string | null
+  invoices: Pick<ApiInvoice, 'number' | 'credits_invoice_id'>[]
+}
+
+type ApiPlaceName = Pick<ApiPaymentPart, 'project_id' | 'project_name' | 'client_id' | 'client_name'>
+
+/** A payment matched before parts were counted by invoice, where the two disagree about what it was for. */
+export interface ApiPartCheck {
+  invoice_id: string
+  invoice_number: string
+  transaction_id: string
+  payment_amount: number
+  date: string
+  payee: string | null
+  /** The part on the invoice. */
+  amount: number
+  counts_on: ApiPlaceName
+  belongs_on: ApiPlaceName
 }
 
 /** An unpaid invoice or a credit note, and payments on neither that look like its own, so their VAT may count twice. */

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { exchangeRate, homeAmountFromRate } from "@sika/core/foreign-payment";
-import { fromMinorUnits } from "@sika/core/money";
+import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { GroupChoice, otherShares, PlannedCostFields, ProfitPreview, withCost } from "@/components/dashboard/projects/cost-dialog";
 import { FieldError, FormDialog, send, TextField, useSave } from "@/components/dashboard/projects/form-dialog";
 import { CurrencyChoice, useProjectMoney, useVatOn } from "@/components/dashboard/projects/price-fields";
@@ -143,6 +143,8 @@ export function PaymentDialog({
   // ─── The invoices it is for, which then set its VAT ────────────────────────
   const unpaid = books && tab !== "later" && !currency && !picked?.original_currency
     ? unpaidInvoices(books.invoices, { projectId: project.id, direction: income ? "sent" : "received", costId })
+      // It can be on an invoice only once. Its amount there is changed on the VAT page.
+      .filter(({ invoice }) => !have || !invoice.payments.some(({ id }) => id === picked?.id))
     : [];
   const forInvoices = draft.invoices.flatMap(({ id, amount }, index) => {
     const invoice = unpaid.find((item) => item.invoice.id === id)?.invoice ?? (index === 0 ? unpaid[0]?.invoice : undefined);
@@ -151,11 +153,15 @@ export function PaymentDialog({
   const isFor = forInvoices.map(({ invoice }) => invoice);
   const notFor = unpaid.filter(({ invoice }) => !isFor.includes(invoice));
   const paidOn = have && picked ? picked.date : draft.date;
+  // Only what is on no invoice joins the project, but its invoices divide the whole payment.
+  const partly = have && picked !== null && picked.amount < picked.whole_amount;
+  const whole = partly ? books?.invoices.flatMap(({ payments }) => payments).find(({ id }) => id === picked.id) : undefined;
   const covered = books && isFor.length > 0 && (have ? picked : Number(draft.amount) > 0)
     ? previewSplit({
-        id: have ? picked!.id : "draft-payment", type, amount: have ? picked!.amount : Number(draft.amount),
-        fee_amount: have ? picked!.fee_amount : null, vat_amount: have ? picked!.vat_amount : null,
-        date: paidOn, payee, category, client_name: null, project_id: project.id, project_cost_id: costId,
+        id: have ? picked!.id : "draft-payment", type, amount: have ? picked!.whole_amount : Number(draft.amount),
+        fee_amount: whole?.fee_amount ?? (have ? picked!.fee_amount : null),
+        vat_amount: whole ? whole.vat_amount : have ? picked!.vat_amount : null,
+        date: paidOn, payee, category, client_id: null, client_name: null, project_id: project.id, project_cost_id: costId,
       }, forInvoices.map(({ invoice, amount }) => ({
         invoiceId: invoice.id, amount: amount === null ? undefined : typedPence(amount),
       })), books.invoices)
@@ -230,9 +236,9 @@ export function PaymentDialog({
           invoiceMatches: [...covered!.matched].filter(([, part]) => part > 0)
             .map(([invoiceId, part]) => ({ invoiceId, amount: fromMinorUnits(part) })),
         }
-      : isFor.length > 0 ? { invoiceId: isFor[0].id } : vatOn ? checkedVat : {};
+      : isFor.length > 0 ? { invoiceId: isFor[0].id } : vatOn && !partly ? checkedVat : {};
     const payment: ApiProjectPayment = {
-      id: "draft-payment", type, cost_id: newCost ? "draft" : costId, amount,
+      id: "draft-payment", type, cost_id: newCost ? "draft" : costId, amount, whole_amount: amount, own_amount: amount,
       original_currency: have ? picked!.original_currency : currency,
       original_amount: have ? picked!.original_amount : currency ? Number(draft.amount) : null,
       fee_amount: fee || null,
@@ -353,6 +359,12 @@ export function PaymentDialog({
                 onPick={(payment) => change({ picked: payment, vat: null })}
               />
               <FieldError>{errors.picked}</FieldError>
+              {partly && (
+                <p className="rounded-xl border border-border/60 bg-secondary/40 p-3 text-[13px] tabular-nums">
+                  Only {money.plain(toMinorUnits(picked.amount))} joins the project. The rest of this{" "}
+                  {money.plain(toMinorUnits(picked.whole_amount))} payment is on invoices, and counts where they belong.
+                </p>
+              )}
               {picked?.client_name && (
                 <p className="rounded-xl border border-border/60 bg-secondary/40 p-3 text-[13px]">
                   This payment is tagged to {picked.client_name}. Joining the project takes that tag off, so it no
@@ -509,7 +521,7 @@ export function PaymentDialog({
               )}
             </div>
           )}
-          {vatOn && !currency && isFor.length === 0 && (!have || picked) && (
+          {vatOn && !currency && !partly && isFor.length === 0 && (!have || picked) && (
             <div>
               <VatFields
                 draft={vat}

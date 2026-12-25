@@ -619,6 +619,8 @@ export const invoiceMatchSchema = z.object({
   amounts: matchedAmountsSchema,
 });
 export const invoiceMatchAmountSchema = z.object({ amount: matchedAmountSchema });
+/** Whether an old match should count where its invoice belongs, or stay as it is. */
+export const partCheckSchema = z.object({ invoiceId: idSchema, transactionId: idSchema, move: z.boolean() });
 export const invoicePaymentsSchema = z.object({
   direction: z.enum(["sent", "received"]),
   /** For a credit note, whose payments are refunds. */

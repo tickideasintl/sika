@@ -9,6 +9,7 @@ import {
   financialAccounts,
   givingRecipients,
   incomeAllocations,
+  invoicePayments,
   projects,
   recurringMoneyOccurrences,
   recurringMoneySettlements,
@@ -172,13 +173,15 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
       .groupBy(incomeAllocations.linkedGivingTransactionId)
       .having(sql`sum(${incomeAllocations.amountMinor}) < 0`),
     await executor.select({ id: transactions.id, name: clients.name }).from(transactions)
-      .innerJoin(clients, eq(transactions.clientId, clients.id))
+      .leftJoin(invoicePayments, eq(invoicePayments.transactionId, transactions.id))
+      .innerJoin(clients, or(eq(transactions.clientId, clients.id), eq(invoicePayments.clientId, clients.id)))
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.id, ids))),
     await executor.select({ id: transactions.id, name: givingRecipients.name }).from(transactions)
       .innerJoin(givingRecipients, eq(transactions.givingRecipientId, givingRecipients.id))
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.id, ids))),
     await executor.select({ id: transactions.id, name: projects.name }).from(transactions)
-      .innerJoin(projects, eq(transactions.projectId, projects.id))
+      .leftJoin(invoicePayments, eq(invoicePayments.transactionId, transactions.id))
+      .innerJoin(projects, or(eq(transactions.projectId, projects.id), eq(invoicePayments.projectId, projects.id)))
       .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.id, ids))),
   ];
   const invoiced = await invoicesHolding(executor, workspaceId, ids);

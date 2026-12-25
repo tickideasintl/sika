@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { NOWHERE } from "@sika/core/payment-parts";
 import type { ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
 import {
   amountProblem,
-  clientTotalNote,
   creditable,
   creditEffect,
   creditProblem,
   invoiceBooks,
   invoiceFigures,
   invoiceList,
+  invoicePlace,
+  isRecordedFor,
   previewClientBalance,
   previewInvoice,
   previewSplit,
+  partsNote,
   projectWithPayments,
   quarterName,
   takeOffFirst,
@@ -23,7 +26,7 @@ import {
 import { exampleProjects } from "./project-examples.fixture";
 
 const payment = (id: string, amount: number, vat_amount: number | null, date: string): ApiInvoicePayment => ({
-  id, type: "income", amount, vat_amount, date, fee_amount: null, payee: "Client", category: "Sales", client_name: null,
+  id, type: "income", amount, vat_amount, date, fee_amount: null, payee: "Client", category: "Sales", client_id: null, client_name: null,
   project_id: "p", project_cost_id: null,
 });
 const invoice = (change: Partial<ApiInvoice> = {}): ApiInvoice => ({
@@ -47,7 +50,7 @@ describe("what a form is about to do", () => {
   });
 
   it("follows a changed total and keeps the payments on it", () => {
-    const saved = invoice({ payments: [{ ...deposit, matched: 5760 }] });
+    const saved = invoice({ payments: [{ ...deposit, matched: 5760, counts_here: true }] });
     const next = { ...vatInvoice(saved), vat: 120000 };
     const preview = previewInvoice(next, [], { invoices: [saved], payments: [], startDate });
     assert.equal(preview.owed, -120000);
@@ -69,14 +72,14 @@ describe("what a form is about to do", () => {
       invoices: [], payments, startDate,
     });
     const project = { ...exampleProjects().tablets, payments: [] } as unknown as ApiProject;
-    const joined = projectWithPayments(project, preview, payments, null).payments;
+    const joined = projectWithPayments(project, preview, payments, { id: "i", place: { ...NOWHERE, projectId: project.id } }, []).payments;
     assert.deepEqual(joined.map(({ id, vat_amount }) => [id, vat_amount]), [["earlier", 20]]);
   });
 
   it("offers a payment the unpaid invoices of its own project and cost, oldest first", () => {
     const rows = [
       invoice({ id: "new", issue_date: "2026-12-01" }), invoice({ id: "old" }), invoice({ id: "cost", direction: "received", cost_id: "c" }),
-      invoice({ id: "paid", amount: 5760, payments: [{ ...deposit, matched: 5760 }] }), invoice({ id: "other", project_id: "q" }),
+      invoice({ id: "paid", amount: 5760, payments: [{ ...deposit, matched: 5760, counts_here: true }] }), invoice({ id: "other", project_id: "q" }),
     ];
     const ids = unpaidInvoices(rows, { projectId: "p", direction: "sent", costId: null }).map((row) => row.invoice.id);
     assert.deepEqual(ids, ["old", "new"]);
@@ -116,7 +119,7 @@ describe("credit notes and splits on the screens", () => {
   });
 
   it("show money that has to go back on both", () => {
-    const paid = invoice({ payments: [{ ...payment("p", 14400, 2400, "2026-12-01"), matched: 14400 }] });
+    const paid = invoice({ payments: [{ ...payment("p", 14400, 2400, "2026-12-01"), matched: 14400, counts_here: true }] });
     const rows = [paid, credit()];
     assert.deepEqual(rows.map((row) => invoiceFigures(row, rows).refundDue), [144000, 144000]);
     const open = [invoice(), credit()];
@@ -131,11 +134,11 @@ describe("credit notes and splits on the screens", () => {
     assert.deepEqual([at(bill(), "2026-12-24"), at(bill(), "2026-12-25")], [0, 7000]);
     const monthEnd = bill({ issue_date: "2026-08-31", vat_date: "2026-08-31" });
     assert.deepEqual([at(monthEnd, "2027-02-28"), at(monthEnd, "2027-03-01")], [0, 7000], "February has no 31st");
-    const part = { ...payment("p", 210, 35, "2026-07-01"), type: "expense" as const, matched: 210 };
+    const part = { ...payment("p", 210, 35, "2026-07-01"), type: "expense" as const, matched: 210, counts_here: true };
     assert.equal(at(bill({ payments: [part] }), "2027-01-10"), 3500);
-    assert.equal(at(bill({ payments: [{ ...part, amount: 420, matched: 420 }] }), "2027-01-10"), 0);
+    assert.equal(at(bill({ payments: [{ ...part, amount: 420, matched: 420, counts_here: true }] }), "2027-01-10"), 0);
     assert.equal(at(bill(), "2027-01-10", [credit({ direction: "received", credits_invoice_id: "b", amount: 420, vat_amount: 70 })]), 0);
-    const mixed = bill({ amount: 120, vat_amount: 16, payments: [{ ...part, amount: 100, matched: 100 }] });
+    const mixed = bill({ amount: 120, vat_amount: 16, payments: [{ ...part, amount: 100, matched: 100, counts_here: true }] });
     const noVat = credit({ direction: "received", credits_invoice_id: "b", amount: 19, vat_amount: 0 });
     assert.equal(at(mixed, "2027-01-10", [noVat]), 16, "£1 of £101 is unpaid, so a hundred and first of the £16");
     assert.equal(at(bill({ vat_date: "2027-02-01" }), "2027-01-10"), 0, "not reclaimed yet");
@@ -156,6 +159,27 @@ describe("credit notes and splits on the screens", () => {
     assert.deepEqual(read({ invoiceId: "i", amount: 99999 })[0], { i: 12000 });
   });
 
+  it("give only the VAT in what was on no invoice before", () => {
+    const paid = payment("part", 120, null, "2026-11-01");
+    const forClient = invoice({
+      id: "c", project_id: null, client_id: "juno", number: "1044", amount: 60, vat_amount: 10,
+      payments: [{ ...paid, matched: 60, counts_here: true }],
+    });
+    for (const [vat_amount, vat] of [[0, 0], [5, 500]]) {
+      const { matched, vat: added, spare } = previewSplit(paid, [{ invoiceId: "i" }], [forClient, invoice({ amount: 60, vat_amount })]);
+      assert.deepEqual([matched.get("i"), added, spare], [6000, vat, 0]);
+    }
+  });
+
+  it("start with a payment only when it is recorded for the same cost", () => {
+    const bill = invoice({ direction: "received", cost_id: "packaging" });
+    const paid = (project_id: string | null, project_cost_id: string | null) => ({ project_id, project_cost_id });
+    assert.equal(isRecordedFor(paid("p", "packaging"), bill), true);
+    assert.equal(isRecordedFor(paid("p", "printing"), bill), false);
+    assert.equal(isRecordedFor(paid("p", null), invoice()), true);
+    assert.equal(isRecordedFor(paid(null, null), invoice({ project_id: null })), false);
+  });
+
   it("say when a typed amount does not fit", () => {
     assert.equal(amountProblem(undefined, 0), undefined);
     assert.equal(amountProblem("60", 6000), undefined);
@@ -167,7 +191,7 @@ describe("credit notes and splits on the screens", () => {
 
 describe("what a credit note does to its client's total", () => {
   const refund = payment("refund", 10, null, "2026-12-12");
-  const saved = invoice({ amount: 24, vat_amount: 4, credits_invoice_id: "i", billed_costs_amount: 24, payments: [{ ...refund, matched: 10 }] });
+  const saved = invoice({ amount: 24, vat_amount: 4, credits_invoice_id: "i", billed_costs_amount: 24, payments: [{ ...refund, matched: 10, counts_here: true }] });
   const client = { expected_recovery: 180, received: 90, credited: 0, refunded: 0 };
   const owed = ({ now, next }: ReturnType<typeof previewClientBalance>) => [now.outstanding, next.outstanding];
 
@@ -179,26 +203,33 @@ describe("what a credit note does to its client's total", () => {
   });
 });
 
-describe("whether a payment counts in what a client has paid back", () => {
-  const tagged = { project_id: null, client_name: "Juno Cafe" };
-  const onProject = { project_id: "p", client_name: null };
-  const project = { direction: "sent" as const, projectName: "Cafe menus", clientName: null };
-  const billed = { direction: "sent" as const, projectName: null, clientName: "Juno Cafe" };
+describe("what each part of a payment will be for", () => {
+  const menus = invoice({ id: "menus", project_name: "Cafe menus", amount: 1700, vat_amount: 0 });
+  const costs = invoice({ id: "costs", number: "1043", project_id: null, project_name: null, client_id: "juno", client_name: "Juno Cafe", amount: 200, vat_amount: 0 });
+  const target = (row: ApiInvoice) => ({ id: row.id, place: invoicePlace(row), name: row.project_name ?? row.client_name });
+  const loose = { ...payment("paid", 1900, null, "2026-12-01"), project_id: null };
+  const note = (row: ApiInvoice, invoices: ApiInvoice[], paid: ApiInvoicePayment = loose) =>
+    partsNote(paid, previewInvoice(vatInvoice(row), [paid.id], { invoices, payments: [paid], startDate: "2026-07-01" }), target(row), invoices);
 
-  it("says the whole of a client's payment joins the project", () => {
-    assert.match(clientTotalNote(project, [onProject, tagged])!, /tagged to Juno Cafe joins Cafe menus as a whole.*paid you back/);
-    assert.match(clientTotalNote({ ...project, direction: "received" }, [tagged])!, /still owe you back/);
-    assert.match(
-      clientTotalNote(project, [tagged, { project_id: null, client_name: "Elm Studio" }, tagged])!,
-      /payments tagged to Juno Cafe and Elm Studio join Cafe menus as a whole, so none of that money counts/,
+  it("names both, whichever invoice comes first, and says what is for no project or client yet", () => {
+    assert.equal(
+      note(menus, [menus, costs]),
+      "The payment of £1,900.00 then counts as £1,700.00 for Cafe menus and £200.00 for no project or client yet. Match the rest to its own invoice when you have one.",
     );
-    assert.equal(clientTotalNote(project, [onProject, { project_id: null, client_name: null }]), null);
+    const both = "The payment of £1,900.00 then counts as £1,700.00 for Cafe menus and £200.00 for Juno Cafe.";
+    const on = (row: ApiInvoice, matched: number) => ({ ...row, payments: [{ ...loose, matched, counts_here: true }] });
+    assert.equal(note(costs, [on(menus, 1700), costs]), both);
+    assert.equal(note(menus, [menus, on(costs, 200)]), both);
+    assert.equal(note(menus, [menus], { ...loose, client_id: "juno", client_name: "Juno Cafe" }), both, "a payment tagged to the client");
   });
 
-  it("says a payment on a project does not count for a client's invoice", () => {
-    assert.match(clientTotalNote(billed, [tagged, onProject])!, /does not count in what Juno Cafe has paid you back/);
-    assert.equal(clientTotalNote(billed, [tagged]), null);
-    assert.equal(clientTotalNote({ ...billed, direction: "received" }, [onProject]), null);
-    assert.equal(clientTotalNote({ ...billed, clientName: null }, [onProject]), null);
+  it("says nothing when all of it is for one thing", () => {
+    assert.equal(note(menus, [menus], { ...loose, project_id: "p" }), null);
+    assert.equal(note(menus, [menus], { ...loose, amount: 1700 }), null);
+  });
+
+  it("keeps a part where it is when it was left alone on purpose", () => {
+    const left = { ...menus, payments: [{ ...loose, matched: 1700, counts_here: false }] };
+    assert.equal(note(costs, [left, costs]), "The payment of £1,900.00 then counts as £1,700.00 for no project or client yet and £200.00 for Juno Cafe. Match the rest to its own invoice when you have one.");
   });
 });
