@@ -13,7 +13,8 @@ export function ChoiceChips<Value extends string>({
 }: {
   label: string;
   options: { value: Value; label: string }[];
-  value: Value;
+  /** Null while nothing is chosen. */
+  value: Value | null;
   onChange: (value: Value) => void;
 }) {
   const labelId = useId();

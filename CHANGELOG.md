@@ -4,6 +4,30 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### Credit notes and what clients owe
+
+- **A credit note you send can now lower what the client owes,** on their page, in the
+  Clients list, on the Overview, and on the PDF statement. The statement shows it as its
+  own line, with its number and date
+- You say whether the credit note is for costs you bill the client: yes, no, or part of
+  it. A client's total holds only those costs, so a credit for anything else, such as a
+  project's price, leaves it alone. **No figure changes when you upgrade.** Credit notes you
+  already recorded lower nothing until you open them and say
+- Money paid back for a credit note does not lower the total as well. A credit note
+  refunded in full leaves the total as it was, and one refunded in part lowers it by the
+  rest. The statement shows each refund too
+- If the client had already paid, Sika shows what you owe them instead of a negative
+  amount due
+- An invoice you sent can be linked to a client without a project, when you record it or
+  later. On a project, the project's client is used. Sika never links one by itself, and a
+  credit note on an invoice with no client says that nobody's total will change
+- Deleting a client keeps their invoices and removes the link. Deleting a project keeps
+  its invoices with its client. If an invoice moves to another client, its credit notes ask
+  again what they are for
+- The VAT page, Reports, and every figure based on payments stay the same
+- Workspace exports are now version 11, with how much of each credit note is for billed
+  costs
+
 ### VAT on costs billed to clients
 
 - **While VAT is on, each cost you bill to a client says how VAT works on their bill:**
@@ -45,9 +69,7 @@ All notable changes to Sika will be documented in this file.
 - Record a credit note against an invoice you sent or received, and match it to the refund
   if money goes back. Its VAT comes off on the day of the refund, or on the credit note's
   own date if no money moves. Credit notes can never take off more than the invoice
-- A refund you match to a credit note is never billed to the client you tagged it to. **A
-  credit note does not lower what a client owes for costs you bill them,** because those
-  figures and the PDF statement follow the costs and the payments, not invoices
+- A refund you match to a credit note is never billed to the client you tagged it to
 - A supplier's invoice still unpaid after 6 months says that you may have to pay back the
   VAT you reclaimed. This changes no figure, so ask your accountant
 - **An invoice and its payment count twice until you match them.** Sika warns you when

@@ -5,7 +5,7 @@ import * as projectsService from "@/lib/db/projects";
 import * as transactionsService from "@/lib/db/transactions";
 import { errorResponse } from "@/lib/api-errors";
 import { getCurrentUtcDate } from "@/lib/outgoings-date";
-import { expectedPerCycle, isPassThrough, type RebillMode } from "@/lib/rebill";
+import { expectedPerCycle, isPassThrough, type RebillMode, sumCredits } from "@/lib/rebill";
 import { resolveEffectiveAmount } from "@/lib/recurring-schedule";
 import { NextRequest, NextResponse } from "next/server";
 import { toClient } from "../route";
@@ -24,6 +24,7 @@ export async function GET(
     const { id } = await params;
 
     const client = await clientsService.getWithRollup(workspaceId, id);
+    const credits = await clientsService.listCredits(workspaceId, id);
     const outgoings = await outgoingsService.list(workspaceId, undefined, "expense");
     const projects = await projectsService.list(workspaceId);
     const activity = await transactionsService.list(workspaceId, { clientId: id });
@@ -66,6 +67,15 @@ export async function GET(
     return NextResponse.json({
       client: toClient(client),
       services,
+      credits: credits.map((credit) => ({
+        id: credit.id,
+        number: credit.number,
+        invoice_number: credit.invoiceNumber,
+        date: credit.date,
+        amount: credit.amount,
+        billed_costs_amount: credit.billedCosts,
+        refunded: sumCredits([credit]).refunded,
+      })),
       projects: projects.filter((project) => project.client_id === id).map(projectsService.summarise),
       // The rollup figures above come from the full set; only the visible list
       // is capped, and the count below lets the page say so rather than

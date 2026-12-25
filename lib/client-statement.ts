@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import {
   addsVatToCost,
+  clientBalance,
   NO_REBILL_VAT,
   type RebillMode,
   type RebillVat,
@@ -24,19 +25,25 @@ export interface ClientStatementRawEntry {
   date: string;
   description: string;
   category: string | null;
-  kind: "recurring_charge" | "tagged_expense" | "payment";
+  kind: "recurring_charge" | "tagged_expense" | "credit_note" | "payment" | "refund";
   /** Actual cash paid out on the person's behalf (0 for payments). */
   fronted: number;
   /** Recoverable amount expected from the person (0 for payments / bundled). */
   charge: number;
-  /** VAT inside the charge. Zero when none was chosen, and null when nobody has chosen. */
+  /** VAT inside the charge or the credit. Zero when none was chosen, and null when nobody has chosen. */
   vat?: number | null;
+  /** What a credit note takes off the charges. */
+  credit?: number;
   /** Amount received from the person (0 for charges). */
   payment: number;
+  /** What was paid back to them for a credit note. */
+  refund?: number;
   note?: string | null;
 }
 
 export interface ClientStatementRow extends ClientStatementRawEntry {
+  credit: number;
+  refund: number;
   runningBalance: number;
 }
 
@@ -75,10 +82,17 @@ export interface ClientStatement {
   totalExpected: number;
   /** The VAT known to be in `totalExpected`. */
   totalVat: number;
+  /** What credit notes took off the charges, and the VAT known to be in that. */
+  totalCredited: number;
+  totalCreditedVat: number;
   totalReceived: number;
+  /** What was paid back for those credit notes. */
+  totalRefunded: number;
   closingBalance: number;
   outstanding: number;
   credit: number;
+  /** The part of `credit` that credit notes leave you owing them. */
+  owedBack: number;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -90,8 +104,24 @@ function round2(n: number): number {
 const KIND_ORDER: Record<ClientStatementRawEntry["kind"], number> = {
   recurring_charge: 0,
   tagged_expense: 1,
-  payment: 2,
+  credit_note: 2,
+  payment: 3,
+  refund: 4,
 };
+
+function sumEntries(entries: readonly ClientStatementRawEntry[]) {
+  const sum = (value: (entry: ClientStatementRawEntry) => number) =>
+    entries.reduce((total, entry) => round2(total + round2(value(entry))), 0);
+  return {
+    fronted: sum(({ fronted }) => fronted),
+    expected: sum(({ charge }) => charge),
+    vat: sum(({ vat, credit }) => (credit ? 0 : vat ?? 0)),
+    credited: sum(({ credit }) => credit ?? 0),
+    creditedVat: sum(({ vat, credit }) => (credit ? vat ?? 0 : 0)),
+    received: sum(({ payment }) => payment),
+    refunded: sum(({ refund }) => refund ?? 0),
+  };
+}
 
 export function buildClientStatement(input: BuildClientStatementInput): ClientStatement {
   const from = input.from ?? null;
@@ -105,45 +135,32 @@ export function buildClientStatement(input: BuildClientStatementInput): ClientSt
     return a.id.localeCompare(b.id);
   });
 
-  let openingBalance = 0;
+  const before: ClientStatementRawEntry[] = [];
   const inRange: ClientStatementRawEntry[] = [];
-
   for (const entry of sorted) {
-    if (from && entry.date < from) {
-      openingBalance = round2(openingBalance + entry.charge - entry.payment);
-      continue;
-    }
-    if (to && entry.date > to) {
-      continue;
-    }
-    inRange.push(entry);
+    if (from && entry.date < from) before.push(entry);
+    else if (!to || entry.date <= to) inRange.push(entry);
   }
 
+  const opening = sumEntries(before);
+  const openingBalance = clientBalance(opening).balance;
   let running = openingBalance;
-  let totalFronted = 0;
-  let totalExpected = 0;
-  let totalVat = 0;
-  let totalReceived = 0;
-
   const rows: ClientStatementRow[] = inRange.map((entry) => {
-    const fronted = round2(entry.fronted);
-    const charge = round2(entry.charge);
-    const payment = round2(entry.payment);
-    totalFronted = round2(totalFronted + fronted);
-    totalExpected = round2(totalExpected + charge);
-    totalVat = round2(totalVat + (entry.vat ?? 0));
-    totalReceived = round2(totalReceived + payment);
-    running = round2(running + charge - payment);
-    return {
-      ...entry,
-      fronted,
-      charge,
-      payment,
-      runningBalance: running,
-    };
+    const [fronted, charge, credit, payment, refund] = [
+      entry.fronted, entry.charge, entry.credit ?? 0, entry.payment, entry.refund ?? 0,
+    ].map(round2);
+    running = round2(running + charge - credit - payment + refund);
+    return { ...entry, fronted, charge, credit, payment, refund, runningBalance: running };
   });
 
-  const closingBalance = round2(openingBalance + totalExpected - totalReceived);
+  const total = sumEntries(inRange);
+  // Everything up to the last day, because a credit note can come before the period.
+  const closing = clientBalance({
+    expected: opening.expected + total.expected,
+    credited: opening.credited + total.credited,
+    refunded: opening.refunded + total.refunded,
+    received: opening.received + total.received,
+  });
 
   return {
     client: input.client,
@@ -156,13 +173,17 @@ export function buildClientStatement(input: BuildClientStatementInput): ClientSt
     services: input.services,
     openingBalance,
     rows,
-    totalFronted,
-    totalExpected,
-    totalVat,
-    totalReceived,
-    closingBalance,
-    outstanding: round2(Math.max(0, closingBalance)),
-    credit: round2(Math.max(0, -closingBalance)),
+    totalFronted: total.fronted,
+    totalExpected: total.expected,
+    totalVat: total.vat,
+    totalCredited: total.credited,
+    totalCreditedVat: total.creditedVat,
+    totalReceived: total.received,
+    totalRefunded: total.refunded,
+    closingBalance: closing.balance,
+    outstanding: closing.outstanding,
+    credit: closing.paidAhead,
+    owedBack: closing.owedBack,
   };
 }
 
@@ -470,12 +491,16 @@ export async function renderClientStatementPdf(
   const cardHeight = 62;
   const cardY = cursorY - cardHeight;
 
+  // Someone can also be paid ahead for other work, which is not money to pay back.
+  const allOwedBack = statement.owedBack > 0 && statement.owedBack === statement.credit;
   const balanceLabel =
     statement.outstanding > 0
       ? "OUTSTANDING BALANCE"
-      : statement.credit > 0
-        ? "CREDIT BALANCE"
-        : "BALANCE";
+      : allOwedBack
+        ? "WE OWE YOU"
+        : statement.credit > 0
+          ? "CREDIT BALANCE"
+          : "BALANCE";
   const balanceValue =
     statement.outstanding > 0
       ? fmt(statement.outstanding)
@@ -490,29 +515,43 @@ export async function renderClientStatementPdf(
         : COLOR_INK;
 
   const paymentRows = statement.rows.filter((r) => r.payment > 0);
-  const showVat = statement.totalVat > 0;
+  const showVat = statement.totalVat > 0 || statement.totalCreditedVat > 0;
+  const hasCredits = statement.totalCredited > 0;
+  const hasRefunds = statement.totalRefunded > 0;
+  // Credit notes come off the charges and refunds off the payments, so each column adds up.
+  const netCharged = round2(statement.totalExpected - statement.totalCredited);
+  const netVat = round2(statement.totalVat - statement.totalCreditedVat);
+  const netReceived = round2(statement.totalReceived - statement.totalRefunded);
   const hasFixedOrBundled =
     showVat ||
+    hasCredits ||
+    hasRefunds ||
     statement.totalFronted !== statement.totalExpected ||
     statement.rows.some((r) => r.charge !== r.fronted) ||
     statement.services.some((s) => s.rebillMode === "fixed" || s.rebillMode === "bundled");
   const cards = [
     {
-      label: hasFixedOrBundled ? "TOTAL CHARGED (EXPECTED)" : "TOTAL PAID OUT",
-      value: fmt(statement.totalExpected),
-      note: showVat
-        ? `Includes ${fmt(statement.totalVat)} VAT`
-        : statement.totalFronted !== statement.totalExpected
-          ? `Paid out: ${fmt(statement.totalFronted)}`
-          : statement.openingBalance !== 0
-            ? `Opening bal: ${fmt(statement.openingBalance)}`
-            : "Recoverable costs",
+      label: hasCredits
+        ? "CHARGED LESS CREDIT NOTES"
+        : hasFixedOrBundled ? "TOTAL CHARGED (EXPECTED)" : "TOTAL PAID OUT",
+      value: fmt(netCharged),
+      note: hasCredits
+        ? `${fmt(statement.totalExpected)} less ${fmt(statement.totalCredited)}${showVat ? `, with ${fmt(netVat)} VAT` : ""}`
+        : showVat
+          ? `Includes ${fmt(statement.totalVat)} VAT`
+          : statement.totalFronted !== statement.totalExpected
+            ? `Paid out: ${fmt(statement.totalFronted)}`
+            : statement.openingBalance !== 0
+              ? `Opening bal: ${fmt(statement.openingBalance)}`
+              : "Recoverable costs",
       color: COLOR_EXPENSE,
     },
     {
-      label: "TOTAL RECEIVED",
-      value: fmt(statement.totalReceived),
-      note: `${paymentRows.length} payment${paymentRows.length === 1 ? "" : "s"} received`,
+      label: hasRefunds ? "RECEIVED LESS REFUNDS" : "TOTAL RECEIVED",
+      value: fmt(netReceived),
+      note: hasRefunds
+        ? `${fmt(statement.totalReceived)} less ${fmt(statement.totalRefunded)} paid back`
+        : `${paymentRows.length} payment${paymentRows.length === 1 ? "" : "s"} received`,
       color: COLOR_INCOME,
     },
     {
@@ -521,9 +560,13 @@ export async function renderClientStatementPdf(
       note:
         statement.outstanding > 0
           ? "Amount still to be repaid"
-          : statement.credit > 0
-            ? "Paid ahead of charges"
-            : "All charges reconciled",
+          : allOwedBack
+            ? "Paid ahead, after credit notes"
+            : statement.owedBack > 0
+              ? `${fmt(statement.owedBack)} of it from credit notes`
+              : statement.credit > 0
+                ? "Paid ahead of charges"
+                : "All charges reconciled",
       color: balanceColor,
     },
   ];
@@ -942,7 +985,7 @@ export async function renderClientStatementPdf(
       }
 
       const rowBottom = cursorY - rowHeight;
-      if (row.payment > 0) {
+      if (row.payment > 0 || row.credit > 0 || row.refund > 0) {
         page.drawRectangle({
           x: MARGIN_X,
           y: rowBottom,
@@ -989,34 +1032,34 @@ export async function renderClientStatementPdf(
         },
       );
 
-      if (row.charge > 0) {
+      if (row.charge > 0 || row.credit > 0) {
         drawRightAligned(
           page,
-          fmt(row.charge),
+          fmt(row.credit > 0 ? -row.credit : row.charge),
           colChargeRight,
           rowBottom + 6.5,
-          fontRegular,
+          row.credit > 0 ? fontBold : fontRegular,
           8.2,
-          COLOR_EXPENSE,
+          row.credit > 0 ? COLOR_CREDIT : COLOR_EXPENSE,
         );
       } else {
         drawRightAligned(page, "-", colChargeRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
       }
 
       if (showVat) {
-        const vatText = row.vat == null ? "-" : row.vat > 0 ? fmt(row.vat) : "No VAT";
+        const vatText = row.vat == null ? "-" : row.vat > 0 ? fmt(row.credit > 0 ? -row.vat : row.vat) : "No VAT";
         drawRightAligned(page, vatText, colVatRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
       }
 
-      if (row.payment > 0) {
+      if (row.payment > 0 || row.refund > 0) {
         drawRightAligned(
           page,
-          fmt(row.payment),
+          fmt(row.refund > 0 ? -row.refund : row.payment),
           colPaidRight,
           rowBottom + 6.5,
           fontBold,
           8.2,
-          COLOR_INCOME,
+          row.refund > 0 ? COLOR_OBLIGATION : COLOR_INCOME,
         );
       } else {
         drawRightAligned(page, "-", colPaidRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
@@ -1063,7 +1106,7 @@ export async function renderClientStatementPdf(
   });
   drawRightAligned(
     page,
-    fmt(statement.totalExpected),
+    fmt(netCharged),
     colChargeRight,
     totalsBottom + 8,
     fontBold,
@@ -1071,11 +1114,11 @@ export async function renderClientStatementPdf(
     COLOR_EXPENSE,
   );
   if (showVat) {
-    drawRightAligned(page, fmt(statement.totalVat), colVatRight, totalsBottom + 8, fontBold, 8.8, COLOR_MUTED);
+    drawRightAligned(page, fmt(netVat), colVatRight, totalsBottom + 8, fontBold, 8.8, COLOR_MUTED);
   }
   drawRightAligned(
     page,
-    fmt(statement.totalReceived),
+    fmt(netReceived),
     colPaidRight,
     totalsBottom + 8,
     fontBold,

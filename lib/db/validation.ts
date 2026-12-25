@@ -592,6 +592,11 @@ const invoiceFields = {
   vatDate: boundedDateSchema.nullish(),
   amount: invoiceMoneySchema.positive("The total must be above zero"),
   vatAmount: invoiceMoneySchema.min(0, "VAT cannot be below zero"),
+  /**
+   * How much of a credit note is for costs billed to the client, which is what their total
+   * loses. Null says nobody knows yet. Left out, a change keeps what is saved.
+   */
+  billedCostsAmount: invoiceMoneySchema.min(0, "The part for billed costs cannot be below zero").nullish(),
   /** Payments to match to it. */
   paymentIds: z.array(idSchema).max(100).default([]),
   amounts: matchedAmountsSchema,

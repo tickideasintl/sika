@@ -364,7 +364,9 @@ export interface ApiInvoice {
   project_name: string | null
   cost_id: string | null
   cost_name: string | null
+  /** The project's client, or its own when it is on no project. Only on a sent one. */
   client_id: string | null
+  client_name: string | null
   party: string
   number: string
   issue_date: string
@@ -375,6 +377,8 @@ export interface ApiInvoice {
   vat_amount: number
   /** The invoice a credit note reduces. */
   credits_invoice_id: string | null
+  /** How much of a sent credit note is for costs billed to the client. Null when nobody has said. */
+  billed_costs_amount: number | null
   /** Oldest first, with how much of each goes towards this invoice. */
   payments: (ApiInvoicePayment & { matched: number })[]
 }
@@ -591,14 +595,34 @@ export interface ApiClient {
   expected_recovery: number
   /** The VAT known to be in `expected_recovery`. */
   expected_vat: number
-  /** The shortfall, floored at zero. Cumulative, so timing differences wash out. */
+  /** What credit notes took off `expected_recovery`, and the part of that since paid back in cash. */
+  credited: number
+  refunded: number
+  /** The shortfall after credit notes, floored at zero. Cumulative, so timing differences wash out. */
   not_yet_recovered: number
+  /** What credit notes leave you owing them, because they have already paid it. */
+  owed_back: number
+  /** What credit notes take off beyond everything billed to them. */
+  over_credited: number
   /** Received minus fronted, without VAT once a cost has a VAT choice. Negative means they are costing you money. */
   margin: number
   /** Payments whose VAT needs a look: no choice, not checked, or reclaimed when it cannot be. */
   vat_checks: { undecided: number; unchecked: number; reclaimed: number }
   created_at: string | null
   updated_at: string | null
+}
+
+/** A credit note you sent, on its client's page. */
+export interface ApiClientCredit {
+  id: string
+  number: string
+  invoice_number: string
+  date: string
+  amount: number
+  /** How much of it is for costs billed to them. Null when nobody has said, so it comes off nothing. */
+  billed_costs_amount: number | null
+  /** The part of that since paid back in cash. */
+  refunded: number
 }
 
 export interface ApiGivingDesignation {

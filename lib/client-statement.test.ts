@@ -305,3 +305,42 @@ test("a statement shows the VAT in each charge, and says it is not a VAT invoice
   assert.ok(off.text.includes("At cost"));
   assert.equal(off.text.some((line) => line.includes("VAT")), false);
 });
+
+test("a statement follows a credit note and its refund to the balance", async () => {
+  const line = { category: null, fronted: 0, charge: 0, payment: 0 };
+  const cost = { ...line, id: "1", date: "2026-11-01", description: "Train", kind: "tagged_expense" as const, fronted: 150, charge: 180, vat: 30 };
+  const credit = {
+    ...line, id: "2", date: "2026-12-10", description: "Credit note CN-1", note: "invoice 1", kind: "credit_note" as const, credit: 24, vat: 4,
+  };
+  const paid = (payment: number) => ({ ...line, id: "3", date: "2026-11-20", description: "Bank transfer", kind: "payment" as const, payment });
+  const render = async (entries: ClientStatementRawEntry[], range: { from?: string; to?: string } = {}) => {
+    const statement = buildClientStatement({
+      client: { name: "Brightwater Hotels", contactEmail: null, notes: null },
+      workspaceName: "Studio", currency: "GBP", generatedAt: "2026-12-24", vatOn: true, services: [], entries, ...range,
+    });
+    return { statement, text: drawnText(await renderClientStatementPdf(statement)) };
+  };
+  const has = (text: string[], wanted: string[]) => {
+    for (const item of wanted) assert.ok(text.includes(item), `${item} in ${text.join(" | ")}`);
+  };
+
+  const owing = await render([cost, credit, paid(90)]);
+  has(owing.text, [
+    "CHARGED LESS CREDIT NOTES", "£180.00 less £24.00, with £26.00 VAT", "OUTSTANDING BALANCE",
+    "Credit note CN-1 (invoice 1)", "10 Dec 2026", "-£24.00", "-£4.00", "£66.00", "£156.00",
+  ]);
+
+  const ahead = await render([cost, credit, paid(180)]);
+  has(ahead.text, ["WE OWE YOU", "£24.00", "Paid ahead, after credit notes"]);
+
+  const refund = { ...line, id: "4", date: "2026-12-12", description: "Refund for credit note CN-1", kind: "refund" as const, refund: 10 };
+  const back = await render([cost, credit, paid(180), refund]);
+  has(back.text, ["RECEIVED LESS REFUNDS", "£180.00 less £10.00 paid back", "-£10.00", "£14.00"]);
+  assert.deepEqual([back.statement.closingBalance, back.statement.owedBack], [-14, 14]);
+
+  const after = await render([cost, credit, paid(180)], { from: "2026-12-11" });
+  assert.deepEqual([after.statement.openingBalance, after.statement.owedBack, after.statement.rows.length], [-24, 24, 0]);
+  has(after.text, ["WE OWE YOU"]);
+  const retainer = await render([cost, credit, paid(680)]);
+  has(retainer.text, ["CREDIT BALANCE", "£524.00", "£24.00 of it from credit notes"]);
+});

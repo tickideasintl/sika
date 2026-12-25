@@ -26,6 +26,7 @@ interface ClientsResponse {
     fronted: number;
     received: number;
     not_yet_recovered: number;
+    owed_back: number;
     monthly_fronted: number;
   };
 }
@@ -161,7 +162,9 @@ export function ClientsManagement() {
           // Amber for money owed to you, the same token loans given uses.
           tone={data.totals.not_yet_recovered > 0 ? "text-obligation" : undefined}
           note={
-            data.totals.not_yet_recovered > 0
+            data.totals.owed_back > 0
+              ? `and you owe ${labels.lowerPlural} ${formatCurrency(data.totals.owed_back)}`
+              : data.totals.not_yet_recovered > 0
               ? "paid out, not yet billed back"
               : "all costs recovered"
           }
@@ -222,6 +225,10 @@ function ClientCard({ client }: { client: ApiClient }) {
         {outstanding ? (
           <p className="text-xs font-medium text-obligation tabular-nums">
             {formatCurrency(client.not_yet_recovered)} not yet recovered
+          </p>
+        ) : client.owed_back > 0 ? (
+          <p className="text-xs font-medium text-obligation tabular-nums">
+            You owe them {formatCurrency(client.owed_back)}
           </p>
         ) : (
           // Margin stays neutral ink: money kept is not giving, and "up" is

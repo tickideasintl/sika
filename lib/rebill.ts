@@ -258,6 +258,92 @@ export interface TaggedPayment {
   refunded?: RefundedPart;
 }
 
+/** A credit note you sent, as far as it concerns the costs billed to a client. */
+export interface ClientCredit {
+  id: string;
+  number: string;
+  invoiceNumber: string;
+  /** The date on it. */
+  date: string;
+  amount: number;
+  vat: number;
+  /** How much of it is for costs billed to them. Null when nobody has said, which counts as none. */
+  billedCosts: number | null;
+  /** What was paid back for it, oldest first. */
+  refunds: readonly CreditRefund[];
+}
+
+export interface CreditRefund {
+  paymentId: string;
+  date: string;
+  amount: number;
+}
+
+/**
+ * The refunds that undo what a credit note took off the client's total. A credit note can
+ * also be for something the total never held, such as a project's price. A refund counts
+ * towards that part first, so the total falls by the billed part or by what was not paid
+ * back, whichever is less.
+ */
+export function refundsOffTotal({ amount, billedCosts, refunds }: Pick<ClientCredit, "amount" | "billedCosts" | "refunds">): CreditRefund[] {
+  let other = toMinorUnits(amount) - toMinorUnits(billedCosts ?? 0);
+  return refunds.flatMap((refund) => {
+    const paid = toMinorUnits(refund.amount);
+    const rest = Math.max(0, paid - other);
+    other = Math.max(0, other - paid);
+    return rest > 0 ? [{ ...refund, amount: fromMinorUnits(rest) }] : [];
+  });
+}
+
+/** What credit notes take off a client's total, and how much of that was then paid back. */
+export function sumCredits(credits: readonly Pick<ClientCredit, "amount" | "billedCosts" | "refunds">[]): Pick<ClientAccount, "credited" | "refunded"> {
+  let credited = 0;
+  let refunded = 0;
+  for (const credit of credits) {
+    credited += credit.billedCosts ?? 0;
+    for (const { amount } of refundsOffTotal(credit)) refunded += amount;
+  }
+  return { credited: round2(credited), refunded: round2(refunded) };
+}
+
+export interface ClientAccount {
+  /** What they were charged, before credit notes. */
+  expected: number;
+  /** What credit notes took off it. */
+  credited: number;
+  /** The part of that paid back in cash, which no longer lowers what they owe. */
+  refunded: number;
+  received: number;
+}
+
+export interface ClientBalance {
+  /** Below zero when they have paid more than they owe. */
+  balance: number;
+  /** What they still owe, never below zero. */
+  outstanding: number;
+  /** What they have paid beyond what they owe. It can hold a retainer or other work, not only money to pay back. */
+  paidAhead: number;
+  /** The part of `paidAhead` that is there because of credit notes, so it is owed to them. */
+  owedBack: number;
+  /** What credit notes take off beyond everything charged, so they may be for something else. */
+  overCredited: number;
+}
+
+/** What a client owes. Every screen and the statement take the figure from here. */
+export function clientBalance({ expected, credited, refunded, received }: ClientAccount): ClientBalance {
+  const off = round2(credited - refunded);
+  const balance = round2(expected - off - received);
+  const paidAhead = Math.max(0, -balance);
+  return {
+    balance,
+    outstanding: Math.max(0, balance),
+    paidAhead,
+    // Someone who has paid nothing is owed nothing back. Their credit waits for the next cost.
+    owedBack: Math.max(0, Math.min(paidAhead, off, round2(received - refunded))),
+    overCredited: Math.max(0, round2(off - expected)),
+  };
+}
+
 export interface ClientRollupInput {
   /** Payments logged against this client's recurring outgoings. */
   payments: readonly FrontedPayment[];
@@ -269,6 +355,8 @@ export interface ClientRollupInput {
   taggedExpenses: readonly TaggedPayment[];
   /** Income transactions tagged to this client. */
   taggedIncome: readonly TaggedPayment[];
+  /** Credit notes you sent them. */
+  credits?: readonly ClientCredit[];
 }
 
 export interface ClientRollup {
@@ -280,10 +368,18 @@ export interface ClientRollup {
   expectedRecovery: number;
   /** The VAT known to be in `expectedRecovery`. */
   expectedVat: number;
+  /** What credit notes took off `expectedRecovery`, which does not have it taken off. */
+  credited: number;
+  /** The part of `credited` paid back in cash, so it no longer lowers what they owe. */
+  refunded: number;
+  /** What credit notes leave you owing them, because they have already paid it. */
+  owedBack: number;
+  /** What credit notes take off beyond everything billed to them. */
+  overCredited: number;
   /** Whether any cost billed to them has a VAT choice. */
   hasVatChoice: boolean;
   /**
-   * The shortfall, floored at zero. Cumulative rather than per-month so a
+   * The shortfall after credit notes, floored at zero. Cumulative rather than per-month so a
    * November renewal settled in December never reads as a leak that later
    * heals itself — only a persistent gap shows.
    */
@@ -325,13 +421,18 @@ export function rollUpClient(input: ClientRollupInput): ClientRollup {
     vatKept += vatAmount ?? 0;
   }
 
+  const credit = sumCredits(input.credits ?? []);
+  const { outstanding, owedBack, overCredited } = clientBalance({ expected: expectedRecovery, received, ...credit });
   return {
     fronted: round2(fronted),
     received: round2(received),
     expectedRecovery: round2(expectedRecovery),
     expectedVat: round2(expectedVat),
+    ...credit,
+    owedBack,
+    overCredited,
     hasVatChoice,
-    notYetRecovered: round2(Math.max(0, expectedRecovery - received)),
+    notYetRecovered: outstanding,
     margin: round2(received - fronted - (hasVatChoice ? vatKept : 0)),
   };
 }
@@ -340,6 +441,7 @@ export interface RollupTotals {
   fronted: number;
   received: number;
   notYetRecovered: number;
+  owedBack: number;
   margin: number;
   monthlyFronted: number;
 }
@@ -350,7 +452,8 @@ export interface RollupTotals {
  * Summing the rows rather than re-querying is what keeps a header figure from
  * disagreeing with the list beneath it. Note `notYetRecovered` is summed after
  * each client's own floor, so a client who has overpaid does not cancel out
- * another client's genuine shortfall.
+ * another client's genuine shortfall. What you owe clients is summed on its own for the
+ * same reason.
  */
 export function sumRollups(
   rows: readonly (ClientRollup & { monthlyFronted?: number })[],
@@ -358,6 +461,7 @@ export function sumRollups(
   let fronted = 0;
   let received = 0;
   let notYetRecovered = 0;
+  let owedBack = 0;
   let margin = 0;
   let monthlyFronted = 0;
 
@@ -365,6 +469,7 @@ export function sumRollups(
     fronted += row.fronted;
     received += row.received;
     notYetRecovered += row.notYetRecovered;
+    owedBack += row.owedBack;
     margin += row.margin;
     monthlyFronted += row.monthlyFronted ?? 0;
   }
@@ -373,6 +478,7 @@ export function sumRollups(
     fronted: round2(fronted),
     received: round2(received),
     notYetRecovered: round2(notYetRecovered),
+    owedBack: round2(owedBack),
     margin: round2(margin),
     monthlyFronted: round2(monthlyFronted),
   };

@@ -14,6 +14,7 @@ interface ClientsResponse {
     fronted: number;
     received: number;
     not_yet_recovered: number;
+    owed_back: number;
     margin: number;
     monthly_fronted: number;
   };
@@ -65,6 +66,11 @@ export function ClientsOverview() {
             {formatCurrency(totals.monthly_fronted)} a month carried for{" "}
             {clients.length} {clients.length === 1 ? labels.lowerSingular : labels.lowerPlural}
           </p>
+          {totals.owed_back > 0 && (
+            <p className="mt-1 text-[12.5px] font-medium text-obligation tabular-nums">
+              You owe {labels.lowerPlural} {formatCurrency(totals.owed_back)} after credit notes
+            </p>
+          )}
         </div>
 
         <Link href="/dashboard/clients" className={quietLink}>

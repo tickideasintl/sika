@@ -1,0 +1,2 @@
+ALTER TABLE "invoices" ADD COLUMN "billed_costs_amount" numeric(14, 2);--> statement-breakpoint
+ALTER TABLE "invoices" ADD CONSTRAINT "chk_invoices_billed_costs" CHECK ("invoices"."billed_costs_amount" is null or ("invoices"."credits_invoice_id" is not null and "invoices"."direction" = 'sent' and "invoices"."billed_costs_amount" between 0 and "invoices"."amount"));

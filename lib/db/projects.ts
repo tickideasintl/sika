@@ -3,6 +3,7 @@ import { fromMinorUnits } from "@sika/core/money";
 import { db } from "@/db/client";
 import {
   clients,
+  invoices,
   projectCosts,
   projectProducts,
   projects,
@@ -307,11 +308,12 @@ function change<Result>(workspaceId: string, work: (tx: LedgerTransaction) => Pr
 export async function assertProject(executor: LedgerReader, workspaceId: string, id: string) {
   idSchema.parse(id);
   const [row] = await executor
-    .select({ id: projects.id })
+    .select({ clientId: projects.clientId })
     .from(projects)
     .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId)))
     .limit(1);
   if (!row) throw new Error("Project not found or unauthorized");
+  return row;
 }
 
 interface Price {
@@ -374,8 +376,11 @@ export async function create(workspaceId: string, input: unknown) {
 export async function update(workspaceId: string, id: string, input: unknown) {
   const { name, clientId, status, notes } = projectUpdateSchema.parse(input);
   return change(workspaceId, async (tx) => {
-    await assertProject(tx, workspaceId, id);
+    const existing = await assertProject(tx, workspaceId, id);
     if (clientId) await clientsService.assertInWorkspace(workspaceId, clientId, tx);
+    if (clientId !== undefined && clientId !== existing.clientId) {
+      await clientsService.forgetBilledCosts(tx, workspaceId, eq(invoices.projectId, id));
+    }
     await tx
       .update(projects)
       .set({
@@ -389,10 +394,16 @@ export async function update(workspaceId: string, id: string, input: unknown) {
   });
 }
 
-/** Its payments stay in Transactions. */
+/** Its payments stay in Transactions. The invoices sent for it stay with its client. */
 export async function remove(workspaceId: string, id: string) {
   return change(workspaceId, async (tx) => {
-    await assertProject(tx, workspaceId, id);
+    const { clientId } = await assertProject(tx, workspaceId, id);
+    if (clientId) {
+      await tx
+        .update(invoices)
+        .set({ projectId: null, clientId, updatedAt: new Date() })
+        .where(and(eq(invoices.projectId, id), eq(invoices.direction, "sent")));
+    }
     await tx.delete(projects).where(eq(projects.id, id));
   });
 }

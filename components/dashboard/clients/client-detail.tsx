@@ -17,7 +17,7 @@ import { apiFetch, apiFetchBlob, useApiQuery } from "@/hooks/use-api";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
 import { useVatStartDate } from "@/hooks/use-vat";
-import type { ApiClient, ApiClientService, ApiProjectSummary, TransactionType } from "@/types";
+import type { ApiClient, ApiClientCredit, ApiClientService, ApiProjectSummary, TransactionType } from "@/types";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
 import { addsVatToCost } from "@/lib/rebill";
@@ -78,9 +78,59 @@ function VatChecks({ checks }: { checks: ApiClient["vat_checks"] }) {
   );
 }
 
+/** Each credit note sent to them, and what it does to what they owe. */
+function CreditNotes({ client, credits }: { client: ApiClient; credits: ApiClientCredit[] }) {
+  if (credits.length === 0) return null;
+  const effect = ({ amount, billed_costs_amount: billed, refunded }: ApiClientCredit) => {
+    if (billed === null) return "Does not say what it is for, so it is not counted";
+    if (billed === 0) return "Not for costs you bill them, so it is not counted";
+    return [
+      billed < amount && `${formatCurrency(billed)} of it is for costs you bill them`,
+      refunded > 0 && `${formatCurrency(refunded)} paid back`,
+    ].filter(Boolean).join(", ");
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Credit notes</CardTitle>
+        <p className="text-xs text-muted-foreground">
+          They lower what {client.name} owes, except for any part you paid back.{" "}
+          <Link href="/dashboard/vat" className="underline underline-offset-2">See them on the VAT page</Link>
+        </p>
+      </CardHeader>
+      <CardContent className="p-0">
+        {client.over_credited > 0 && (
+          <p role="note" className="mx-5 mb-4 rounded-xl border border-obligation/60 bg-obligation-surface p-3.5 text-[13px] tabular-nums sm:mx-6">
+            <b className="font-semibold">
+              Credit notes take off {formatCurrency(client.over_credited)} more than you have billed them.
+            </b>{" "}
+            Check that they are for costs you bill them. If they are, the rest comes off the next cost.
+          </p>
+        )}
+        <ul className="divide-y divide-border/60">
+          {credits.map((credit) => (
+            <li key={credit.id} className="flex items-start justify-between gap-4 px-5 py-3.5 sm:px-6">
+              <div className="min-w-0">
+                <p className="break-words text-[13px] font-medium">Credit note {credit.number}</p>
+                <p className="mt-1 break-words text-xs text-muted-foreground tabular-nums">
+                  {[formatDate(credit.date), `invoice ${credit.invoice_number}`, effect(credit)].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <p className={cn("flex-none text-[13px] font-semibold tabular-nums", !credit.billed_costs_amount && "text-muted-foreground")}>
+                −{formatCurrency(credit.amount)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 interface ClientDetailResponse {
   client: ApiClient;
   services: ApiClientService[];
+  credits: ApiClientCredit[];
   projects: ApiProjectSummary[];
   activity: ClientActivity[];
   activity_total: number;
@@ -131,8 +181,10 @@ export function ClientDetail({ clientId }: { clientId: string }) {
     );
   }
 
-  const { client, services, projects, activity } = data;
+  const { client, services, credits, projects, activity } = data;
   const outstanding = client.not_yet_recovered > 0;
+  const owedBack = client.owed_back > 0;
+  const creditedNow = Math.max(0, client.credited - client.refunded);
   const hiddenActivity = data.activity_total - activity.length;
 
   const openEdit = () => {
@@ -293,15 +345,15 @@ export function ClientDetail({ clientId }: { clientId: string }) {
       */}
       <div className="rounded-[20px] border border-border/70 bg-card p-6">
         <p className="text-xs text-muted-foreground">
-          {outstanding ? "Not yet recovered" : "Margin to date"}
+          {outstanding ? "Not yet recovered" : owedBack ? "You owe them" : "Margin to date"}
         </p>
         <p
           className={`mt-2 font-display text-[34px] font-semibold leading-none tracking-[-0.03em] tabular-nums sm:text-[44px] ${
-            outstanding ? "text-obligation" : ""
+            outstanding || owedBack ? "text-obligation" : ""
           }`}
         >
           {formatCurrency(
-            outstanding ? client.not_yet_recovered : Math.abs(client.margin),
+            outstanding ? client.not_yet_recovered : owedBack ? client.owed_back : Math.abs(client.margin),
           )}
         </p>
         <p className="mt-3 max-w-prose text-sm text-muted-foreground">
@@ -312,7 +364,11 @@ export function ClientDetail({ clientId }: { clientId: string }) {
                   : "You have paid this out on their behalf and it has not come back yet."
               } ${formatCurrency(client.received)} received against ${formatCurrency(
                 client.expected_recovery,
-              )} expected${client.expected_vat > 0 ? `, ${formatCurrency(client.expected_vat)} of it VAT` : ""}.`
+              )} expected${client.expected_vat > 0 ? `, ${formatCurrency(client.expected_vat)} of it VAT` : ""}${
+                creditedNow > 0 ? `, less ${formatCurrency(creditedNow)} of credit notes` : ""
+              }.`
+            : owedBack
+              ? `They had already paid this when credit notes took ${formatCurrency(creditedNow)} off what they owe. Pay it back and match the refund to the credit note, or leave it to come off their next cost.`
             : client.margin >= 0
               ? `${formatCurrency(client.received)} received, ${formatCurrency(
                   client.fronted,
@@ -320,7 +376,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
               : `They have cost more than they have paid: ${formatCurrency(
                   client.fronted,
                 )} out against ${formatCurrency(client.received)} in.`}
-          {!outstanding && client.expected_vat > 0 && " The margin leaves VAT out."}
+          {!outstanding && !owedBack && client.expected_vat > 0 && " The margin leaves VAT out."}
         </p>
       </div>
 
@@ -343,6 +399,8 @@ export function ClientDetail({ clientId }: { clientId: string }) {
           note={`${services.length} recurring ${services.length === 1 ? "service" : "services"}`}
         />
       </div>
+
+      <CreditNotes client={client} credits={credits} />
 
       {projects.length > 0 && (
         <Card>

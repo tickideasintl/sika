@@ -17,8 +17,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
+import { usePartyLabels } from "@/hooks/use-party-labels";
 import { localDateString } from "@/lib/civil-date";
-import { creditable, invoiceFigures, invoiceList, invoiceName, vatDateOf, vatToRepay } from "@/lib/invoices";
+import {
+  creditable,
+  creditEffect,
+  invoiceFigures,
+  invoiceList,
+  invoiceName,
+  noClientReason,
+  vatDateOf,
+  vatToRepay,
+} from "@/lib/invoices";
+import { sumCredits } from "@/lib/rebill";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { ApiInvoice, ApiProject, InvoiceDirection } from "@/types";
 
@@ -103,6 +114,21 @@ function Row({ label, value, total = false, onOpen }: { label: string; value: st
   );
 }
 
+/** Says what a credit note you sent does to what the client owes. */
+function ClientEffect({ credit, reduces, canEdit }: { credit: ApiInvoice; reduces: ApiInvoice; canEdit: boolean }) {
+  const labels = usePartyLabels();
+  const { credited, refunded } = sumCredits([creditEffect(credit)]);
+  const name = credit.client_name;
+  const text = !name
+    ? noClientReason(reduces, labels.lowerSingular)
+    : credit.billed_costs_amount === null
+      ? `It does not say whether it is for costs you bill ${name}, so what they owe has not gone down.${canEdit ? " Choose Change to say." : ""}`
+      : credited === 0
+        ? `It is not for costs you bill ${name}, so what they owe stays the same.`
+        : `It takes ${pounds(credited)} off what ${name} owes${refunded > 0 ? `, less the ${pounds(refunded)} you paid back` : ""}.`;
+  return <p role="note" className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px] tabular-nums">{text}</p>;
+}
+
 function InvoiceView({
   books,
   invoice,
@@ -117,6 +143,7 @@ function InvoiceView({
   onSaved: () => void;
 }) {
   const { saving, failure, save } = useSave();
+  const labels = usePartyLabels();
   const [deleting, setDeleting] = useState(false);
   const name = invoiceName(invoice);
   const isCredit = invoice.credits_invoice_id !== null;
@@ -161,6 +188,7 @@ function InvoiceView({
               <Row label={isCredit ? "VAT comes off on" : "VAT counts on"} value={formatDate(vatDateOf(invoice))} />
             )}
             {invoice.cost_name && <Row label="For" value={invoice.cost_name} />}
+            {sent && !isCredit && <Row label={labels.singular} value={invoice.client_name ?? "Not linked"} />}
             <Row
               label="Before VAT"
               value={pounds(fromMinorUnits(toMinorUnits(invoice.amount) - toMinorUnits(invoice.vat_amount)))}
@@ -169,6 +197,7 @@ function InvoiceView({
             <Row label="Total" value={pounds(invoice.amount)} total />
             {reduces && <Row label={`Reduces ${invoiceList([reduces])}`} value={pounds(reduces.amount)} onOpen={() => view(reduces.id)} />}
           </dl>
+          {sent && reduces && <ClientEffect credit={invoice} reduces={reduces} canEdit={canEdit} />}
           {toRepay > 0 && (
             <p role="note" className="rounded-xl border border-obligation/60 bg-obligation-surface p-3.5 text-[13px] tabular-nums">
               <b className="font-semibold">Unpaid for more than 6 months.</b> You may have to pay back the{" "}
@@ -253,6 +282,11 @@ function InvoiceView({
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => onOpen({ kind: "change", id: invoice.id })}>
                 Change
               </Button>
+              {sent && !isCredit && !invoice.client_name && !invoice.project_id && (
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => onOpen({ kind: "change", id: invoice.id })}>
+                  Link a {labels.lowerSingular}
+                </Button>
+              )}
               {!isCredit && creditable(invoice, books.invoices).amount > 0 && (
                 <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => onOpen({ kind: "credit", id: invoice.id })}>
                   Add credit note

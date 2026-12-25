@@ -101,9 +101,12 @@ export function invoicePaymentResponse(
 /** Every invoice with its payments, newest first. */
 async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInvoice[]> {
   const rows = await executor
-    .select({ invoice: invoices, projectName: projects.name, costName: projectCosts.name })
+    .select({
+      invoice: invoices, projectName: projects.name, costName: projectCosts.name, clientId: clients.id, clientName: clients.name,
+    })
     .from(invoices)
     .leftJoin(projects, eq(projects.id, invoices.projectId))
+    .leftJoin(clients, eq(clients.id, clientsService.invoiceClientId))
     .leftJoin(projectCosts, eq(projectCosts.id, invoices.projectCostId))
     .where(eq(invoices.workspaceId, workspaceId))
     .orderBy(desc(invoices.issueDate), desc(invoices.createdAt), desc(invoices.id));
@@ -117,14 +120,15 @@ async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInv
       .orderBy(asc(transactions.date), asc(transactions.id)),
     ({ invoiceId }) => invoiceId,
   );
-  return rows.map(({ invoice, projectName, costName }) => ({
+  return rows.map(({ invoice, projectName, costName, clientId, clientName }) => ({
     id: invoice.id,
     direction: invoice.direction,
     project_id: invoice.projectId,
     project_name: projectName,
     cost_id: invoice.projectCostId,
     cost_name: costName,
-    client_id: invoice.clientId,
+    client_id: clientId,
+    client_name: clientName,
     party: invoice.party,
     number: invoice.number,
     issue_date: invoice.issueDate,
@@ -132,6 +136,7 @@ async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInv
     amount: Number(invoice.amount),
     vat_amount: Number(invoice.vatAmount),
     credits_invoice_id: invoice.creditsInvoiceId,
+    billed_costs_amount: optionalAmount(invoice.billedCostsAmount),
     payments: (paid.get(invoice.id) ?? []).map(({ payment, matched }) => (
       { ...invoicePaymentResponse(payment), matched: Number(matched) }
     )),
@@ -550,6 +555,25 @@ async function resolvePlace(
   return { projectId: projectId ?? null, projectCostId: projectCostId ?? null, clientId: clientId ?? null, party };
 }
 
+/** Where an invoice already is, which its credit notes share. Its project names the client when it has one. */
+const placeOf = ({ project_id: projectId, cost_id: projectCostId, client_id: clientId, party }: ApiInvoice): Place =>
+  ({ projectId, projectCostId, clientId: projectId ? null : clientId, party });
+
+/** How much of a credit note comes off what the client owes. Null leaves the question open. */
+function billedCosts(invoice: ApiInvoice, { amount, billedCostsAmount }: InvoiceInput): string | null {
+  if (billedCostsAmount == null) return null;
+  if (invoice.direction === "received") throw new InvoiceError("A supplier's credit note does not change what a client owes");
+  if (billedCostsAmount > 0 && !invoice.client_id) {
+    throw new InvoiceError(invoice.project_id
+      ? `Choose the client on the project first, so there is a total for ${invoiceList([invoice])} to come off`
+      : `Link ${invoiceList([invoice])} to a client first, so there is a total for it to come off`);
+  }
+  if (billedCostsAmount > amount) {
+    throw new InvoiceError("The part for costs you bill the client cannot be more than the credit note");
+  }
+  return String(billedCostsAmount);
+}
+
 /** A sent number is used once, and a received one once for each supplier. Credit notes are separate. */
 async function assertNumberIsFree(
   tx: LedgerTransaction,
@@ -602,6 +626,10 @@ function assertHoldsCredits(rows: readonly ApiInvoice[], invoice: ApiInvoice, { 
   }
 }
 
+function assertNoBilledCosts({ billedCostsAmount }: InvoiceInput) {
+  if (billedCostsAmount != null) throw new InvoiceError("Only a credit note can come off what a client owes");
+}
+
 const moneyValues = ({ number, issueDate, vatDate, amount, vatAmount }: InvoiceInput) => ({
   number,
   issueDate,
@@ -616,16 +644,17 @@ export async function create(workspaceId: string, input: unknown) {
   return change(workspaceId, async (tx) => {
     let { direction } = values;
     let place: Place;
+    let billedCostsAmount: string | null = null;
     const creditsInvoiceId = values.creditsInvoiceId ?? null;
+    if (!creditsInvoiceId) assertNoBilledCosts(values);
     if (creditsInvoiceId) {
       const rows = await load(tx, workspaceId);
       const invoice = findInvoice(rows, creditsInvoiceId);
       if (invoice.credits_invoice_id) throw new InvoiceError("A credit note cannot reduce another credit note");
       assertCreditFits(rows, invoice, values);
       direction = invoice.direction;
-      place = {
-        projectId: invoice.project_id, projectCostId: invoice.cost_id, clientId: invoice.client_id, party: invoice.party,
-      };
+      place = placeOf(invoice);
+      billedCostsAmount = billedCosts(invoice, values);
     } else {
       place = await resolvePlace(tx, workspaceId, direction, values);
     }
@@ -633,7 +662,9 @@ export async function create(workspaceId: string, input: unknown) {
       direction, party: place.party, number: values.number, isCredit: creditsInvoiceId !== null,
     });
     const id = crypto.randomUUID();
-    await tx.insert(invoices).values({ id, workspaceId, direction, creditsInvoiceId, ...place, ...moneyValues(values) });
+    await tx.insert(invoices).values({
+      id, workspaceId, direction, creditsInvoiceId, billedCostsAmount, ...place, ...moneyValues(values),
+    });
     await attach(tx, workspaceId, id, values.paymentIds, { amounts: values.amounts });
     return id;
   });
@@ -655,15 +686,22 @@ export async function update(workspaceId: string, id: string, input: unknown) {
     if (isCredit) assertCreditFits(rows, findInvoice(rows, existing.credits_invoice_id!), values, id);
     else assertHoldsCredits(rows, existing, values);
     // A cost that was removed leaves the invoice on its project, where it can still be corrected.
-    const place = isCredit
-      ? { projectId: existing.project_id, projectCostId: existing.cost_id, clientId: existing.client_id, party: existing.party }
-      : await resolvePlace(tx, workspaceId, existing.direction, values);
+    const place = isCredit ? placeOf(existing) : await resolvePlace(tx, workspaceId, existing.direction, values);
+    if (!isCredit) assertNoBilledCosts(values);
+    const billedCostsAmount = isCredit
+      ? billedCosts(existing, { billedCostsAmount: existing.billed_costs_amount, ...values })
+      : null;
     await assertNumberIsFree(tx, workspaceId, {
       id, direction: existing.direction, party: place.party, number: values.number, isCredit,
     });
     const updatedAt = new Date();
-    await tx.update(invoices).set({ ...place, ...moneyValues(values), updatedAt }).where(eq(invoices.id, id));
-    if (!isCredit) await tx.update(invoices).set({ ...place, updatedAt }).where(eq(invoices.creditsInvoiceId, id));
+    await tx.update(invoices).set({ ...place, ...moneyValues(values), billedCostsAmount, updatedAt }).where(eq(invoices.id, id));
+    if (!isCredit) {
+      await tx.update(invoices).set({ ...place, updatedAt }).where(eq(invoices.creditsInvoiceId, id));
+      if (findInvoice(await load(tx, workspaceId), id).client_id !== existing.client_id) {
+        await clientsService.forgetBilledCosts(tx, workspaceId, eq(invoices.creditsInvoiceId, id));
+      }
+    }
     await settleFrom(tx, workspaceId, before);
     if (place.projectId !== existing.project_id) {
       const moved = (await load(tx, workspaceId)).filter((row) => row.id === id || row.credits_invoice_id === id);
