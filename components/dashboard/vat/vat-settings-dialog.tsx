@@ -202,7 +202,8 @@ export function VatSettingsDialog({
                   Reports, budgets, safe to spend and tithing use each payment without the VAT recorded in it, and
                   payments to and from HMRC count as nothing. A payment you have not checked counts in full. That
                   includes payments from before the date above, until you add their VAT in Transactions. Account
-                  balances and amounts still to pay keep the VAT in.
+                  balances and amounts still to pay keep the VAT in. Net worth takes off the VAT you owe, so do not
+                  record your VAT bill as a debt as well.
                 </p>
               </div>
               <p className="text-xs text-muted-foreground">
