@@ -578,11 +578,13 @@ export function doubleCounts(
 
 /** VAT in the plans of projects that no invoice and no payment holds yet, in pence. */
 export function vatNotCounted(projects: readonly ApiProject[], invoices: readonly ApiInvoice[]) {
-  const parts = invoicedParts(invoiceBooks(invoices));
   const shares = Map.groupBy(
-    invoices.flatMap((invoice) => invoiceFigures(invoice, invoices).shares.map(({ id, vat }) => ({ id, vat, invoice }))),
+    invoices.flatMap((invoice) => invoiceFigures(invoice, invoices).shares.map(({ id, vat }) => (
+      { id, vat, invoice, hasPlace: invoice.payments.find((payment) => payment.id === id)!.counts_here }
+    ))),
     ({ id }) => id,
   );
+  const vatOf = (matches: readonly { vat: number }[]) => matches.reduce((sum, { vat }) => sum + vat, 0);
   let sales = 0;
   let costs = 0;
   for (const project of projects) {
@@ -590,17 +592,22 @@ export function vatNotCounted(projects: readonly ApiProject[], invoices: readonl
     const counted = (direction: ApiInvoice["direction"], costId: string | null) => {
       const isHere = (invoice: ApiInvoice) =>
         invoice.project_id === project.id && invoice.direction === direction && invoice.cost_id === costId;
-      // A refund to a client is a cost here, while its credit note belongs to the sale.
-      const elsewhere = (paymentId: string) => (shares.get(paymentId) ?? [])
-        .reduce((sum, { invoice, vat }) => sum + (isHere(invoice) ? 0 : vat), 0);
+      // The VAT in the part of a payment here that no invoice here holds. It can hold some from an
+      // invoice that does not say where it counts, such as a refund, whose credit note belongs to the sale.
+      const besides = (payment: ApiProjectPayment) => {
+        const matches = (shares.get(payment.id) ?? [])
+          .filter(({ invoice, hasPlace }) => (hasPlace ? isHere(invoice) : payment.own_amount > 0));
+        return payment.vat_amount === null
+          ? vatOf(matches.filter(({ invoice }) => !isHere(invoice)))
+          : toMinorUnits(payment.vat_amount) - vatOf(matches.filter(({ invoice }) => isHere(invoice)));
+      };
       return invoices
         .filter(isHere)
         .reduce((sum, { vat_amount, credits_invoice_id }) => sum + toMinorUnits(vat_amount) * (credits_invoice_id ? -1 : 1), 0)
       + project.payments
         .filter((payment) => payment.cost_id === costId)
         .reduce((sum, payment) => sum
-          + ((uninvoiced(vatPayment(payment), parts.get(payment.id)).vat ?? 0) + elsewhere(payment.id))
-          * (invoicePaymentType({ direction, credits_invoice_id: null }) === payment.type ? 1 : -1), 0);
+          + besides(payment) * (invoicePaymentType({ direction, credits_invoice_id: null }) === payment.type ? 1 : -1), 0);
     };
     // What is due already leaves out the VAT in payments, so that is added back before taking off what counted.
     if (profit.due.vat > 0) sales += Math.max(0, profit.due.vat + profit.received.vat - counted("sent", null));

@@ -133,6 +133,20 @@ describe("one payment for more than one thing", { skip: !process.env.DATABASE_UR
     }
   });
 
+  it("leaves the part for billed costs out of the VAT a project still has to invoice", async () => {
+    for (const costsFirst of [false, true]) {
+      const { w, juno, menus, forMenus, forCosts } = await example();
+      await projects.addProduct(w, menus, { name: "Menu", quantity: 100, unitPrice: 30, vatMode: "plus", vatRateBasisPoints: 2000 });
+      const toInvoice = async () => (await getVatByQuarter(w, "2026-12-24"))!.projects!.to_receive;
+      assert.equal(await toInvoice(), 316.67, "£600.00 of VAT in the plan, less the £283.33 invoiced");
+      const paid = await receive(w, 2020, { projectId: menus, vatAmount: 336.66 });
+      assert.equal(await toInvoice(), 0, "until it is matched, all of its VAT is the project's");
+      for (const id of costsFirst ? [forCosts, forMenus] : [forMenus, forCosts]) await invoices.match(w, id, { paymentIds: [paid.id] });
+      assert.deepEqual(await money(w, { menus, juno }), { project: 1820, client: 200 });
+      assert.equal(await toInvoice(), 296.67, "less the £20.00 in what is on no invoice, and not the client's £33.33");
+    }
+  });
+
   it("is one payment everywhere else, and moves no other figure", async () => {
     const at = await example();
     const { w, bank, juno, forMenus, forCosts } = at;
