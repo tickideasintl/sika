@@ -113,9 +113,10 @@ async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInv
   if (rows.length === 0) return [];
   const paid = Map.groupBy(
     await executor
-      .select({ invoiceId: invoicePayments.invoiceId, matched: invoicePayments.amount, payment: paymentColumns })
+      .select({ invoiceId: invoicePayments.invoiceId, matched: invoicePayments.amount, payment: paymentColumns, clientName: clients.name })
       .from(invoicePayments)
       .innerJoin(transactions, eq(transactions.id, invoicePayments.transactionId))
+      .leftJoin(clients, eq(clients.id, transactions.clientId))
       .where(eq(invoicePayments.workspaceId, workspaceId))
       .orderBy(asc(transactions.date), asc(transactions.id)),
     ({ invoiceId }) => invoiceId,
@@ -137,8 +138,8 @@ async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInv
     vat_amount: Number(invoice.vatAmount),
     credits_invoice_id: invoice.creditsInvoiceId,
     billed_costs_amount: optionalAmount(invoice.billedCostsAmount),
-    payments: (paid.get(invoice.id) ?? []).map(({ payment, matched }) => (
-      { ...invoicePaymentResponse(payment), matched: Number(matched) }
+    payments: (paid.get(invoice.id) ?? []).map(({ payment, matched, clientName: payer }) => (
+      { ...invoicePaymentResponse(payment, payer), matched: Number(matched) }
     )),
   }));
 }

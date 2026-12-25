@@ -188,6 +188,10 @@ describe("whether a payment counts in what a client has paid back", () => {
   it("says the whole of a client's payment joins the project", () => {
     assert.match(clientTotalNote(project, [onProject, tagged])!, /tagged to Juno Cafe joins Cafe menus as a whole.*paid you back/);
     assert.match(clientTotalNote({ ...project, direction: "received" }, [tagged])!, /still owe you back/);
+    assert.match(
+      clientTotalNote(project, [tagged, { project_id: null, client_name: "Elm Studio" }, tagged])!,
+      /payments tagged to Juno Cafe and Elm Studio join Cafe menus as a whole, so none of that money counts/,
+    );
     assert.equal(clientTotalNote(project, [onProject, { project_id: null, client_name: null }]), null);
   });
 

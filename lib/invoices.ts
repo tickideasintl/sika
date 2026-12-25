@@ -188,12 +188,13 @@ export function clientTotalNote(
 ): string | null {
   const { direction, projectName, clientName } = invoice;
   if (projectName) {
-    const tagged = joining.find((payment) => payment.project_id === null && payment.client_name);
-    return tagged
-      ? `The payment tagged to ${tagged.client_name} joins ${projectName} as a whole, so none of it counts in ${
-          direction === "sent" ? "what they have paid you back" : "what they still owe you back"
-        }. If part of it was for something else, record that part as a payment of its own.`
-      : null;
+    const tagged = joining.flatMap((payment) => payment.project_id === null && payment.client_name ? [payment.client_name] : []);
+    if (tagged.length === 0) return null;
+    const names = new Intl.ListFormat("en-GB").format(new Set(tagged));
+    const many = tagged.length > 1;
+    return `The payment${many ? "s" : ""} tagged to ${names} join${many ? "" : "s"} ${projectName} as a whole, so none of ${
+      many ? "that money" : "it"} counts in what they ${direction === "sent" ? "have paid you back" : "still owe you back"
+    }. If part of it was for something else, record that part as a payment of its own.`;
   }
   return direction === "sent" && clientName && joining.some((payment) => payment.project_id !== null)
     ? `A payment on a project does not count in what ${clientName} has paid you back. If part of it was for their costs, record that part as a payment of its own.`

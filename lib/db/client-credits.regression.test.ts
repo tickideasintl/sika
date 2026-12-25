@@ -272,6 +272,16 @@ describe("credit notes and what a client owes", { skip: !process.env.DATABASE_UR
     assert.deepEqual([(await find(w, id)).billed_costs_amount, await due(w, client), await due(w, other)], [null, [180, 0], [0, 0]]);
   });
 
+  it("names the client of a matched payment, which stops counting for them once its invoice joins a project", async () => {
+    const { w, client, one } = await billed({ linked: false });
+    const paid = await receive(w, 120, "2026-11-20", { clientId: client });
+    await invoices.match(w, one, { paymentIds: [paid.id] });
+    assert.deepEqual([(await find(w, one)).payments[0].client_name, await due(w, client)], [party, [60, 0]]);
+    const project = await projects.create(w, { name: "HDMI TV stick", clientId: client });
+    await invoices.update(w, one, { ...sent, number: "1", amount: 120, vatAmount: 20, projectId: project });
+    assert.deepEqual([(await find(w, one)).payments[0].client_name, await due(w, client)], [null, [180, 0]]);
+  });
+
   it("keeps the invoice and forgets the link when the client is deleted", async () => {
     const { w, client, one, credit } = await billed();
     const project = await projects.create(w, { name: "HDMI TV stick", clientId: client });
