@@ -141,10 +141,13 @@ today; it is a position, not a measured market finding.)*
   not one with no account unless it is from before every account's opening date. The
   Flat Rate Scheme, partly exempt sales, and margin schemes are not covered.
 - Invoices, while VAT counts by invoice date: a record of one sent or received, with its
-  number, date, total, and VAT, on a project or on none. It decides only when VAT counts
-  and appears in no other figure, because the payment is still the money. A sent one can be
-  linked to a client, or takes the client of its project. Payments are
-  matched to it, in part or across several invoices, and then hold the VAT it gives them.
+  number, date, total, and VAT, on a project or on none. It decides when VAT counts and
+  where the payments on it count. It is no money of its own, because the payment is still
+  the money. A sent one can be linked to a client, or takes the client of its project.
+  Payments are matched to it, in part or across several invoices, and then hold the VAT it
+  gives them. Each part counts on its invoice's project, or for its client when it is on
+  none, and the rest counts where the payment is recorded, so one payment can cover a
+  project and costs billed to a client. It stays one payment everywhere else.
   The amount for each is filled in and can be changed. A credit note reduces one invoice,
   never by more than its total or its VAT, and takes its VAT off when each refund matched to
   it moved, or on its own date for any part with no refund. A supplier's invoice unpaid
@@ -171,8 +174,9 @@ today; it is a position, not a measured market finding.)*
   worked out in that currency. A partner has a fixed amount, a share of the profit after
   every other cost, or both; a share is an estimate until the project is finished and the
   client has paid in full, and is zero on a loss. A payment on a project has no client of
-  its own, so project money stays out of the client's totals and statement. Projects hold
-  no stock or payment stages, and invoices on one never change its figures.
+  its own, so project money stays out of the client's totals and statement. Only the part of
+  a payment that counts on the project is in its figures. Projects hold no stock or payment
+  stages, and an invoice with no payment on it never changes their figures.
 - Imports: CSV (a signed amount or separate debit and credit columns), OFX/QFX, QIF, and
   CAMT.053, with saved import profiles, a preview, and a duplicate check. Rows that state
   another currency, or an amount with more than one reading, are refused; when a file
