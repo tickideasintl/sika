@@ -120,7 +120,11 @@ export function paymentParts(payment: WholePayment, matches: readonly MatchedPar
         : part.refunded,
     });
   };
-  const feeOn = rest > 0 || matches.length === 0 ? matches.length : sizes.indexOf(Math.max(...sizes));
+  const heldAt = new Map<string, number>();
+  const keys = matches.map((match) => placeKey(match.place ?? payment.place));
+  keys.forEach((key, index) => heldAt.set(key, (heldAt.get(key) ?? 0) + sizes[index]));
+  const largest = Math.max(...heldAt.values());
+  const feeOn = rest > 0 || matches.length === 0 ? matches.length : keys.findIndex((key) => heldAt.get(key) === largest);
   matches.forEach((match, index) => add(match.place ?? payment.place, index, { match, fee: index === feeOn ? payment.fee : 0 }));
   add(payment.place, matches.length, { fee: feeOn === matches.length ? payment.fee : 0 });
   return [...parts.values()].sort((one, other) => other.amount - one.amount);

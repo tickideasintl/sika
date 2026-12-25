@@ -13,6 +13,7 @@ import {
   invoiceFigures,
   invoiceName,
   invoicePlace,
+  isRecordedFor,
   partsNote,
   previewInvoice,
   previewResize,
@@ -65,7 +66,7 @@ export function MatchDialog({
     (paymentId
       ? payment.id === paymentId
       // A refund could be for any credit note, and the wrong one moves its VAT, so none is ticked at first.
-      : !isCredit && invoice.project_id !== null && payment.project_id === invoice.project_id);
+      : !isCredit && isRecordedFor(payment, invoice));
   const own = offered.data?.payments ?? [];
   // A payment ticked in one search stays in the list during the next.
   const payments = [...new Map([

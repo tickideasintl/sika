@@ -37,6 +37,11 @@ describe("where each part of a payment counts", () => {
       paymentParts({ ...wise, place: client("juno") }, [menus]).map(({ place, amount, fee }) => [place.projectId ?? place.clientId, amount, fee]),
       [["menus", 170000, 0], ["juno", 21000, 1000]],
     );
+    const signs = [{ ...menus, amount: 6000, vat: 0 }, { ...menus, invoiceId: "1044", amount: 6000, vat: 0 }];
+    assert.deepEqual(
+      paymentParts({ ...wise, amount: 23000 }, [{ ...costs, amount: 10000, vat: 0 }, ...signs]).map(({ amount, fee }) => [amount, fee]),
+      [[13000, 1000], [10000, 0]], "the largest part, not the largest invoice",
+    );
     const [whole] = paymentParts({ ...wise, place: project("menus") }, [menus]);
     assert.deepEqual([whole.amount, whole.fee, whole.original, whole.own], [191000, 1000, 240667, 21000]);
   });

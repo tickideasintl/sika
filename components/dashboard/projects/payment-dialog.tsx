@@ -143,6 +143,8 @@ export function PaymentDialog({
   // ─── The invoices it is for, which then set its VAT ────────────────────────
   const unpaid = books && tab !== "later" && !currency && !picked?.original_currency
     ? unpaidInvoices(books.invoices, { projectId: project.id, direction: income ? "sent" : "received", costId })
+      // It can be on an invoice only once. Its amount there is changed on the VAT page.
+      .filter(({ invoice }) => !have || !invoice.payments.some(({ id }) => id === picked?.id))
     : [];
   const forInvoices = draft.invoices.flatMap(({ id, amount }, index) => {
     const invoice = unpaid.find((item) => item.invoice.id === id)?.invoice ?? (index === 0 ? unpaid[0]?.invoice : undefined);
@@ -164,8 +166,7 @@ export function PaymentDialog({
         invoiceId: invoice.id, amount: amount === null ? undefined : typedPence(amount),
       })), books.invoices)
     : null;
-  const elsewhereVat = whole ? toMinorUnits(whole.vat_amount ?? 0) - toMinorUnits(picked?.vat_amount ?? 0) : 0;
-  const invoicedVat = covered && covered.vat !== null ? covered.vat - elsewhereVat : null;
+  const invoicedVat = covered?.vat ?? null;
   const setInvoice = (index: number, next: Partial<PaymentDraft["invoices"][number]> | null) => change({
     invoices: forInvoices.map(({ invoice, amount }) => ({ id: invoice.id, amount }))
       .flatMap((row, at) => (at !== index ? [row] : next ? [{ ...row, ...next }] : [])),

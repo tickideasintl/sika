@@ -379,8 +379,18 @@ export function previewSplit(
     matched.set(invoiceId, payments.find(({ id }) => id === payment.id)?.amount ?? 0);
   }
   const own = books.payments.find(({ id }) => id === payment.id)!;
-  return { matched, vat: own.vat, spare: uninvoiced(own, invoicedParts(books).get(payment.id)).amount };
+  const payments = new Map(books.payments.map((row) => [row.id, row]));
+  const already = invoices.filter((invoice) => invoice.payments.some(({ id }) => id === payment.id))
+    .flatMap(({ id }) => invoiceShares(books.invoices.find((row) => row.id === id)!, payments))
+    .reduce((sum, share) => sum + (share.id === payment.id ? share.vat : 0), 0);
+  return { matched, vat: own.vat === null ? null : own.vat - already, spare: uninvoiced(own, invoicedParts(books).get(payment.id)).amount };
 }
+
+/** A payment recorded exactly where an invoice belongs on its project, so likely to be for it. */
+export const isRecordedFor = (
+  payment: Pick<ApiInvoicePayment, "project_id" | "project_cost_id">,
+  invoice: Pick<ApiInvoice, "project_id" | "cost_id">,
+) => invoice.project_id !== null && payment.project_id === invoice.project_id && payment.project_cost_id === invoice.cost_id;
 
 /** An amount someone typed, in pence. What is not money counts as nothing. */
 export const typedPence = (typed: string) => (Number(typed) > 0 ? toMinorUnits(Number(typed).toFixed(2)) : 0);

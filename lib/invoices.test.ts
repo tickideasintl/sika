@@ -11,6 +11,7 @@ import {
   invoiceFigures,
   invoiceList,
   invoicePlace,
+  isRecordedFor,
   previewClientBalance,
   previewInvoice,
   previewSplit,
@@ -156,6 +157,27 @@ describe("credit notes and splits on the screens", () => {
     assert.deepEqual(read({ invoiceId: "i", amount: 6000 }, { invoiceId: "z" }), [{ i: 6000, z: 6000 }, 1000, 0]);
     assert.deepEqual(read({ invoiceId: "i" }, { invoiceId: "z", amount: 9000 }), [{ z: 9000, i: 3000 }, 500, 0]);
     assert.deepEqual(read({ invoiceId: "i", amount: 99999 })[0], { i: 12000 });
+  });
+
+  it("give only the VAT in what was on no invoice before", () => {
+    const paid = payment("part", 120, null, "2026-11-01");
+    const forClient = invoice({
+      id: "c", project_id: null, client_id: "juno", number: "1044", amount: 60, vat_amount: 10,
+      payments: [{ ...paid, matched: 60, counts_here: true }],
+    });
+    for (const [vat_amount, vat] of [[0, 0], [5, 500]]) {
+      const { matched, vat: added, spare } = previewSplit(paid, [{ invoiceId: "i" }], [forClient, invoice({ amount: 60, vat_amount })]);
+      assert.deepEqual([matched.get("i"), added, spare], [6000, vat, 0]);
+    }
+  });
+
+  it("start with a payment only when it is recorded for the same cost", () => {
+    const bill = invoice({ direction: "received", cost_id: "packaging" });
+    const paid = (project_id: string | null, project_cost_id: string | null) => ({ project_id, project_cost_id });
+    assert.equal(isRecordedFor(paid("p", "packaging"), bill), true);
+    assert.equal(isRecordedFor(paid("p", "printing"), bill), false);
+    assert.equal(isRecordedFor(paid("p", null), invoice()), true);
+    assert.equal(isRecordedFor(paid(null, null), invoice({ project_id: null })), false);
   });
 
   it("say when a typed amount does not fit", () => {
