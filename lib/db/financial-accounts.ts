@@ -10,6 +10,7 @@ import { calculateAccountBalance } from "@/lib/account-balance";
 import { feeFingerprint } from "@/lib/import-matching";
 import { holdInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
+import { countsOnProject } from "./payment-parts";
 import { releaseReserves } from "./stewardship-allocations";
 import { ownerUserId } from "./workspaces";
 import {
@@ -318,14 +319,14 @@ export async function removeTransfer(workspaceId: string, id: string) {
       .flatMap((fingerprint) => (fingerprint ? [feeFingerprint(fingerprint)] : []));
     if (fees.length > 0) {
       // The fee came from the same file row, so that importing the row again starts clean.
-      const rows = await tx.select().from(transactions)
+      const rows = await tx.select({ fee: transactions, onProject: sql<boolean>`${countsOnProject()}` }).from(transactions)
         .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.importFingerprint, fees)))
         .for("update");
-      for (const fee of rows) {
+      for (const { fee, onProject } of rows) {
         if (fee.status === "reconciled") {
           throw new Error("The fee recorded with this transfer is reconciled, so the transfer cannot be deleted");
         }
-        if (fee.projectId) {
+        if (onProject) {
           throw new Error("The fee recorded with this transfer is on a project. Take it off the project first");
         }
         if (fee.accountId) assertDateIsOpen(await assertInWorkspace(workspaceId, fee.accountId, tx), fee.date);

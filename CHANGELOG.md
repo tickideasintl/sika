@@ -4,6 +4,29 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### One payment for more than one thing
+
+- **One payment can now cover a project and costs you billed to the same client.** Match it
+  to both invoices, and each part counts where its invoice belongs. If Juno pays £1,900.00
+  for a £1,700.00 project invoice and £200.00 of costs you billed, the project shows
+  £1,700.00 received, and the client's page and PDF statement show £200.00
+- It also works for one payment across two projects or two clients, and for one payment to a
+  supplier across two projects
+- It is still one payment in Transactions, Reports, account balances, and reconciliation, and
+  no VAT figure changes
+- Open the payment to see what each part is for. The forms say how it divides before you save
+- **Matching no longer moves a whole payment onto the invoice's project.** Anything on no
+  invoice stays with the project or client on the payment itself, or on neither. The same
+  goes for a part you take off an invoice. A transfer fee goes with what is on no invoice,
+  or with the largest part
+- A payment matched to an invoice for a client now counts as received from them, even if
+  nobody tagged it to them
+- **No figure changes when you upgrade.** If a payment you had already matched counts somewhere
+  other than its invoice, Sika lists it on the VAT page and on the project's and client's
+  pages. Choose whether to count that part with its invoice or leave it as it is. If you
+  allowed for it another way, such as in the project's price, leave it
+- Workspace exports are now version 12, with where each part counts
+
 ## [1.3.0] - 2026-12-25
 
 Sika 1.3.0 counts UK VAT from the date on your invoices, adds VAT to costs you bill to

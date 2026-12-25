@@ -101,16 +101,28 @@ describe(
         const storage = () => eachTable((table) => `select pg_relation_filenode('${table}') as node`);
 
         const [rowsBefore, storageBefore] = [await rows(), await storage()];
+        const later = {
+          has_place: "boolean not null default false", project_id: "text", project_cost_id: "text", client_id: "text",
+          needs_check: "boolean not null default false",
+        };
         await client.query("alter table invoices add column billed_costs_amount numeric");
+        for (const [name, type] of Object.entries(later)) await client.query(`alter table invoice_payments add column ${name} ${type}`);
         const figuresBefore = await figures();
         await client.query("alter table invoices drop column billed_costs_amount");
+        for (const name of Object.keys(later)) await client.query(`alter table invoice_payments drop column ${name}`);
         assert.deepEqual(figuresBefore.rollups.map(({ notYetRecovered }) => notYetRecovered), [90, 30], "what main says they owe");
 
         await migrate(drizzle(client), { migrationsFolder: migrations });
 
         assert.deepEqual(await figures(), figuresBefore);
-        const [invoicesBefore, ...othersBefore] = rowsBefore;
-        assert.deepEqual(await rows(), [invoicesBefore.map((row) => ({ ...row, billed_costs_amount: null })), ...othersBefore]);
+        const [invoicesBefore, matchesBefore, ...othersBefore] = rowsBefore;
+        const nowhere = { has_place: false, project_id: null, project_cost_id: null, client_id: null, needs_check: false };
+        assert.deepEqual(await rows(), [
+          invoicesBefore.map((row) => ({ ...row, billed_costs_amount: null })),
+          // Migration 0058 then says which client a part is for, where the payment says the same.
+          matchesBefore.map((row) => ({ ...row, ...nowhere, ...(row.invoice_id === "i2" && { has_place: true, client_id: "c1" }) })),
+          ...othersBefore,
+        ]);
         assert.deepEqual(await storage(), storageBefore, "no table is rewritten");
 
         const first = { party: "Brightwater Hotels", number: "1", issueDate: "2026-05-10", amount: 120, vatAmount: 20 };

@@ -6,6 +6,7 @@ import { Percent, Plus } from "lucide-react";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { InvoiceDialogs, type OpenInvoiceDialog } from "@/components/dashboard/invoices/invoice-dialogs";
 import { DoubleCountNotes, InvoicesCard, ShowAll } from "@/components/dashboard/invoices/invoices-card";
+import { PartChecks } from "@/components/dashboard/invoices/part-checks";
 import { EmptyState } from "@/components/dashboard/panel";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { HmrcPaymentDialog } from "@/components/dashboard/vat/hmrc-payment-dialog";
@@ -481,6 +482,7 @@ export function VatPage() {
               </CardContent>
             </Card>
           )}
+          <PartChecks canEdit={canEdit} onSaved={refresh} />
           {byInvoice && books && <DoubleCountNotes books={books} onOpen={canEdit ? setInvoiceDialog : undefined} />}
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-[18px] xl:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-[18px]">

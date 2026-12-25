@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, ilike, isNotNull, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, not, notExists, or, sql } from "drizzle-orm";
 import { fromMinorUnits } from "@sika/core/money";
 import { db } from "@/db/client";
 import {
   clients,
+  invoicePayments,
   invoices,
   projectCosts,
   projectProducts,
@@ -22,6 +23,7 @@ import type {
 } from "@/types";
 import * as clientsService from "./clients";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
+import { countsOnProject, hasOwnPart, partReader, type PartReader } from "./payment-parts";
 import {
   attachablePaymentsSchema,
   idSchema,
@@ -71,15 +73,16 @@ async function load(executor: LedgerReader, workspaceId: string, projectId?: str
   const payments = await executor
     .select()
     .from(transactions)
-    .where(and(
-      eq(transactions.workspaceId, workspaceId),
-      projectId ? eq(transactions.projectId, projectId) : isNotNull(transactions.projectId),
-    ))
+    .where(and(eq(transactions.workspaceId, workspaceId), countsOnProject({ projectId })))
     .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id));
+  const partsOf = await partReader(executor, workspaceId);
 
   const productsOf = Map.groupBy(products, (row) => row.projectId);
   const costsOf = Map.groupBy(costs, (row) => row.projectId);
-  const paymentsOf = Map.groupBy(payments, (row) => row.projectId);
+  const paymentsOf = Map.groupBy(
+    payments.flatMap((row) => partsOf(row).map((part) => ({ row, part }))),
+    ({ part }) => part.place.projectId,
+  );
   return rows.map(({ project, clientName }) => ({
     id: project.id,
     name: project.name,
@@ -109,15 +112,17 @@ async function load(executor: LedgerReader, workspaceId: string, projectId?: str
       share_basis_points: row.shareBasisPoints,
       is_final: row.isFinal,
     })),
-    payments: (paymentsOf.get(project.id) ?? []).map((row) => ({
+    payments: (paymentsOf.get(project.id) ?? []).map(({ row, part }) => ({
       id: row.id,
       type: row.type,
-      cost_id: row.projectCostId,
-      amount: amount(row.amount),
+      cost_id: part.place.costId,
+      amount: part.amount,
+      whole_amount: amount(row.amount),
+      own_amount: part.own,
       original_currency: row.originalCurrency,
-      original_amount: optionalAmount(row.originalAmount),
-      fee_amount: optionalAmount(row.feeAmount),
-      vat_amount: optionalAmount(row.vatAmount),
+      original_amount: part.originalAmount,
+      fee_amount: part.feeAmount,
+      vat_amount: part.vatAmount,
       vat_settlement: row.vatSettlement,
       date: row.date,
       payee: row.payee,
@@ -175,6 +180,7 @@ export function summarise(project: ApiProject): ApiProjectSummary {
 export async function formDefaults(workspaceId: string): Promise<ApiProjectDefaults> {
   workspaceIdSchema.parse(workspaceId);
   const kind = sql<ProjectCostGroup | "sale">`coalesce(${projectCosts.costGroup}::text, 'sale')`;
+  const costId = sql`coalesce(${invoicePayments.projectCostId}, ${transactions.projectCostId})`;
   const newest = [desc(transactions.createdAt), desc(transactions.id)];
   const [[last], used] = await Promise.all([
     db
@@ -182,7 +188,7 @@ export async function formDefaults(workspaceId: string): Promise<ApiProjectDefau
       .from(transactions)
       .where(and(
         eq(transactions.workspaceId, workspaceId),
-        isNotNull(transactions.projectId),
+        countsOnProject(),
         eq(transactions.type, "expense"),
       ))
       .orderBy(...newest)
@@ -190,14 +196,15 @@ export async function formDefaults(workspaceId: string): Promise<ApiProjectDefau
     db
       .selectDistinctOn([kind], { kind, category: transactions.category, accountId: transactions.accountId })
       .from(transactions)
-      .leftJoin(projectCosts, eq(projectCosts.id, transactions.projectCostId))
+      .leftJoin(invoicePayments, and(eq(invoicePayments.transactionId, transactions.id), isNotNull(invoicePayments.projectId)))
+      .leftJoin(projectCosts, eq(projectCosts.id, costId))
       .where(and(
         eq(transactions.workspaceId, workspaceId),
-        isNotNull(transactions.projectId),
+        or(isNotNull(transactions.projectId), isNotNull(invoicePayments.projectId)),
         // A refund has an income category, which its cost cannot use.
         or(
-          and(eq(transactions.type, "expense"), isNotNull(transactions.projectCostId)),
-          and(eq(transactions.type, "income"), isNull(transactions.projectCostId)),
+          and(eq(transactions.type, "expense"), sql`${costId} is not null`),
+          and(eq(transactions.type, "income"), sql`${costId} is null`),
         ),
       ))
       .orderBy(kind, ...newest),
@@ -227,6 +234,8 @@ const attachable = (workspaceId: string, type: "income" | "expense") => and(
   eq(transactions.workspaceId, workspaceId),
   eq(transactions.type, type),
   isNull(transactions.projectId),
+  // What an invoice places stays there, so there has to be something else to move.
+  hasOwnPart,
   eq(transactions.vatSettlement, false),
   notExists(settlesClientOutgoing(db, transactions.id)),
 );
@@ -236,17 +245,21 @@ const attachableQuery = () => db
   .from(transactions)
   .leftJoin(clients, eq(clients.id, transactions.clientId));
 
+/** Only the part that would move, because the rest counts where its invoices belong. */
 function attachableResponse(
+  partsOf: PartReader,
   { payment, clientName }: { payment: typeof transactions.$inferSelect; clientName: string | null },
 ): ApiAttachablePayment {
+  const part = partsOf(payment, { ownOnly: true })[0];
   return {
     id: payment.id,
     type: payment.type,
-    amount: amount(payment.amount),
+    amount: part.amount,
+    whole_amount: amount(payment.amount),
     original_currency: payment.originalCurrency,
-    original_amount: optionalAmount(payment.originalAmount),
-    fee_amount: optionalAmount(payment.feeAmount),
-    vat_amount: optionalAmount(payment.vatAmount),
+    original_amount: part.originalAmount,
+    fee_amount: part.feeAmount,
+    vat_amount: part.vatAmount,
     date: payment.date,
     payee: payment.payee,
     category: payment.category,
@@ -272,7 +285,8 @@ export async function listAttachable(workspaceId: string, input: { type: string 
     ))
     .orderBy(desc(transactions.date), desc(transactions.createdAt), desc(transactions.id))
     .limit(ATTACHABLE_LIMIT);
-  return rows.map(attachableResponse);
+  const partsOf = await partReader(db, workspaceId);
+  return rows.map((row) => attachableResponse(partsOf, row));
 }
 
 /** A payment of the same amount within a week, which may be the one about to be typed in. */
@@ -286,12 +300,14 @@ export async function findSamePayment(
   const [row] = await attachableQuery()
     .where(and(
       attachable(workspaceId, type),
+      // One that is partly on a project already is not waiting to be put on one.
+      not(countsOnProject()!),
       eq(transactions.amount, String(total)),
       sql`${daysApart} <= 7`,
     ))
     .orderBy(daysApart, desc(transactions.createdAt), desc(transactions.id))
     .limit(1);
-  return row ? attachableResponse(row) : null;
+  return row ? attachableResponse(await partReader(db, workspaceId), row) : null;
 }
 
 // ─── Rules shared by every change ────────────────────────────────────────────
@@ -341,7 +357,7 @@ async function assertNoPayments(executor: LedgerReader, workspaceId: string, cos
   const [payment] = await executor
     .select({ id: transactions.id })
     .from(transactions)
-    .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.projectCostId, costId)))
+    .where(and(eq(transactions.workspaceId, workspaceId), countsOnProject({ costId })))
     .limit(1);
   // Without its cost, a refund would read as the client paying.
   if (payment) throw new ProjectError("Payments are recorded on this cost. Move them or take them off the project first");
@@ -394,10 +410,18 @@ export async function update(workspaceId: string, id: string, input: unknown) {
   });
 }
 
-/** Its payments stay in Transactions. The invoices sent for it stay with its client. */
+/**
+ * Its payments stay in Transactions. The invoices sent for it stay with its client, and money
+ * already matched to them counts nowhere, because it was never for costs billed to them.
+ */
 export async function remove(workspaceId: string, id: string) {
   return change(workspaceId, async (tx) => {
     const { clientId } = await assertProject(tx, workspaceId, id);
+    // With the project gone, there is nothing left to ask about a payment on its invoices.
+    await tx
+      .update(invoicePayments)
+      .set({ needsCheck: false })
+      .where(inArray(invoicePayments.invoiceId, tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.projectId, id))));
     if (clientId) {
       await tx
         .update(invoices)
@@ -625,6 +649,15 @@ export interface PaymentProjectInput {
 
 type PaymentProject = Pick<typeof transactions.$inferSelect, "projectId" | "projectCostId">;
 
+/** Refuses a payment that already counts in full for a client, through an outgoing billed to them. */
+export async function assertCanJoinProject(executor: LedgerReader, transactionId: string) {
+  if ((await settlesClientOutgoing(executor, transactionId).limit(1)).length > 0) {
+    throw new ProjectError(
+      "This payment settles an outgoing billed to a client, so it already counts there and cannot join a project",
+    );
+  }
+}
+
 /** The project and cost to store for a payment. Call with the workspace ledger locked. */
 export async function resolvePaymentProject(
   tx: LedgerTransaction,
@@ -651,11 +684,7 @@ export async function resolvePaymentProject(
   const moved = projectId !== existing?.projectId;
   if (moved) {
     await assertProject(tx, workspaceId, projectId);
-    if (existing && (await settlesClientOutgoing(tx, existing.id).limit(1)).length > 0) {
-      throw new ProjectError(
-        "This payment settles an outgoing billed to a client, so it already counts there and cannot join a project",
-      );
-    }
+    if (existing) await assertCanJoinProject(tx, existing.id);
   }
   if (input.newProjectCost) {
     if (input.projectCostId) throw new ProjectError("Choose a cost or name a new one, not both");

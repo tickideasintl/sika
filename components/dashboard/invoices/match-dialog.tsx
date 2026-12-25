@@ -10,9 +10,10 @@ import { useDebounce } from "@/hooks/use-debounce";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
 import {
   amountProblem,
-  clientTotalNote,
   invoiceFigures,
   invoiceName,
+  invoicePlace,
+  partsNote,
   previewInvoice,
   previewResize,
   projectWithPayments,
@@ -107,12 +108,10 @@ export function MatchDialog({
   const target = isCredit ? "credit note" : "invoice";
   const listError = offered.error ?? found.error;
   const early = preview && !isCredit ? earlyHint(invoice, picked, preview, books.invoices) : [];
-  const clientNote = preview && !isCredit
-    ? clientTotalNote(
-        { direction: invoice.direction, projectName: invoice.project_name, clientName: invoice.client_name },
-        picked.filter(({ id }) => preview.matched.has(id)),
-      )
-    : null;
+  const counts = { id: invoice.id, place: invoicePlace(invoice), name: invoice.project_name ?? invoice.client_name };
+  const partNotes = preview
+    ? picked.filter(({ id }) => preview.matched.has(id)).flatMap((payment) => partsNote(payment, preview, counts, books.invoices) ?? [])
+    : [];
   const hints = preview
     ? [
         {
@@ -126,7 +125,7 @@ export function MatchDialog({
         },
         ...early,
         ...spareHint(preview, amounts, target),
-        ...(clientNote ? [{ text: clientNote }] : []),
+        ...partNotes.map((text) => ({ text })),
       ]
     : [];
   return (
@@ -189,9 +188,7 @@ export function MatchDialog({
         owed={toMinorUnits(books.vat.owed)}
         preview={preview}
         project={project}
-        nextProject={preview && project && projectWithPayments(
-          project, preview, isCredit && sent ? [] : picked, invoice.cost_id,
-        )}
+        nextProject={preview && project && projectWithPayments(project, preview, picked, counts, books.invoices)}
         hints={hints}
       />
     </FormDialog>
@@ -214,6 +211,9 @@ export function MatchAmountDialog({ books, invoice, paymentId, onClose, onSaved 
     invoices: books.invoices, startDate: books.vat.start_date,
   });
   const problem = amountProblem(typed, preview.matched.get(paymentId) ?? 0);
+  const note = partsNote(
+    payment, preview, { id: invoice.id, place: invoicePlace(invoice), name: invoice.project_name ?? invoice.client_name }, books.invoices,
+  );
 
   const submit = () => {
     if (problem) return false;
@@ -251,9 +251,12 @@ export function MatchAmountDialog({ books, invoice, paymentId, onClose, onSaved 
         preview={problem ? null : preview}
         project={null}
         nextProject={null}
-        hints={!problem && preview.spare > 0
-          ? [{ text: `${money.plain(preview.spare)} of it will be on no invoice. If it was for another one, match it there next.` }]
-          : []}
+        hints={problem ? [] : [
+          ...(preview.spare > 0
+            ? [{ text: `${money.plain(preview.spare)} of it will be on no invoice. If it was for another one, match it there next.` }]
+            : []),
+          ...(note ? [{ text: note }] : []),
+        ]}
       />
     </FormDialog>
   );

@@ -279,7 +279,7 @@ describe("credit notes and what a client owes", { skip: !process.env.DATABASE_UR
     assert.deepEqual([(await find(w, one)).payments[0].client_name, await due(w, client)], [party, [60, 0]]);
     const project = await projects.create(w, { name: "HDMI TV stick", clientId: client });
     await invoices.update(w, one, { ...sent, number: "1", amount: 120, vatAmount: 20, projectId: project });
-    assert.deepEqual([(await find(w, one)).payments[0].client_name, await due(w, client)], [null, [180, 0]]);
+    assert.deepEqual([(await find(w, one)).payments[0].counts_here, await due(w, client)], [true, [180, 0]]);
   });
 
   it("keeps the invoice and forgets the link when the client is deleted", async () => {

@@ -252,11 +252,13 @@ export function PartnersCard({ profit: r, cancelled }: { profit: ProjectProfit; 
 }
 
 export function PaymentsCard({
+  projectId,
   payments,
   profit,
   invoices = [],
   onMove,
 }: {
+  projectId: string;
   payments: ApiProjectPayment[];
   profit: ProjectProfit;
   invoices?: readonly ApiInvoice[];
@@ -274,7 +276,7 @@ export function PaymentsCard({
     return row.cost.group === "partners" ? "Partner payment" : costName(row);
   };
   const onInvoices = (payment: ApiProjectPayment) => {
-    const rows = invoicesOn(invoices, payment.id);
+    const rows = invoicesOn(invoices, payment.id).filter((invoice) => invoice.project_id === projectId);
     return rows.length > 0 ? ` · ${invoiceList(rows)}` : "";
   };
   return (
@@ -298,7 +300,7 @@ export function PaymentsCard({
               amount: payment.amount, feeAmount: payment.fee_amount, originalAmount: payment.original_amount,
             });
             return (
-              <li key={payment.id} className="flex items-center gap-3 px-[var(--card-padding)] py-3">
+              <li key={`${payment.id} ${payment.cost_id}`} className="flex items-center gap-3 px-[var(--card-padding)] py-3">
                 <span className={cn("flex size-7 flex-none items-center justify-center rounded-lg", tone.surface, tone.text)}>
                   <Icon className="size-3.5" />
                 </span>
@@ -313,6 +315,7 @@ export function PaymentsCard({
                   <p className={cn("text-sm font-semibold", tone.text)}>
                     {incoming ? "+" : "−"}{money.plain(Math.round(payment.amount * 100))}
                   </p>
+                  {payment.amount < payment.whole_amount && <p>of {money.plain(Math.round(payment.whole_amount * 100))}</p>}
                   {vatOn && payment.vat_amount === null && <p>VAT not checked</p>}
                   {payment.vat_amount ? (
                     <p>

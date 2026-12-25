@@ -28,6 +28,7 @@ import {
   payable,
   previewClientBalance,
   previewInvoice,
+  invoicePlace,
   projectWithPayments,
   sameName,
   typedAmounts,
@@ -387,7 +388,9 @@ export function CreditNoteForm({
         owed={toMinorUnits(books.vat.owed)}
         preview={preview}
         project={project}
-        nextProject={preview && project && projectWithPayments(project, preview, sent ? [] : picked, invoice.cost_id)}
+        nextProject={preview && project && projectWithPayments(
+          project, preview, picked, { id: base.id, place: invoicePlace({ ...invoice, credits_invoice_id: invoice.id }) }, books.invoices,
+        )}
         client={balance && {
           label: `What ${clientName} owes`,
           value: balanceText(balance.now) === balanceText(balance.next)

@@ -53,7 +53,7 @@ export function PaymentPicker({
     return [
       formatDate(payment.date),
       projectId && payment.project_id === null ? "not on a project yet" : "",
-      payment.project_id && payment.project_id !== projectId ? "on another project" : "",
+      payment.project_id && payment.project_id !== projectId ? (projectId ? "on another project" : "on a project") : "",
       part ? `${pounds(fromMinorUnits(uninvoiced(vatPayment(payment), part).amount))} of it on no invoice` : "",
     ].filter(Boolean).join(" · ");
   };

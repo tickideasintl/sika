@@ -32,16 +32,18 @@ import {
   invoiceList,
   invoiceName,
   invoicePaymentType,
+  invoicePlace,
   type InvoiceRef,
   invoicesOn,
   takeOffFirst,
   vatPayment,
 } from "@/lib/invoices";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import type { ApiInvoice, ApiInvoicePayment, ApiInvoices } from "@/types";
+import type { ApiInvoice, ApiInvoicePayment, ApiInvoices, ApiPartCheck } from "@/types";
 import * as clientsService from "./clients";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
-import { assertProject, findCost, resolvePaymentProject } from "./projects";
+import { matchPlace } from "./payment-parts";
+import { assertCanJoinProject, assertProject, findCost } from "./projects";
 import { isIncomeSinceOptIn, syncIncomeAllocation } from "./stewardship-allocations";
 import {
   idSchema,
@@ -49,6 +51,7 @@ import {
   invoiceMatchAmountSchema,
   invoiceMatchSchema,
   invoicePaymentsSchema,
+  partCheckSchema,
   invoiceUpdateSchema,
   workspaceIdSchema,
 } from "./validation";
@@ -75,6 +78,7 @@ const paymentColumns = {
   date: transactions.date,
   payee: transactions.payee,
   category: transactions.category,
+  clientId: transactions.clientId,
   projectId: transactions.projectId,
   projectCostId: transactions.projectCostId,
 };
@@ -92,6 +96,7 @@ export function invoicePaymentResponse(
     date: row.date,
     payee: row.payee,
     category: row.category,
+    client_id: row.clientId,
     client_name: clientName,
     project_id: row.projectId,
     project_cost_id: row.projectCostId,
@@ -113,7 +118,10 @@ async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInv
   if (rows.length === 0) return [];
   const paid = Map.groupBy(
     await executor
-      .select({ invoiceId: invoicePayments.invoiceId, matched: invoicePayments.amount, payment: paymentColumns, clientName: clients.name })
+      .select({
+        invoiceId: invoicePayments.invoiceId, matched: invoicePayments.amount, countsHere: invoicePayments.hasPlace,
+        payment: paymentColumns, clientName: clients.name,
+      })
       .from(invoicePayments)
       .innerJoin(transactions, eq(transactions.id, invoicePayments.transactionId))
       .leftJoin(clients, eq(clients.id, transactions.clientId))
@@ -138,8 +146,8 @@ async function load(executor: LedgerReader, workspaceId: string): Promise<ApiInv
     vat_amount: Number(invoice.vatAmount),
     credits_invoice_id: invoice.creditsInvoiceId,
     billed_costs_amount: optionalAmount(invoice.billedCostsAmount),
-    payments: (paid.get(invoice.id) ?? []).map(({ payment, matched, clientName: payer }) => (
-      { ...invoicePaymentResponse(payment, payer), matched: Number(matched) }
+    payments: (paid.get(invoice.id) ?? []).map(({ payment, matched, countsHere, clientName: payer }) => (
+      { ...invoicePaymentResponse(payment, payer), matched: Number(matched), counts_here: countsHere }
     )),
   }));
 }
@@ -276,7 +284,8 @@ export async function listPayments(workspaceId: string, input: unknown): Promise
                       : isCredit ? sameParty : isNull(transactions.projectCostId),
                   )
                 : undefined,
-              and(isNull(transactions.projectId), sameParty),
+              // One already divided between invoices may be partly for this one, wherever it was recorded.
+              and(or(isNull(transactions.projectId), sql`${matched} > 0`), sameParty),
             ),
           ),
     ))
@@ -299,6 +308,71 @@ export async function listForPayment(workspaceId: string, transactionId: string)
     .where(and(eq(invoicePayments.workspaceId, workspaceId), eq(invoicePayments.transactionId, transactionId)))
     .orderBy(asc(invoices.issueDate), asc(invoices.createdAt), asc(invoices.id));
   return rows.map((row) => ({ ...row, amount: Number(row.amount) }));
+}
+
+/**
+ * Payments matched before their parts counted by invoice, where the two disagree. Someone
+ * may have put the payment there on purpose, so no figure moves until a person says.
+ */
+export async function listChecks(workspaceId: string): Promise<ApiPartCheck[]> {
+  workspaceIdSchema.parse(workspaceId);
+  const waiting = await db
+    .select({ match: invoicePayments, projectName: projects.name, clientId: clients.id, clientName: clients.name })
+    .from(invoicePayments)
+    .innerJoin(transactions, eq(transactions.id, invoicePayments.transactionId))
+    .leftJoin(projects, eq(projects.id, transactions.projectId))
+    .leftJoin(clients, eq(clients.id, transactions.clientId))
+    .where(and(eq(invoicePayments.workspaceId, workspaceId), eq(invoicePayments.needsCheck, true)))
+    .orderBy(desc(transactions.date), desc(transactions.id), asc(invoicePayments.invoiceId));
+  if (waiting.length === 0) return [];
+  const rows = await load(db, workspaceId);
+  return waiting.flatMap(({ match, projectName, clientId, clientName }) => {
+    const invoice = findInvoice(rows, match.invoiceId);
+    const payment = invoice.payments.find(({ id }) => id === match.transactionId)!;
+    const place = invoicePlace(invoice);
+    // Someone may have settled it since, by moving the payment or changing the invoice.
+    if (!place || (place.projectId === payment.project_id && place.clientId === payment.client_id)) return [];
+    return [{
+      invoice_id: invoice.id,
+      invoice_number: invoice.number,
+      transaction_id: payment.id,
+      payment_amount: payment.amount,
+      date: payment.date,
+      payee: payment.payee,
+      amount: payment.matched,
+      counts_on: { project_id: payment.project_id, project_name: projectName, client_id: clientId, client_name: clientName },
+      belongs_on: {
+        project_id: invoice.project_id,
+        project_name: invoice.project_name,
+        client_id: invoice.project_id ? null : invoice.client_id,
+        client_name: invoice.project_id ? null : invoice.client_name,
+      },
+    }];
+  });
+}
+
+/** Count that part where its invoice belongs, or leave it as it is. Either way it is not asked about again. */
+export async function answerCheck(workspaceId: string, input: unknown) {
+  workspaceIdSchema.parse(workspaceId);
+  const { invoiceId, transactionId, move } = partCheckSchema.parse(input);
+  // Not `change`, because the figures it is about are shown however VAT is counted.
+  return db.transaction(async (tx) => {
+    await lockWorkspaceLedger(tx, workspaceId);
+    const which = and(
+      eq(invoicePayments.workspaceId, workspaceId),
+      eq(invoicePayments.invoiceId, invoiceId),
+      eq(invoicePayments.transactionId, transactionId),
+      eq(invoicePayments.needsCheck, true),
+    );
+    const [waiting] = await tx.select({ id: invoicePayments.invoiceId }).from(invoicePayments).where(which).limit(1);
+    if (!waiting) throw new InvoiceError("Someone has already answered this. Reload the page");
+    const invoice = findInvoice(await load(tx, workspaceId), invoiceId);
+    const payment = invoice.payments.find(({ id }) => id === transactionId)!;
+    await tx
+      .update(invoicePayments)
+      .set(move ? await resolvePart(tx, invoice, [{ id: payment.id, projectId: payment.project_id }]) : { needsCheck: false })
+      .where(which);
+  });
 }
 
 // ─── Changing ────────────────────────────────────────────────────────────────
@@ -337,27 +411,30 @@ async function saveVat(
   }
 }
 
-/** Put a payment that is on no project on its invoice's, where both show the same money. */
-async function placeOnProject(tx: LedgerTransaction, workspaceId: string, invoice: ApiInvoice, rows: Transaction[]) {
-  // Money paid back to a client is a cost on a project, and a credit note does not say which.
-  if (!invoice.project_id || (invoice.credits_invoice_id && invoice.direction === "sent")) return;
-  for (const row of rows) {
-    if (row.projectId) continue;
-    if (invoice.direction === "received" && !invoice.cost_id) {
-      throw new InvoiceError(`Choose what ${invoiceList([invoice])} is for on the project first`);
-    }
-    const place = await resolvePaymentProject(
-      tx,
-      workspaceId,
-      { type: row.type, clientId: null, vatSettlement: false },
-      { projectId: invoice.project_id, projectCostId: invoice.cost_id },
-      row,
-    );
-    await tx
-      .update(transactions)
-      .set({ ...place, clientId: null, rebillVatMode: null, rebillVatRateBasisPoints: null, updatedAt: new Date() })
-      .where(eq(transactions.id, row.id));
+/** What to store on a match, so that the part of the payment on this invoice counts where the invoice belongs. */
+async function resolvePart(tx: LedgerTransaction, invoice: ApiInvoice, payments: readonly { id: string; projectId: string | null }[]) {
+  const place = invoicePlace(invoice);
+  if (invoice.direction === "received" && invoice.project_id && !place && payments.some(({ projectId }) => !projectId)) {
+    throw new InvoiceError(`Choose what ${invoiceList([invoice])} is for on the project first`);
   }
+  if (place?.projectId) {
+    for (const { id } of payments) await assertCanJoinProject(tx, id);
+  }
+  return {
+    hasPlace: place !== null,
+    projectId: place?.projectId ?? null,
+    projectCostId: place?.costId ?? null,
+    clientId: place?.clientId ?? null,
+    needsCheck: false,
+  };
+}
+
+/** Move the part of each payment on this invoice to where the invoice belongs now. */
+async function moveParts(tx: LedgerTransaction, workspaceId: string, invoice: ApiInvoice) {
+  if (invoice.payments.length === 0) return;
+  const part = await resolvePart(tx, invoice, invoice.payments.map(({ id, project_id: projectId }) => ({ id, projectId })));
+  await tx.update(invoicePayments).set(part)
+    .where(and(eq(invoicePayments.workspaceId, workspaceId), eq(invoicePayments.invoiceId, invoice.id)));
 }
 
 const findInvoice = (rows: readonly ApiInvoice[], id: string) => {
@@ -421,10 +498,10 @@ async function attach(
   for (const [id, amount] of asked) {
     assertFits(amount, added.find((row) => row.id === id)?.amount ?? 0, rows.find((row) => row.id === id)!, invoice);
   }
+  const part = await resolvePart(tx, invoice, rows.filter((row) => added.some(({ id }) => id === row.id)));
   await tx.insert(invoicePayments).values(added.map(({ id, amount }) => (
-    { invoiceId, transactionId: id, workspaceId, amount: String(fromMinorUnits(amount)) }
+    { invoiceId, transactionId: id, workspaceId, amount: String(fromMinorUnits(amount)), ...part }
   )));
-  await placeOnProject(tx, workspaceId, invoice, rows.filter((row) => added.some(({ id }) => id === row.id)));
   await saveVat(tx, books.payments, after.payments, newPaymentId);
 }
 
@@ -707,12 +784,10 @@ export async function update(workspaceId: string, id: string, input: unknown) {
       }
     }
     await settleFrom(tx, workspaceId, before);
-    if (place.projectId !== existing.project_id) {
+    const was = placeOf(existing);
+    if (place.projectId !== was.projectId || place.projectCostId !== was.projectCostId || place.clientId !== was.clientId) {
       const moved = (await load(tx, workspaceId)).filter((row) => row.id === id || row.credits_invoice_id === id);
-      for (const row of moved.filter(({ payments }) => payments.length > 0)) {
-        const ids = row.payments.map((payment) => payment.id);
-        await placeOnProject(tx, workspaceId, row, await tx.select().from(transactions).where(inArray(transactions.id, ids)));
-      }
+      for (const row of moved) await moveParts(tx, workspaceId, row);
     }
     await attach(tx, workspaceId, id, values.paymentIds, { amounts: values.amounts });
   });
@@ -776,6 +851,9 @@ function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; 
  * the invoices cannot hold. While VAT counts by payment nobody can see invoices, so
  * the payment is taken off them instead. What it returns says whether the payment may
  * have changed again. Needs the workspace ledger locked.
+ *
+ * Taking it off its invoices also takes away where their parts count. A payment on no
+ * project or client of its own then goes where its largest part was, so it is not lost there.
  */
 export async function holdInvoices(
   tx: LedgerTransaction,
@@ -799,7 +877,17 @@ export async function holdInvoices(
     invoicesOn(rows, transactionId),
   );
   if (problem && inUse) throw new InvoiceError(problem);
-  if (problem) await tx.delete(invoicePayments).where(matches);
+  if (problem) {
+    const parts = await tx.delete(invoicePayments).where(matches).returning();
+    const place = parts.sort((one, other) => Number(other.amount) - Number(one.amount)).map(matchPlace).find((part) => part?.projectId || part?.clientId);
+    const isRefund = place?.clientId && next.type === "expense";
+    if (!place || isRefund || next.vatSettlement || next.type !== before.payments.find(({ id }) => id === transactionId)!.type) return nothing;
+    return async () => (await tx
+      .update(transactions)
+      .set({ projectId: place.projectId, projectCostId: place.costId, clientId: place.clientId, updatedAt: new Date() })
+      .where(and(eq(transactions.id, transactionId), isNull(transactions.projectId), isNull(transactions.clientId)))
+      .returning({ id: transactions.id })).length > 0;
+  }
   if (!inUse) return nothing;
   return async () => {
     await settleFrom(tx, workspaceId, before);

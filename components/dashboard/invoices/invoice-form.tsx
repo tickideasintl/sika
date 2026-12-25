@@ -27,12 +27,13 @@ import { usePartyLabels } from "@/hooks/use-party-labels";
 import { localDateString } from "@/lib/civil-date";
 import {
   amountProblem,
-  clientTotalNote,
   invoiceFigures,
   type InvoicePreview,
   invoicedSoFar,
   invoiceList,
   previewInvoice,
+  invoicePlace,
+  partsNote,
   projectWithPayments,
   quarterName,
   sameName,
@@ -306,7 +307,7 @@ export function InvoiceForm({
   const isOwn = (payment: ApiInvoicePayment) => draft.projectId !== null && payment.project_id === draft.projectId;
   const candidates = ready
     ? (listed?.payments ?? []).filter((payment) =>
-        (isOwn(payment) ? payment.project_cost_id === costId : payment.project_id === null)
+        (!isOwn(payment) || payment.project_cost_id === costId)
         && !invoice?.payments.some(({ id }) => id === payment.id))
     : [];
   const isPicked = (payment: ApiInvoicePayment) => draft.picks[payment.id] ?? (!invoice && isOwn(payment));
@@ -332,6 +333,14 @@ export function InvoiceForm({
         invoices: books.invoices, payments: candidates, startDate: books.vat.start_date, amounts,
       })
     : null;
+
+  const counts = {
+    id: invoice?.id ?? "draft",
+    name: project?.name ?? linked?.name ?? null,
+    place: invoicePlace({
+      direction: draft.direction, credits_invoice_id: null, project_id: draft.projectId, cost_id: costId, client_id: clientId,
+    }),
+  };
 
   const check = () => {
     const found: DraftErrors = {};
@@ -400,15 +409,11 @@ export function InvoiceForm({
       hints.push({ warn: "Tick the payment if it was for this invoice.", text: "Otherwise its VAT counts twice." });
     }
     hints.push(...spareHint(preview, amounts));
-    const clientNote = clientTotalNote(
-      { direction: draft.direction, projectName: project?.name ?? null, clientName: linked?.name ?? null },
-      [
-        // Payments already on the invoice move to a project with it.
-        ...(invoice && invoice.project_id !== draft.projectId ? invoice.payments : []),
-        ...picked.filter(({ id }) => preview.matched.has(id)),
-      ],
-    );
-    if (clientNote) hints.push({ text: clientNote });
+    // The part of a payment already on the invoice moves with it.
+    for (const payment of [...(invoice?.payments ?? []), ...picked].filter(({ id }) => preview.matched.has(id))) {
+      const note = partsNote(payment, preview, counts, books.invoices);
+      if (note) hints.push({ text: note });
+    }
     const { planned } = suggested;
     if (planned && toMinorUnits(amount.toFixed(2)) > planned.gross) {
       hints.push({
@@ -650,7 +655,7 @@ export function InvoiceForm({
             owed={toMinorUnits(books.vat.owed)}
             preview={preview}
             project={project}
-            nextProject={preview && project && projectWithPayments(project, preview, picked, costId)}
+            nextProject={preview && project && projectWithPayments(project, preview, picked, counts, books.invoices)}
             hints={hints}
           />
         </>

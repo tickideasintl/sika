@@ -13,6 +13,7 @@ import {
   Repeat,
   Trash2,
 } from "lucide-react";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { apiFetch, apiFetchBlob, useApiQuery } from "@/hooks/use-api";
 import { usePartyLabels } from "@/hooks/use-party-labels";
 import { useToast } from "@/hooks/use-toast";
@@ -33,13 +34,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PartChecks } from "@/components/dashboard/invoices/part-checks";
 import { EmptyState, StatTile } from "@/components/dashboard/panel";
 import { ClientFormFields, type ClientFormData } from "./client-form-fields";
 import { RebillModeBadge } from "./rebill-mode-badge";
 
 interface ClientActivity {
   id: string;
+  /** The part that is for this client. */
   amount: number;
+  whole_amount: number;
   date: string;
   type: TransactionType;
   category: string;
@@ -139,6 +143,8 @@ interface ClientDetailResponse {
 export function ClientDetail({ clientId }: { clientId: string }) {
   const labels = usePartyLabels();
   const vatOn = useVatStartDate() !== null;
+  const { activeWorkspace } = useWorkspace();
+  const canEdit = activeWorkspace !== null && activeWorkspace.role !== "viewer";
   const router = useRouter();
   const { toast } = useToast();
   const { data, loading, error, refresh } = useApiQuery<ClientDetailResponse>(
@@ -385,6 +391,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
       </div>
 
       {vatOn && <VatChecks checks={client.vat_checks} />}
+      <PartChecks clientId={client.id} canEdit={canEdit} onSaved={refresh} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <StatTile
@@ -527,6 +534,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
                     <p className="truncate text-[13px] font-medium">{row.category}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {formatDate(row.date)}
+                      {row.amount < row.whole_amount && ` · part of a ${formatCurrency(row.whole_amount)} payment`}
                       {row.notes && ` · ${row.notes}`}
                     </p>
                   </div>

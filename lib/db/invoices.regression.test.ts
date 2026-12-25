@@ -26,6 +26,7 @@ import * as clients from "./clients";
 import * as accounts from "./financial-accounts";
 import * as invoices from "./invoices";
 import { getNetWorthSummary } from "./net-worth";
+import { listParts } from "./payment-parts";
 import { saveExampleProject } from "./project-examples.fixture";
 import * as projects from "./projects";
 import * as recurring from "./recurring-outgoings";
@@ -97,6 +98,9 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
     assert.ok(invoice);
     return invoice;
   };
+  /** The project, cost and client that each part of a payment counts for. */
+  const countsFor = async (w: string, id: string) =>
+    (await listParts(w, id)).map((part) => [part.project_name, part.cost_name, part.client_name, part.amount]);
   const matched = async (w: string, id: string) => (await find(w, id)).payments.map((row) => row.matched);
   const refuses = (work: Promise<unknown>, message: RegExp) => assert.rejects(work, message);
 
@@ -356,10 +360,11 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       await invoices.create(w, { ...bill, projectId: hdmi.id, projectCostId: testing.id, paymentIds: [cost.id] });
       const [income, expense] = [await ledger.getById(w, loose.id), await ledger.getById(w, cost.id)];
       assert.deepEqual(
-        [income!.projectId, income!.projectCostId, income!.clientId, income!.vatAmount, income!.status],
-        [hdmi.id, null, null, "400.00", "reconciled"],
+        [await countsFor(w, loose.id), income!.vatAmount, income!.status],
+        [[["HDMI TV stick", null, null, 2400]], "400.00", "reconciled"],
       );
-      assert.deepEqual([expense!.projectId, expense!.projectCostId, expense!.vatAmount], [hdmi.id, testing.id, "70.00"]);
+      assert.deepEqual([await countsFor(w, cost.id), expense!.vatAmount], [[["HDMI TV stick", "Safety testing", null, 420]], "70.00"]);
+      assert.equal((await clients.getWithRollup(w, client.id)).received, 0, "none of it counts for the client on the payment");
       assert.equal((await accounts.getById(w, bank.id)).currentBalance, currentBalance);
     });
 
@@ -704,7 +709,7 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       const loose = await ledger.create(w, { ...received, amount: 100, date: "2026-12-22" });
       await invoices.match(w, id, { paymentIds: [loose.id] });
       await invoices.update(w, id, { ...sent, projectId: hdmi.id });
-      assert.equal((await ledger.getById(w, loose.id))!.projectId, hdmi.id);
+      assert.deepEqual(await countsFor(w, loose.id), [["HDMI TV stick", null, null, 100]]);
       assert.equal(await owed(w), 2038.4);
     });
 
@@ -926,13 +931,13 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       assert.deepEqual(await look({ isCredit: false }), []);
       await invoices.create(w, { ...note, creditsInvoiceId: id, amount: 120, vatAmount: 20, paymentIds: [back.id] });
       const row = (await ledger.getById(w, back.id))!;
-      assert.deepEqual([row.projectId, row.projectCostId, row.vatAmount], [hdmi.id, testing.id, "20.00"]);
+      assert.deepEqual([await countsFor(w, back.id), row.vatAmount], [[["HDMI TV stick", "Safety testing", null, 120]], "20.00"]);
       assert.equal(await owed(w), before + 20);
       const loose = await invoices.create(w, { ...bill, number: "2" });
       const other = await ledger.create(w, { type: "income", category: "Refunds", payee: "Crown Test Labs", amount: 60, date: "2026-12-23" });
       await invoices.create(w, { ...note, number: "CN-8", creditsInvoiceId: loose, amount: 60, vatAmount: 10, paymentIds: [other.id] });
       await invoices.update(w, loose, { ...bill, number: "2", projectId: hdmi.id, projectCostId: testing.id });
-      assert.equal((await ledger.getById(w, other.id))!.projectCostId, testing.id, "a refund follows its invoice onto a project");
+      assert.deepEqual(await countsFor(w, other.id), [["HDMI TV stick", "Safety testing", null, 60]], "a refund follows its invoice onto a project");
     });
 
     it("offer a client's refund on its project, whichever cost it is under", async () => {
@@ -1104,7 +1109,7 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       const payment = await ledger.create(w, { ...received, amount: 1200, date: "2026-12-01" });
       const id = await invoices.create(w, { ...sent, paymentIds: [payment.id] });
       const { version, workspace, data } = await createWorkspaceExport(w);
-      assert.equal(version, 11);
+      assert.equal(version, 12);
       assert.deepEqual([workspace.vatBasis, workspace.vatQuarterEnds], ["invoices", null]);
       assert.deepEqual(data.invoices.map((row) => (row as { id: string }).id), [id]);
       assert.deepEqual(

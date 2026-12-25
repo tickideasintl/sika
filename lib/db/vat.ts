@@ -4,8 +4,16 @@ import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { STANDARD_VAT_BASIS_POINTS, vatOwed, type VatMode, type VatTotals } from "@sika/core/vat";
 import { db } from "@/db/client";
 import {
-  financialAccounts, invoices, projectCosts, projectProducts, recurringMoneyOccurrences, recurringMoneySettlements,
-  recurringOutgoings, transactions, workspaces,
+  financialAccounts,
+  invoicePayments,
+  invoices,
+  projectCosts,
+  projectProducts,
+  recurringMoneyOccurrences,
+  recurringMoneySettlements,
+  recurringOutgoings,
+  transactions,
+  workspaces,
 } from "@/db/schema";
 import { normaliseRebillVat, type RebillMode } from "@/lib/rebill";
 import { canUseVat, VatError } from "@/lib/vat";
@@ -151,6 +159,7 @@ export async function findPossibleHmrcPayment(
       isNull(transactions.vatAmount),
       isNull(transactions.clientId),
       isNull(transactions.projectId),
+      notExists(db.select({ id: invoicePayments.invoiceId }).from(invoicePayments).where(eq(invoicePayments.transactionId, transactions.id))),
       isNull(transactions.originalCurrency),
     ))
     .orderBy(sql`abs(${transactions.date} - ${date}::date)`, desc(transactions.createdAt), desc(transactions.id))

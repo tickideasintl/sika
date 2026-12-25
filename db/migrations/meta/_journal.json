@@ -407,6 +407,13 @@
       "when": 1798162551903,
       "tag": "0057_credit_notes_off_client_totals",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798191436222,
+      "tag": "0058_payment_parts",
+      "breakpoints": true
     }
   ]
 }

@@ -1167,7 +1167,13 @@ export const invoices = pgTable(
   ],
 );
 
-/** How much of a payment goes towards an invoice. The money itself stays in transactions. */
+/**
+ * How much of a payment goes towards an invoice. The money itself stays in transactions.
+ *
+ * It also says where that part of the payment counts: on the invoice's project, or for its
+ * client. The rest of the payment, and any part with no place of its own, counts wherever
+ * the transaction says. Read it with `partReader` in lib/db/payment-parts.ts.
+ */
 export const invoicePayments = pgTable(
   "invoice_payments",
   {
@@ -1181,13 +1187,29 @@ export const invoicePayments = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+    // True when this part counts in the place below. The place is copied from the invoice, so
+    // that deleting a project or a client leaves the part on neither, not on the transaction's.
+    hasPlace: boolean("has_place").notNull().default(false),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    projectCostId: text("project_cost_id").references(() => projectCosts.id, { onDelete: "set null" }),
+    clientId: text("client_id").references(() => clients.id, { onDelete: "set null" }),
+    // Set only by migration 0058, on matches from before parts had places that disagree with
+    // their invoice. They count where they always did until someone says.
+    needsCheck: boolean("needs_check").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ name: "invoice_payments_pk", columns: [t.invoiceId, t.transactionId] }),
     index("idx_invoice_payments_transaction").on(t.transactionId),
     index("idx_invoice_payments_workspace").on(t.workspaceId),
+    index("idx_invoice_payments_project").on(t.projectId),
+    index("idx_invoice_payments_project_cost").on(t.projectCostId),
+    index("idx_invoice_payments_client").on(t.clientId),
     check("chk_invoice_payments_amount", sql`${t.amount} > 0`),
+    check(
+      "chk_invoice_payments_place",
+      sql`(${t.hasPlace} or (${t.projectId} is null and ${t.projectCostId} is null and ${t.clientId} is null)) and (${t.projectId} is null or ${t.clientId} is null) and not (${t.hasPlace} and ${t.needsCheck})`,
+    ),
   ],
 );
 

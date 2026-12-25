@@ -1,7 +1,9 @@
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { db } from "@/db/client";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as clientsService from "@/lib/db/clients";
 import * as outgoingsService from "@/lib/db/recurring-outgoings";
+import { partReader } from "@/lib/db/payment-parts";
 import * as projectsService from "@/lib/db/projects";
 import * as transactionsService from "@/lib/db/transactions";
 import { errorResponse } from "@/lib/api-errors";
@@ -29,6 +31,7 @@ export async function GET(
     const outgoings = await outgoingsService.list(workspaceId, undefined, "expense");
     const projects = await projectsService.list(workspaceId);
     const activity = await transactionsService.list(workspaceId, { clientId: id });
+    const partsOf = await partReader(db, workspaceId);
     const clientOutgoings = outgoings.filter((row) => row.clientId === id);
     const amountChangesBySchedule = await outgoingsService.loadAmountChangesBySchedule(
       workspaceId,
@@ -84,7 +87,9 @@ export async function GET(
       // silently showing a partial history.
       activity: activity.slice(0, ACTIVITY_LIMIT).map((row) => ({
         id: row.id,
-        amount: Number(row.amount),
+        // The rest of the payment is for something else.
+        amount: partsOf(row).find(({ place }) => place.clientId === id)?.amount ?? Number(row.amount),
+        whole_amount: Number(row.amount),
         date: row.date,
         type: row.type,
         category: row.category,

@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, notExists, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   clients,
@@ -31,6 +31,7 @@ import {
   recurringOutgoingUpdateSchema,
   workspaceIdSchema,
 } from "./validation";
+import { countsOnProject } from "./payment-parts";
 import { ownerUserId } from "./workspaces";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
 import { type RebillVatInput, resolveRebillVat, settlementsOf } from "./vat";
@@ -103,7 +104,7 @@ async function assertNotPaidFromProject(executor: LedgerReader, workspaceId: str
     .where(and(
       eq(recurringMoneyOccurrences.workspaceId, workspaceId),
       eq(recurringMoneyOccurrences.recurringMoneyId, id),
-      isNotNull(transactions.projectId),
+      countsOnProject(),
     ))
     .limit(1);
   if (payment) {

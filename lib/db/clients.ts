@@ -1,7 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { invoiceShares } from "@sika/core/invoices";
-import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { db } from "@/db/client";
 import {
   clients,
@@ -34,7 +32,6 @@ import {
   type ClientRollup,
   type FrontedPayment,
   type RebillMode,
-  type RefundedPart,
   type TaggedPayment,
 } from "@/lib/rebill";
 import { getCurrentUtcDate } from "@/lib/outgoings-date";
@@ -47,6 +44,7 @@ import {
   workspaceIdSchema,
 } from "./validation";
 import { lockWorkspaceLedger, type LedgerReader, type LedgerTransaction } from "./ledger-lock";
+import { countsForClients, partReader } from "./payment-parts";
 import { ownerUserId } from "./workspaces";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -133,14 +131,9 @@ const loadRefunds = (workspaceId: string) =>
   db
     .select({
       creditId: invoices.id,
-      amount: invoices.amount,
-      vat: invoices.vatAmount,
       paymentId: transactions.id,
       matched: invoicePayments.amount,
       date: transactions.date,
-      paid: transactions.amount,
-      fee: transactions.feeAmount,
-      vatPaid: transactions.vatAmount,
     })
     .from(invoicePayments)
     .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
@@ -152,37 +145,10 @@ const loadRefunds = (workspaceId: string) =>
     ))
     .orderBy(asc(transactions.date), asc(transactions.id));
 
-type Refunds = Awaited<ReturnType<typeof loadRefunds>>;
-
-/** What each payment paid back, by payment. */
-function refundedParts(rows: Refunds): Map<string, RefundedPart> {
-  const payments = new Map(rows.map((row) => [row.paymentId, row]));
-  const parts = new Map<string, { amount: number; vat: number }>();
-  for (const matches of Map.groupBy(rows, (row) => row.creditId).values()) {
-    const [{ amount, vat }] = matches;
-    const credit = {
-      amount: toMinorUnits(amount),
-      vat: toMinorUnits(vat),
-      payments: matches.map(({ paymentId, matched }) => ({ id: paymentId, amount: toMinorUnits(matched) })),
-    };
-    for (const share of invoiceShares(credit, payments)) {
-      const part = parts.get(share.id) ?? { amount: 0, vat: 0 };
-      parts.set(share.id, { amount: part.amount + share.amount, vat: part.vat + share.vat });
-    }
-  }
-  return new Map([...parts].map(([id, part]) => {
-    const { paid, fee, vatPaid } = payments.get(id)!;
-    // A transfer fee is never on a credit note, and it is not the client's to pay either.
-    const isAll = part.amount >= toMinorUnits(paid) - toMinorUnits(fee ?? 0);
-    return [id, isAll
-      ? { amount: Number(paid), vat: Number(vatPaid ?? 0) }
-      : { amount: fromMinorUnits(part.amount), vat: fromMinorUnits(part.vat) }];
-  }));
-}
 
 /**
- * The credit notes you sent, by client, and what each payment paid back for one. What a
- * client owes does not depend on how VAT is counted, so this does not either.
+ * The credit notes you sent, by client, with what was paid back for each. What a client
+ * owes does not depend on how VAT is counted, so this does not either.
  */
 async function loadCredits(workspaceId: string) {
   const reduced = alias(invoices, "reduced");
@@ -219,7 +185,7 @@ async function loadCredits(workspaceId: string) {
       )),
     });
   }
-  return { byClient, refunds: refundedParts(refunds) };
+  return byClient;
 }
 
 /**
@@ -316,20 +282,17 @@ export async function listWithRollups(
 
   const ids = rows.map((row) => row.id);
 
-  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace], { byClient: credits, refunds }] = await Promise.all([
+  const [paymentRows, serviceRows, transactionRows, allSettlementRows, [workspace], credits, partsOf] = await Promise.all([
     // Costs actually paid on a client's behalf (Recurring money settled by Transactions).
     db
       .select({
         occurrenceId: recurringMoneyOccurrences.id,
-        transactionId: transactions.id,
+        payment: transactions,
         clientId: recurringMoneyOccurrences.clientId,
-        amountPaid: transactions.amount,
         rebillMode: recurringMoneyOccurrences.rebillMode,
         rebillAmount: recurringMoneyOccurrences.rebillAmount,
         vatMode: recurringMoneyOccurrences.rebillVatMode,
         vatRateBasisPoints: recurringMoneyOccurrences.rebillVatRateBasisPoints,
-        vatPaid: transactions.vatAmount,
-        date: transactions.date,
       })
       .from(recurringMoneySettlements)
       .innerJoin(
@@ -366,20 +329,8 @@ export async function listWithRollups(
           inArray(recurringOutgoings.clientId, ids),
         ),
       ),
-    // One-off money tagged straight to a client.
-    db
-      .select({
-        id: transactions.id,
-        clientId: transactions.clientId,
-        type: transactions.type,
-        amount: transactions.amount,
-        vatAmount: transactions.vatAmount,
-        vatMode: transactions.rebillVatMode,
-        vatRateBasisPoints: transactions.rebillVatRateBasisPoints,
-        date: transactions.date,
-      })
-      .from(transactions)
-      .where(and(eq(transactions.workspaceId, workspaceId), inArray(transactions.clientId, ids))),
+    // One-off money for a client: tagged to them, or on an invoice to them.
+    db.select().from(transactions).where(and(eq(transactions.workspaceId, workspaceId), countsForClients(ids))),
     // Every transaction that settles any recurring occurrence in this workspace,
     // including occurrences detached to "My own cost", so they are governed by
     // their occurrence's rebill snapshot instead of being counted as standalone
@@ -393,6 +344,7 @@ export async function listWithRollups(
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId)),
     loadCredits(workspaceId),
+    partReader(db, workspaceId),
   ]);
 
   // Group settlements by occurrence so a split-settled bill counts its fixed
@@ -401,17 +353,18 @@ export async function listWithRollups(
   const fixedByOccurrence = new Map<string, FrontedPayment>();
   const payments = new Map<string, FrontedPayment[]>();
   const costs = new Map<string, (FrontedPayment & { date: string })[]>();
-  for (const { clientId, occurrenceId, transactionId, amountPaid, rebillAmount, vatPaid, vatMode, vatRateBasisPoints, date, ...row } of paymentRows) {
+  for (const { clientId, occurrenceId, payment: row, rebillMode, rebillAmount, vatMode, vatRateBasisPoints } of paymentRows) {
     if (!clientId) continue;
+    const [part] = partsOf(row, { whole: true });
     const payment: FrontedPayment = {
-      amountPaid: Number(amountPaid),
-      rebillMode: row.rebillMode as RebillMode,
+      amountPaid: part.amount,
+      rebillMode: rebillMode as RebillMode,
       rebillAmount: amountOrNull(rebillAmount),
-      vatPaid: amountOrNull(vatPaid),
+      vatPaid: part.vatAmount,
       vat: { vatMode, vatRateBasisPoints },
-      refunded: refunds.get(transactionId),
+      refunded: part.refunded,
     };
-    append(costs, clientId, { ...payment, date });
+    append(costs, clientId, { ...payment, date: row.date });
     const existing = fixedByOccurrence.get(occurrenceId);
     if (existing) {
       existing.amountPaid += payment.amountPaid;
@@ -427,7 +380,6 @@ export async function listWithRollups(
   const taggedExpenses = new Map<string, TaggedPayment[]>();
   const taggedIncome = new Map<string, TaggedPayment[]>();
   for (const row of transactionRows) {
-    if (!row.clientId) continue;
     // Only skip settled expense transactions: recurring income schedules cannot
     // carry a clientId, so income tagged to a client must always count toward
     // Received even when it settles a recurring income occurrence.
@@ -437,18 +389,15 @@ export async function listWithRollups(
     const target =
       row.type === "income" ? taggedIncome : row.type === "expense" ? taggedExpenses : null;
     if (!target) continue;
-    const payment: TaggedPayment = {
-      amount: Number(row.amount),
-      vatAmount: amountOrNull(row.vatAmount),
-      vat: { vatMode: row.vatMode, vatRateBasisPoints: row.vatRateBasisPoints },
-      refunded: refunds.get(row.id),
-    };
-    append(target, row.clientId, payment);
-    if (row.type === "expense") {
-      append(costs, row.clientId, {
-        amountPaid: payment.amount, rebillMode: "at_cost", rebillAmount: null,
-        vatPaid: payment.vatAmount, vat: payment.vat, refunded: payment.refunded, date: row.date,
-      });
+    for (const { place: { clientId }, amount, vatAmount, refunded } of partsOf(row)) {
+      if (!clientId) continue;
+      const vat = { vatMode: row.rebillVatMode, vatRateBasisPoints: row.rebillVatRateBasisPoints };
+      append(target, clientId, { amount, vatAmount, vat, refunded });
+      if (row.type === "expense") {
+        append(costs, clientId, {
+          amountPaid: amount, rebillMode: "at_cost", rebillAmount: null, vatPaid: vatAmount, vat, refunded, date: row.date,
+        });
+      }
     }
   }
 
@@ -521,7 +470,7 @@ export async function getWithRollup(
 export async function listCredits(workspaceId: string, id: string): Promise<ClientCredit[]> {
   workspaceIdSchema.parse(workspaceId);
   idSchema.parse(id);
-  return (await loadCredits(workspaceId)).byClient.get(id) ?? [];
+  return (await loadCredits(workspaceId)).get(id) ?? [];
 }
 
 /**
@@ -550,21 +499,17 @@ export async function getStatementData(
     throw new Error("Client not found or unauthorized");
   }
 
-  const [settlementRows, serviceRows, taggedRows, allSettlementRows, { byClient, refunds }] = await Promise.all([
+  const [settlementRows, serviceRows, taggedRows, allSettlementRows, credits, partsOf] = await Promise.all([
     db
       .select({
         occurrenceId: recurringMoneyOccurrences.id,
-        transactionId: transactions.id,
+        payment: transactions,
         rebillMode: recurringMoneyOccurrences.rebillMode,
         rebillAmount: recurringMoneyOccurrences.rebillAmount,
         vatMode: recurringMoneyOccurrences.rebillVatMode,
         vatRateBasisPoints: recurringMoneyOccurrences.rebillVatRateBasisPoints,
-        vatPaid: transactions.vatAmount,
         scheduleName: recurringOutgoings.name,
         scheduleCategory: recurringOutgoings.category,
-        amountPaid: transactions.amount,
-        txDate: transactions.date,
-        txNotes: transactions.notes,
       })
       .from(recurringMoneySettlements)
       .innerJoin(
@@ -605,25 +550,13 @@ export async function getStatementData(
           eq(recurringOutgoings.type, "expense"),
         ),
       ),
-    db
-      .select({
-        id: transactions.id,
-        date: transactions.date,
-        type: transactions.type,
-        category: transactions.category,
-        amount: transactions.amount,
-        vatAmount: transactions.vatAmount,
-        vatMode: transactions.rebillVatMode,
-        vatRateBasisPoints: transactions.rebillVatRateBasisPoints,
-        notes: transactions.notes,
-      })
-      .from(transactions)
-      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.clientId, id))),
+    db.select().from(transactions).where(and(eq(transactions.workspaceId, workspaceId), countsForClients([id]))),
     db
       .select({ transactionId: recurringMoneySettlements.transactionId })
       .from(recurringMoneySettlements)
       .where(eq(recurringMoneySettlements.workspaceId, workspaceId)),
     loadCredits(workspaceId),
+    partReader(db, workspaceId),
   ]);
 
   const today = getCurrentUtcDate();
@@ -662,7 +595,7 @@ export async function getStatementData(
   // transaction dates across statement date-range boundaries.
   const entries: ClientStatementRawEntry[] = [];
   // Money paid back shows once, on the line that puts it back on what they owe.
-  const paidBack = creditEntries(byClient.get(id) ?? [], entries, workspaceRow.currency);
+  const paidBack = creditEntries(credits.get(id) ?? [], entries, workspaceRow.currency);
   const fixedOccurrences = new Map<
     string,
     {
@@ -675,37 +608,37 @@ export async function getStatementData(
   >();
   for (const row of settlementRows) {
     const mode = row.rebillMode as RebillMode;
-    const paid = Number(row.amountPaid);
-    const refunded = refunds.get(row.transactionId);
+    const [{ amount: paid, vatAmount: vatPaid, refunded }] = partsOf(row.payment, { whole: true });
+    const { id: transactionId, date: txDate } = row.payment;
     const isRefund = mode === "at_cost" && isAllRefund({ amountPaid: paid, refunded });
     const bill = billFor({
       refunded,
       amountPaid: paid,
       rebillMode: mode,
       rebillAmount: amountOrNull(row.rebillAmount),
-      vatPaid: amountOrNull(row.vatPaid),
+      vatPaid,
       vat: { vatMode: row.vatMode, vatRateBasisPoints: row.vatRateBasisPoints },
     });
     if (mode === "fixed") {
       const existing = fixedOccurrences.get(row.occurrenceId);
       if (existing) {
         existing.amountPaid += paid;
-        if (row.txDate > existing.date) {
-          existing.date = row.txDate;
+        if (txDate > existing.date) {
+          existing.date = txDate;
         }
       } else {
         fixedOccurrences.set(row.occurrenceId, {
-          date: row.txDate,
+          date: txDate,
           name: row.scheduleName,
           category: row.scheduleCategory,
           amountPaid: paid,
           bill,
         });
       }
-    } else if (!isRefund || !foldIntoRefund(paidBack, row.transactionId, row.txDate, paid)) {
+    } else if (!isRefund || !foldIntoRefund(paidBack, transactionId, txDate, paid)) {
       entries.push({
-        id: `settle:${row.occurrenceId}:${row.transactionId}`,
-        date: row.txDate,
+        id: `settle:${row.occurrenceId}:${transactionId}`,
+        date: txDate,
         description: row.scheduleName,
         category: row.scheduleCategory,
         kind: "recurring_charge",
@@ -736,9 +669,15 @@ export async function getStatementData(
   const settledTransactionIds = new Set(allSettlementRows.map((row) => row.transactionId));
   for (const tx of taggedRows) {
     if (tx.type === "expense" && settledTransactionIds.has(tx.id)) continue;
+    const part = partsOf(tx).find(({ place }) => place.clientId === id);
+    if (!part) continue;
+    const { amount, vatAmount: vatPaid, refunded } = part;
+    const notes = tx.notes?.trim();
+    // The rest of the payment is for something that is not on this statement.
+    const share = amount < Number(tx.amount)
+      ? `${formatStatementCurrency(amount, workspaceRow.currency)} of ${formatStatementCurrency(Number(tx.amount), workspaceRow.currency)}`
+      : null;
     if (tx.type === "expense") {
-      const amount = Number(tx.amount);
-      const refunded = refunds.get(tx.id);
       const isRefund = isAllRefund({ amountPaid: amount, refunded });
       if (isRefund && foldIntoRefund(paidBack, tx.id, tx.date, amount)) continue;
       const bill = billFor({
@@ -746,38 +685,32 @@ export async function getStatementData(
         amountPaid: amount,
         rebillMode: "at_cost",
         rebillAmount: null,
-        vatPaid: amountOrNull(tx.vatAmount),
-        vat: { vatMode: tx.vatMode, vatRateBasisPoints: tx.vatRateBasisPoints },
+        vatPaid,
+        vat: { vatMode: tx.rebillVatMode, vatRateBasisPoints: tx.rebillVatRateBasisPoints },
       });
       entries.push({
         id: `tx:${tx.id}`,
         date: tx.date,
-        description: tx.notes?.trim() || tx.category || "Expense",
+        description: notes || tx.category || "Expense",
         category: tx.category,
         kind: "tagged_expense",
         fronted: amount,
         charge: bill.total,
         vat: isRefund ? null : bill.vat,
         payment: 0,
-        note: isRefund ? "Refund" : tx.notes?.trim() ? tx.category : null,
+        note: [share, isRefund ? "Refund" : notes ? tx.category : null].filter(Boolean).join(", ") || null,
       });
     } else if (tx.type === "income") {
-      const amount = Number(tx.amount);
-      const trimmedNotes = tx.notes?.trim();
       entries.push({
         id: `tx:${tx.id}`,
         date: tx.date,
-        description: trimmedNotes
-          ? trimmedNotes
-          : tx.category
-            ? `Payment received (${tx.category})`
-            : "Payment received",
+        description: notes || (tx.category ? `Payment received (${tx.category})` : "Payment received"),
         category: tx.category,
         kind: "payment",
         fronted: 0,
         charge: 0,
         payment: amount,
-        note: trimmedNotes && tx.category ? tx.category : null,
+        note: [share, notes ? tx.category : null].filter(Boolean).join(", ") || null,
       });
     }
   }

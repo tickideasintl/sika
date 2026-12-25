@@ -22,6 +22,7 @@ import {
 import { holdInvoices } from "@/lib/db/invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "@/lib/db/ledger-lock";
 import { assertInWorkspace, assertDateIsOpen } from "@/lib/db/financial-accounts";
+import { countsOnProject } from "@/lib/db/payment-parts";
 import { getImportCurrency } from "@/lib/db/workspace-currency";
 import {
   applyImportAnswers,
@@ -949,7 +950,7 @@ export function createRecurringMoneyOccurrences(
           clock.now(),
         );
         const [transaction] = await tx
-          .select({ id: transactions.id, type: transactions.type, projectId: transactions.projectId })
+          .select({ id: transactions.id, type: transactions.type, onProject: sql<boolean>`${countsOnProject()}` })
           .from(transactions)
           .where(
             and(
@@ -965,7 +966,7 @@ export function createRecurringMoneyOccurrences(
             "Transaction type must match the Recurring money occurrence",
           );
         }
-        if (transaction.projectId && recorded.clientId) {
+        if (transaction.onProject && recorded.clientId) {
           throw new RecurringMoneyConstraintError(
             "This payment is on a project, and this outgoing is billed to a client, so it would count twice",
           );
@@ -1024,8 +1025,8 @@ export function createRecurringMoneyOccurrences(
         throw new RecurringMoneySettlementError("Recurring money settlement not found");
       }
       if (settlement.provenance === "lifecycle-created") {
-        const [transaction] = await tx
-          .select()
+        const [found] = await tx
+          .select({ transaction: transactions, onProject: sql<boolean>`${countsOnProject()}` })
           .from(transactions)
           .where(
             and(
@@ -1034,10 +1035,11 @@ export function createRecurringMoneyOccurrences(
             ),
           )
           .limit(1);
+        const transaction = found?.transaction;
         if (transaction?.status === "reconciled") {
           throw new RecurringMoneyConstraintError("Reconciled transactions cannot be deleted");
         }
-        if (transaction?.projectId) {
+        if (found?.onProject) {
           throw new RecurringMoneyConstraintError(
             "This payment is on a project, and undoing it would delete it there too. Take it off the project first",
           );

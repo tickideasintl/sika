@@ -23,6 +23,7 @@ import {
 } from "./foreign-payment-fields";
 import { ReceiptScanner } from "./receipt-scanner";
 import { ClientPicker, NO_CLIENT } from "./clients/client-picker";
+import { PaymentParts } from "@/components/dashboard/payment-parts";
 import { ProjectPlaceFields } from "./projects/project-place-fields";
 import {
   GivingPicker,
@@ -51,6 +52,7 @@ import type {
   ApiTransaction,
   TransactionStatus,
   TransactionType,
+  ApiPaymentPart,
 } from "@/types";
 
 const NO_ACCOUNT = "__unassigned__";
@@ -175,10 +177,14 @@ export function TransactionForm({
   const vatDraft = formData.vat ??
     (transaction ? keptVatDraft(transaction, { amount: homeAmount, fee: foreign?.fee }) : UNCHECKED_VAT);
   const countsByInvoice = useCountsByInvoice();
-  const { data: invoiceData } = useApiQuery<{ invoices: (InvoiceRef & { id: string; amount: number })[] }>(
-    open && transaction && countsByInvoice ? `/api/transactions/${transaction.id}/invoices` : null,
+  const { data: invoiceData } = useApiQuery<{
+    invoices: (InvoiceRef & { id: string; amount: number })[];
+    parts: ApiPaymentPart[];
+  }>(
+    open && transaction && transaction.type !== "giving" ? `/api/transactions/${transaction.id}/invoices` : null,
   );
-  const onInvoices = transaction ? invoiceData?.invoices ?? [] : [];
+  const onInvoices = transaction && countsByInvoice ? invoiceData?.invoices ?? [] : [];
+  const parts = transaction ? invoiceData?.parts ?? [] : [];
   const invoiced = onInvoices.reduce((sum, { amount }) => sum + amount, 0);
   const covered = invoiced > 0 && Number(homeAmount) - Number(foreign?.fee || 0) <= invoiced + 0.004;
   const isHmrcPayment = showVat && vatDraft.choice === "hmrc";
@@ -858,6 +864,7 @@ export function TransactionForm({
                   />
                 ) : !isHmrcPayment && (
                   <>
+                    <PaymentParts parts={parts} currency={homeCurrency} />
                     <ProjectPlaceFields
                       place={place}
                       type={formData.type}

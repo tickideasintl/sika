@@ -16,6 +16,7 @@ import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
 import * as givingRecipientsService from "./giving-recipients";
 import { holdInvoices, type InvoiceMatchInput, matchSavedPayment } from "./invoices";
+import { countsForClients } from "./payment-parts";
 import { type PaymentProjectInput, resolvePaymentProject } from "./projects";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import * as transactionRulesService from "./transaction-rules";
@@ -355,7 +356,7 @@ function buildWhere(workspaceId: string, filters: ListFilters) {
     );
   }
   if (filters.category) conditions.push(eq(transactions.category, filters.category));
-  if (filters.clientId) conditions.push(eq(transactions.clientId, filters.clientId));
+  if (filters.clientId) conditions.push(countsForClients([filters.clientId])!);
   if (filters.tag) conditions.push(sql`${transactions.tags} @> ${JSON.stringify([filters.tag])}::jsonb`);
   if (filters.startDate) conditions.push(gte(transactions.date, filters.startDate));
   if (filters.endDate) conditions.push(lte(transactions.date, filters.endDate));
