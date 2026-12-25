@@ -4,6 +4,30 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
+Sika 1.3.0 counts UK VAT from the date on your invoices, adds VAT to costs you bill to
+clients, lets a credit note lower what a client owes, and takes the VAT you owe off your
+net worth.
+
+> ### ⚠️ Read before upgrading from 1.2.0
+>
+> Back up the database first (see `docs/BACKUP_AND_RESTORE.md`). Migrations run on
+> startup. No amount or date you have recorded changes. Coming from 1.1.0 or 1.0.0, read
+> the warnings for those versions below as well.
+>
+> **1. Net worth changes in a workspace with VAT on.** It goes down by the VAT you owe
+> HMRC, or up by a refund due. It is the only figure that moves by itself. Workspaces
+> with VAT off keep the same figure.
+>
+> **2. If you also recorded your VAT bill as a debt or a liability account, take it out.**
+> Net worth now takes that VAT off twice.
+>
+> **3. Say how you account for VAT.** The VAT page asks. Until you answer, it counts VAT
+> when money moves, as before, which can show less than you owe.
+>
+> **4. Anything that reads Sika's files.** Workspace exports are now version 11.
+
 ### Credit notes and what clients owe
 
 - **A credit note you send can now lower what the client owes,** on their page, in the
@@ -86,6 +110,10 @@ All notable changes to Sika will be documented in this file.
   to giving or a transfer, or marked as an HMRC payment until you take it off
 - In Reports, the safe to spend row for a VAT refund is now called **VAT still to come
   back to you**, because a client can owe it as well as HMRC
+- One payment can only be on a project or count towards a client's costs, not both. If you
+  split one between a project's invoice and an invoice for costs you billed, all of it
+  counts on the project, and the client still shows as owing you for those costs. The form
+  says so. Record the two parts as separate payments instead
 - Workspace exports are now version 9, with invoices, their payments, and both settings
 
 ### VAT in net worth

@@ -55,7 +55,10 @@ export function VatBasisQuestion({ onChosen }: { onChosen: () => void }) {
               </Button>
             </div>
             <div className="space-y-1.5 text-xs text-muted-foreground">
-              <p>Not sure? Your accountant can tell you. No figure changes when you choose.</p>
+              <p>
+                Not sure? Your accountant can tell you. No figure changes when you choose. Until you do, Sika counts VAT
+                when the money moves, so it can show less than you owe.
+              </p>
               <p>
                 If you choose the invoice date, also record any invoice that was still unpaid on{" "}
                 {formatDate(activeWorkspace.vat_start_date)}. Otherwise its VAT counts twice when it is paid.

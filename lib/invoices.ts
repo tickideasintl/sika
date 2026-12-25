@@ -178,6 +178,29 @@ export const noClientReason = (invoice: Pick<ApiInvoice, "number" | "project_nam
     ? `What the ${singular} owes will not change, because ${invoice.project_name} has no ${singular}. To link one, choose the ${singular} on the project.`
     : `What the ${singular} owes will not change, because invoice ${invoice.number} is not linked to a ${singular}. To link one, open the invoice and choose Change.`;
 
+/**
+ * Says when a payment on an invoice does not count in what a client has paid back. Only a whole
+ * payment is on a project or on a client, so one split between the two counts on the project.
+ */
+export function clientTotalNote(
+  invoice: { direction: InvoiceDirection; projectName: string | null; clientName: string | null },
+  joining: readonly Pick<ApiInvoicePayment, "project_id" | "client_name">[],
+): string | null {
+  const { direction, projectName, clientName } = invoice;
+  if (projectName) {
+    const tagged = joining.flatMap((payment) => payment.project_id === null && payment.client_name ? [payment.client_name] : []);
+    if (tagged.length === 0) return null;
+    const names = new Intl.ListFormat("en-GB").format(new Set(tagged));
+    const many = tagged.length > 1;
+    return `The payment${many ? "s" : ""} tagged to ${names} join${many ? "" : "s"} ${projectName} as a whole, so none of ${
+      many ? "that money" : "it"} counts in what they ${direction === "sent" ? "have paid you back" : "still owe you back"
+    }. If part of it was for something else, record that part as a payment of its own.`;
+  }
+  return direction === "sent" && clientName && joining.some((payment) => payment.project_id !== null)
+    ? `A payment on a project does not count in what ${clientName} has paid you back. If part of it was for their costs, record that part as a payment of its own.`
+    : null;
+}
+
 /** What a credit note does to its client's total, for as much of it as is for costs billed to them. */
 export type CreditEffect = Pick<ClientCredit, "amount" | "billedCosts" | "refunds">;
 

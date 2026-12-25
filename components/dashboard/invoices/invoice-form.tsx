@@ -27,6 +27,7 @@ import { usePartyLabels } from "@/hooks/use-party-labels";
 import { localDateString } from "@/lib/civil-date";
 import {
   amountProblem,
+  clientTotalNote,
   invoiceFigures,
   type InvoicePreview,
   invoicedSoFar,
@@ -399,6 +400,15 @@ export function InvoiceForm({
       hints.push({ warn: "Tick the payment if it was for this invoice.", text: "Otherwise its VAT counts twice." });
     }
     hints.push(...spareHint(preview, amounts));
+    const clientNote = clientTotalNote(
+      { direction: draft.direction, projectName: project?.name ?? null, clientName: linked?.name ?? null },
+      [
+        // Payments already on the invoice move to a project with it.
+        ...(invoice && invoice.project_id !== draft.projectId ? invoice.payments : []),
+        ...picked.filter(({ id }) => preview.matched.has(id)),
+      ],
+    );
+    if (clientNote) hints.push({ text: clientNote });
     const { planned } = suggested;
     if (planned && toMinorUnits(amount.toFixed(2)) > planned.gross) {
       hints.push({

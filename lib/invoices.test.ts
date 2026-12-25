@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
 import {
   amountProblem,
+  clientTotalNote,
   creditable,
   creditEffect,
   creditProblem,
@@ -175,5 +176,29 @@ describe("what a credit note does to its client's total", () => {
     const after = { ...client, credited: 24, refunded: 10 };
     assert.deepEqual(owed(previewClientBalance(after, creditEffect(saved), creditEffect(saved))), [76, 76]);
     assert.deepEqual(owed(previewClientBalance(after, creditEffect(saved), { amount: 24, billedCosts: 0, refunds: [] })), [76, 90]);
+  });
+});
+
+describe("whether a payment counts in what a client has paid back", () => {
+  const tagged = { project_id: null, client_name: "Juno Cafe" };
+  const onProject = { project_id: "p", client_name: null };
+  const project = { direction: "sent" as const, projectName: "Cafe menus", clientName: null };
+  const billed = { direction: "sent" as const, projectName: null, clientName: "Juno Cafe" };
+
+  it("says the whole of a client's payment joins the project", () => {
+    assert.match(clientTotalNote(project, [onProject, tagged])!, /tagged to Juno Cafe joins Cafe menus as a whole.*paid you back/);
+    assert.match(clientTotalNote({ ...project, direction: "received" }, [tagged])!, /still owe you back/);
+    assert.match(
+      clientTotalNote(project, [tagged, { project_id: null, client_name: "Elm Studio" }, tagged])!,
+      /payments tagged to Juno Cafe and Elm Studio join Cafe menus as a whole, so none of that money counts/,
+    );
+    assert.equal(clientTotalNote(project, [onProject, { project_id: null, client_name: null }]), null);
+  });
+
+  it("says a payment on a project does not count for a client's invoice", () => {
+    assert.match(clientTotalNote(billed, [tagged, onProject])!, /does not count in what Juno Cafe has paid you back/);
+    assert.equal(clientTotalNote(billed, [tagged]), null);
+    assert.equal(clientTotalNote({ ...billed, direction: "received" }, [onProject]), null);
+    assert.equal(clientTotalNote({ ...billed, clientName: null }, [onProject]), null);
   });
 });

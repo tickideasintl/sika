@@ -145,7 +145,7 @@ docker compose -f docker-compose.prod.yml exec -T db pg_restore -U sika -d sika 
 ```
 
 Then set `SIKA_IMAGE_TAG` in `.env` to the version that made the backup, such as
-`1.1.0`, and run `docker compose -f docker-compose.prod.yml up -d`. Anything recorded
+`1.2.0`, and run `docker compose -f docker-compose.prod.yml up -d`. Anything recorded
 since the backup is only in `sika_newer`. An older image must not be started on a
 database that a newer one has upgraded.
 

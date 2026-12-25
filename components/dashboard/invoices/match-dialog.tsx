@@ -10,6 +10,7 @@ import { useDebounce } from "@/hooks/use-debounce";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
 import {
   amountProblem,
+  clientTotalNote,
   invoiceFigures,
   invoiceName,
   previewInvoice,
@@ -106,6 +107,12 @@ export function MatchDialog({
   const target = isCredit ? "credit note" : "invoice";
   const listError = offered.error ?? found.error;
   const early = preview && !isCredit ? earlyHint(invoice, picked, preview, books.invoices) : [];
+  const clientNote = preview && !isCredit
+    ? clientTotalNote(
+        { direction: invoice.direction, projectName: invoice.project_name, clientName: invoice.client_name },
+        picked.filter(({ id }) => preview.matched.has(id)),
+      )
+    : null;
   const hints = preview
     ? [
         {
@@ -119,6 +126,7 @@ export function MatchDialog({
         },
         ...early,
         ...spareHint(preview, amounts, target),
+        ...(clientNote ? [{ text: clientNote }] : []),
       ]
     : [];
   return (
