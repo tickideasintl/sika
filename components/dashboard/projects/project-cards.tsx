@@ -8,7 +8,7 @@ import { useProjectMoney, useVatOn } from "@/components/dashboard/projects/price
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatOriginalAmount } from "@/lib/foreign-payment";
-import { invoiceList, numbersOn } from "@/lib/invoices";
+import { invoiceList, invoicesOn } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import type { ProjectProfit, ProjectUnit } from "@/lib/project-profit";
 import { costName, partnerTerms, rateText } from "@/lib/project-text";
@@ -274,8 +274,8 @@ export function PaymentsCard({
     return row.cost.group === "partners" ? "Partner payment" : costName(row);
   };
   const onInvoices = (payment: ApiProjectPayment) => {
-    const numbers = numbersOn(invoices, payment.id);
-    return numbers.length > 0 ? ` · ${invoiceList(numbers)}` : "";
+    const rows = invoicesOn(invoices, payment.id);
+    return rows.length > 0 ? ` · ${invoiceList(rows)}` : "";
   };
   return (
     <Card>

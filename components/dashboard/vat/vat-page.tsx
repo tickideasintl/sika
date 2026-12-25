@@ -25,10 +25,10 @@ import { useToast } from "@/hooks/use-toast";
 import { localDateString } from "@/lib/civil-date";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import { formatOriginalAmount } from "@/lib/foreign-payment";
-import { quarterName } from "@/lib/invoices";
+import { invoiceList, quarterName } from "@/lib/invoices";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { draftVat } from "@/lib/vat";
-import type { ApiUncheckedPayment, ApiVatPiece, ApiVatPosition, ApiVatQuarter } from "@/types";
+import type { ApiUncheckedPayment, ApiVatPiece, ApiVatPosition, ApiVatQuarter, InvoiceDirection } from "@/types";
 
 const pounds = (amount: number) => formatCurrency(Math.abs(amount), "GBP");
 const signed = (amount: number) => (amount === 0 ? "" : amount < 0 ? "−" : "+") + pounds(amount);
@@ -52,18 +52,21 @@ const Lines = ({ rows, total }: { rows: readonly (readonly [string, string])[]; 
 
 const isIn = ({ start, end }: ApiVatQuarter, date: string) => start <= date && date <= end;
 
-function QuarterCard({ vat, quarter, today, onChoose }: {
+function QuarterCard({ vat, credited, quarter, today, onChoose }: {
   vat: ApiVatPosition;
+  /** Which way there are credit notes, whose VAT comes off the invoices in a quarter. */
+  credited: ReadonlySet<InvoiceDirection>;
   quarter: ApiVatQuarter;
   today: string;
   onChoose: (end: string) => void;
 }) {
   const current = isIn(quarter, today);
+  const less = (direction: InvoiceDirection) => (credited.has(direction) ? ", less credit notes" : "");
   const rows = vat.basis === "invoices"
     ? [
-        ["VAT on invoices you sent", signed(quarter.sales_invoiced)],
+        [`VAT on invoices you sent${less("sent")}`, signed(quarter.sales_invoiced)],
         ["VAT in money received with no invoice", signed(quarter.sales_paid)],
-        ["VAT on invoices you received", signed(-quarter.costs_invoiced)],
+        [`VAT on invoices you received${less("received")}`, signed(-quarter.costs_invoiced)],
         ["VAT in payments with no invoice", signed(-quarter.costs_paid)],
       ] as const
     : [
@@ -160,6 +163,7 @@ const SHOWN_PIECES = 6;
 
 function howCounted(piece: ApiVatPiece, byInvoice: boolean) {
   if (piece.source === "payment") return byInvoice ? "Payment, no invoice" : "Payment";
+  if (piece.source === "refund") return `Refund for credit note ${piece.invoice_number}`;
   if (piece.source === "early") return `Paid before invoice ${piece.invoice_number}`;
   const name = `${piece.source === "credit" ? "Credit note" : "Invoice"} ${piece.invoice_number}`;
   return piece.other_day ? `${name}, counted on this day` : name;
@@ -312,7 +316,7 @@ function PaymentsToCheck({
                         disabled={savingId !== null}
                         onClick={() => onMatch(payment.invoice!.id, payment.id)}
                       >
-                        Match invoice {payment.invoice.number}
+                        Match {invoiceList([payment.invoice])}
                       </Button>
                     )}
                     {([["none", "No VAT"], ["standard", "Includes 20%"]] as const).map(([choice, label]) => (
@@ -381,6 +385,7 @@ export function VatPage() {
   const quarter = vat && (vat.quarters.find(({ end }) => end === quarterEnd)
     ?? vat.quarters.find((item) => isIn(item, today)) ?? vat.quarters[0]);
   const canEdit = activeWorkspace !== null && activeWorkspace.role !== "viewer";
+  const credited = new Set(books?.invoices.filter((row) => row.credits_invoice_id).map(({ direction }) => direction));
 
   return (
     <div className="flex flex-col gap-[18px] pb-4">
@@ -479,7 +484,7 @@ export function VatPage() {
           {byInvoice && books && <DoubleCountNotes books={books} onOpen={canEdit ? setInvoiceDialog : undefined} />}
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-[18px] xl:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-[18px]">
-              <QuarterCard vat={vat} quarter={quarter} today={today} onChoose={setQuarterEnd} />
+              <QuarterCard vat={vat} credited={credited} quarter={quarter} today={today} onChoose={setQuarterEnd} />
               <OwedAltogether vat={vat} today={today} />
               {vat.projects && <NotCountedYet projects={vat.projects} byInvoice={byInvoice} />}
             </div>

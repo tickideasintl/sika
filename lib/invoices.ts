@@ -5,17 +5,22 @@ import {
   type InvoiceShare,
   invoiceShares,
   matchPayments,
+  refundDue,
+  resizeMatch,
   settleVat,
   type VatBooks,
   vatCounted,
   type VatInvoice,
+  vatLeft,
   type VatPayment,
   type VatPiece,
   uninvoiced,
   type VatQuarterDates,
+  vatShare,
 } from "@sika/core/invoices";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { type ProjectProfit, projectProfit } from "@/lib/project-profit";
+import { formatCurrency } from "@/lib/utils";
 import { VatError } from "@/lib/vat";
 import type {
   ApiDoubleCount,
@@ -34,18 +39,38 @@ import type {
 /** Carries a sentence written for the user. */
 export class InvoiceError extends VatError {}
 
-export const invoiceName = (invoice: Pick<ApiInvoice, "credits_invoice_id" | "number">) =>
+const pounds = (minor: number) => formatCurrency(fromMinorUnits(minor), "GBP");
+
+/** What it takes to name an invoice or a credit note. */
+export type InvoiceRef = Pick<ApiInvoice, "credits_invoice_id" | "number">;
+
+export const invoiceName = (invoice: InvoiceRef) =>
   `${invoice.credits_invoice_id ? "Credit note" : "Invoice"} ${invoice.number}`;
 
-/** "invoice 1042", or "invoices 1042 and 1043". */
-export function invoiceList(numbers: readonly string[]) {
-  const last = numbers.at(-1);
-  return numbers.length > 1 ? `invoices ${numbers.slice(0, -1).join(", ")} and ${last}` : `invoice ${last}`;
+/** "invoice 1042", "invoices 1042 and 1043", or "invoice 1042 and credit note CN-7". */
+export function invoiceList(rows: readonly InvoiceRef[]) {
+  const list = (name: string, some: readonly InvoiceRef[]) => {
+    const numbers = some.map(({ number }) => number);
+    const last = numbers.pop();
+    if (last === undefined) return [];
+    return numbers.length > 0 ? `${name}s ${numbers.join(", ")} and ${last}` : `${name} ${last}`;
+  };
+  return [
+    list("invoice", rows.filter((row) => !row.credits_invoice_id)),
+    list("credit note", rows.filter((row) => row.credits_invoice_id)),
+  ].flat().join(" and ");
 }
 
-/** The numbers of the invoices a payment is on, oldest first, from a list that is newest first. */
-export const numbersOn = (invoices: readonly ApiInvoice[], paymentId: string) =>
-  invoices.filter(({ payments }) => payments.some(({ id }) => id === paymentId)).map(({ number }) => number).reverse();
+/** What to do before changing a payment that is on these. */
+export function takeOffFirst(rows: readonly InvoiceRef[]) {
+  const credits = rows.filter((row) => row.credits_invoice_id).length;
+  if (credits > 0 && credits < rows.length) return "Take it off them first";
+  return `Take it off the ${credits > 0 ? "credit note" : "invoice"}${rows.length > 1 ? "s" : ""} first`;
+}
+
+/** The invoices a payment is on, oldest first, from a list that is newest first. */
+export const invoicesOn = (invoices: readonly ApiInvoice[], paymentId: string) =>
+  invoices.filter(({ payments }) => payments.some(({ id }) => id === paymentId)).reverse();
 
 export const sameName = (left: string | null, right: string | null) =>
   !!left && !!right && left.trim().toLowerCase() === right.trim().toLowerCase();
@@ -66,13 +91,20 @@ export const vatPayment = (
   date: payment.date,
 });
 
+/**
+ * The day an invoice counts. On a credit note it can be the day someone typed for a refund,
+ * which only stands in until a refund is matched. Any part with none then counts on its own date.
+ */
+export const vatDateOf = (invoice: ApiInvoice) =>
+  invoice.credits_invoice_id && invoice.payments.length > 0 ? invoice.issue_date : invoice.vat_date;
+
 export const vatInvoice = (invoice: ApiInvoice): VatInvoice => ({
   id: invoice.id,
   direction: invoice.direction,
   credits: invoice.credits_invoice_id,
   amount: toMinorUnits(invoice.amount),
   vat: toMinorUnits(invoice.vat_amount),
-  vatDate: invoice.vat_date,
+  vatDate: vatDateOf(invoice),
   payments: invoice.payments.map(({ id, matched }) => ({ id, amount: toMinorUnits(matched) })),
 });
 
@@ -85,13 +117,76 @@ export function invoiceBooks(invoices: readonly ApiInvoice[], others: readonly P
 /** An invoice's figures in pence: what is on it, what is left, and the VAT in each payment. */
 export function invoiceFigures(invoice: ApiInvoice, invoices: readonly ApiInvoice[]) {
   const own = vatInvoice(invoice);
-  const shares: InvoiceShare[] = invoiceShares(own, new Map(invoice.payments.map((payment) => [payment.id, payment])));
-  const related = invoices.filter((row) => row.id === invoice.id || row.credits_invoice_id === invoice.id);
+  const reducedId = invoice.credits_invoice_id ?? invoice.id;
+  const related = invoices.filter((row) => row.id === reducedId || row.credits_invoice_id === reducedId);
+  const payments = new Map([invoice, ...related].flatMap((row) => row.payments).map((payment) => [payment.id, payment]));
+  const shares: InvoiceShare[] = invoiceShares(own, payments);
+  const all = related.map(vatInvoice);
+  const left = invoiceLeft(own, all);
+  const reduced = all.find(({ id }) => id === reducedId);
+  const due = reduced ? refundDue(reduced, all) : 0;
   return {
     shares,
     paid: shares.reduce((sum, { amount }) => sum + amount, 0),
-    left: invoiceLeft(own, related.map(vatInvoice)),
+    left,
+    /** The VAT in what is left. */
+    vatLeft: vatLeft(own, all, payments),
+    /** What was paid beyond the invoice after its credit notes. On a credit note, the part it could refund. */
+    refundDue: invoice.credits_invoice_id ? Math.min(due, left) : due,
   };
+}
+
+/** What credit notes could still take off an invoice, in pence. */
+export function creditable(invoice: ApiInvoice, invoices: readonly ApiInvoice[], exceptId?: string) {
+  const credits = invoices.filter((row) => row.credits_invoice_id === invoice.id && row.id !== exceptId);
+  const rest = (value: "amount" | "vat_amount") =>
+    credits.reduce((sum, row) => sum - toMinorUnits(row[value]), toMinorUnits(invoice[value]));
+  return { amount: rest("amount"), vat: rest("vat_amount") };
+}
+
+/** Why credit notes cannot take this much off an invoice, or null when they can. Works in pence. */
+export function creditProblem(
+  { amount, vat }: { amount: number; vat: number },
+  most: ReturnType<typeof creditable>,
+): { field: "total" | "vat"; text: string } | null {
+  if (most.amount <= 0) return { field: "total", text: "Credit notes already cover this invoice in full" };
+  if (amount > most.amount) {
+    return {
+      field: "total",
+      text: `Credit notes cannot come to more than the invoice. The most left to credit is ${pounds(most.amount)}`,
+    };
+  }
+  if (vat > most.vat) {
+    return {
+      field: "vat",
+      text: `Credit notes cannot take off more VAT than the invoice has. The most left is ${pounds(most.vat)}`,
+    };
+  }
+  const beforeVat = most.amount - most.vat;
+  if (amount - vat <= beforeVat) return null;
+  return {
+    field: "vat",
+    text: `Only ${pounds(beforeVat)} before VAT is left to credit, so at least ${pounds(amount - beforeVat)} of this has to be VAT`,
+  };
+}
+
+function sixMonthsAfter(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month + 6, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month + 5, Math.min(day, lastDay))).toISOString().slice(0, 10);
+}
+
+/**
+ * VAT reclaimed on the unpaid part of a supplier's invoice more than six months after its
+ * date, in pence. HMRC normally wants it back until the supplier is paid. No figure uses it.
+ */
+export function vatToRepay(invoice: ApiInvoice, invoices: readonly ApiInvoice[], today: string): number {
+  if (invoice.direction === "sent" || invoice.credits_invoice_id) return 0;
+  if (invoice.vat_date > today || today <= sixMonthsAfter(invoice.issue_date)) return 0;
+  const net = creditable(invoice, invoices);
+  if (net.amount <= 0) return 0;
+  // Credit notes can have a VAT rate of their own, so the unpaid part takes its share of what they leave.
+  return vatShare(Math.min(invoiceFigures(invoice, invoices).left, net.amount), net);
 }
 
 // ─── What a form is about to do ──────────────────────────────────────────────
@@ -103,8 +198,8 @@ export interface InvoicePreview {
   left: number;
   /** The part of the chosen payments that no invoice covers. */
   spare: number;
-  /** The payments on the invoice afterwards. One chosen once it is full does not get on it. */
-  matched: ReadonlySet<string>;
+  /** How much of each payment is on the invoice afterwards. One chosen once it is full does not get on it. */
+  matched: ReadonlyMap<string, number>;
   /** The VAT in each payment afterwards, by payment. */
   vat: ReadonlyMap<string, number | null>;
 }
@@ -113,26 +208,81 @@ export interface InvoicePreview {
 export function previewInvoice(
   invoice: VatInvoice,
   paymentIds: readonly string[],
-  { invoices, payments, startDate }: {
+  { invoices, payments, startDate, amounts }: {
     invoices: readonly ApiInvoice[];
     /** Every payment that could go on it. */
     payments: readonly ApiInvoicePayment[];
     startDate: string;
+    /** How much of a payment to put on it, when that is not as much as fits. */
+    amounts?: ReadonlyMap<string, number>;
   },
 ): InvoicePreview {
   const before = invoiceBooks(invoices, payments);
   const saved = { ...before, invoices: [...before.invoices.filter(({ id }) => id !== invoice.id), invoice] };
-  const after = matchPayments({ ...saved, payments: settleVat(before, saved) }, invoice.id, paymentIds);
+  const after = matchPayments({ ...saved, payments: settleVat(before, saved) }, invoice.id, paymentIds, amounts);
+  return describeChange(before, after, invoice.id, paymentIds, startDate);
+}
+
+/** What changing how much of a payment is on an invoice does, in pence. */
+export function previewResize(
+  invoiceId: string,
+  paymentId: string,
+  amount: number,
+  { invoices, startDate }: { invoices: readonly ApiInvoice[]; startDate: string },
+): InvoicePreview {
+  const before = invoiceBooks(invoices);
+  return describeChange(before, resizeMatch(before, invoiceId, paymentId, amount), invoiceId, [paymentId], startDate);
+}
+
+function describeChange(
+  before: VatBooks,
+  after: VatBooks,
+  invoiceId: string,
+  paymentIds: readonly string[],
+  startDate: string,
+): InvoicePreview {
+  const invoice = after.invoices.find(({ id }) => id === invoiceId)!;
   const parts = invoicedParts(after);
   const chosen = after.payments.filter(({ id }) => paymentIds.includes(id));
-  const { payments: onIt } = after.invoices.find(({ id }) => id === invoice.id)!;
   return {
-    matched: new Set(onIt.map(({ id }) => id)),
+    matched: new Map(invoice.payments.map(({ id, amount }) => [id, amount])),
     owed: vatCounted(after, "invoices", startDate) - vatCounted(before, "invoices", startDate),
-    left: invoiceLeft(after.invoices.find(({ id }) => id === invoice.id)!, after.invoices),
+    left: invoiceLeft(invoice, after.invoices),
     spare: chosen.reduce((sum, payment) => sum + uninvoiced(payment, parts.get(payment.id)).amount, 0),
     vat: new Map(after.payments.map(({ id, vat }) => [id, vat])),
   };
+}
+
+/** What one payment holds once it is on these invoices, in pence. An amount left out is as much as fits. */
+export function previewSplit(
+  payment: ApiInvoicePayment,
+  rows: readonly { invoiceId: string; amount?: number }[],
+  invoices: readonly ApiInvoice[],
+) {
+  let books = invoiceBooks(invoices, [payment]);
+  const matched = new Map<string, number>();
+  const asked = rows.filter(({ amount }) => amount !== undefined);
+  for (const { invoiceId, amount } of [...asked, ...rows.filter((row) => row.amount === undefined)]) {
+    books = matchPayments(books, invoiceId, [payment.id], amount === undefined ? undefined : new Map([[payment.id, amount]]));
+    const { payments } = books.invoices.find(({ id }) => id === invoiceId)!;
+    matched.set(invoiceId, payments.find(({ id }) => id === payment.id)?.amount ?? 0);
+  }
+  const own = books.payments.find(({ id }) => id === payment.id)!;
+  return { matched, vat: own.vat, spare: uninvoiced(own, invoicedParts(books).get(payment.id)).amount };
+}
+
+/** An amount someone typed, in pence. What is not money counts as nothing. */
+export const typedPence = (typed: string) => (Number(typed) > 0 ? toMinorUnits(Number(typed).toFixed(2)) : 0);
+
+/** The amounts typed for these payments, in pence. The rest go on as far as they fit. */
+export const typedAmounts = (typed: Readonly<Record<string, string>>, payments: readonly { id: string }[]) =>
+  new Map(payments.filter(({ id }) => typed[id] !== undefined).map(({ id }) => [id, typedPence(typed[id])]));
+
+/** Why a typed amount cannot go on an invoice that takes this much of it, or undefined when it can. */
+export function amountProblem(typed: string | undefined, matched: number): string | undefined {
+  if (typed === undefined || (matched > 0 && typedPence(typed) === matched)) return undefined;
+  if (typedPence(typed) === 0) return "Enter an amount.";
+  return matched > 0 ? `The most that fits is ${pounds(matched)}.` : "There is nothing left to put on it.";
 }
 
 /** A project's payments once an invoice has put these on it and given them their VAT. */
@@ -169,7 +319,7 @@ export const unpaidInvoices = (
   invoices: readonly ApiInvoice[],
   place: { projectId: string; direction: InvoiceDirection; costId: string | null },
 ) => openInvoices(invoices)
-  .filter(({ invoice }) => invoice.project_id === place.projectId && invoice.direction === place.direction
+  .filter(({ invoice }) => !invoice.credits_invoice_id && invoice.project_id === place.projectId && invoice.direction === place.direction
     && invoice.cost_id === place.costId)
   .map(({ invoice, left }) => ({ invoice, left }));
 
@@ -197,9 +347,13 @@ const sharesPlace = (payment: ApiInvoicePayment, invoice: ApiInvoice) =>
     ? payment.project_cost_id === null
     : invoice.cost_id !== null && payment.project_cost_id === invoice.cost_id);
 
-/** Whether a payment that is on no project came from, or went to, the name on the invoice. */
+/**
+ * Whether a payment that is on no project came from, or went to, the name on the invoice.
+ * A refund to a client can be on the project too, as a cost the credit note does not name.
+ */
 const sharesName = (payment: ApiInvoicePayment, invoice: ApiInvoice) =>
-  payment.project_id === null && sameName(payment.payee, invoice.party);
+  (payment.project_id === null || (invoice.credits_invoice_id !== null && payment.project_id === invoice.project_id))
+    && sameName(payment.payee, invoice.party);
 
 interface OpenInvoice {
   invoice: ApiInvoice;
@@ -208,12 +362,12 @@ interface OpenInvoice {
   vat: number;
 }
 
+/** Invoices not paid in full, and credit notes not refunded in full, oldest first. */
 function openInvoices(invoices: readonly ApiInvoice[]): OpenInvoice[] {
   return invoices
-    .filter((invoice) => invoice.credits_invoice_id === null)
     .map((invoice) => {
-      const { left, shares } = invoiceFigures(invoice, invoices);
-      return { invoice, left, vat: toMinorUnits(invoice.vat_amount) - shares.reduce((sum, { vat }) => sum + vat, 0) };
+      const { left, vatLeft: vat } = invoiceFigures(invoice, invoices);
+      return { invoice, left, vat };
     })
     .filter(({ left }) => left > 0)
     .sort((one, other) => one.invoice.issue_date.localeCompare(other.invoice.issue_date)
@@ -224,15 +378,21 @@ function openInvoices(invoices: readonly ApiInvoice[]): OpenInvoice[] {
 const likeliest = (open: OpenInvoice[], amount: number): OpenInvoice | undefined =>
   open.find(({ left }) => left === amount) ?? open[0];
 
-/** An unpaid invoice each payment may be for, by payment. */
+/** Whether a payment could be on it. Many credit notes never have a refund, so one has to be for exactly what is left. */
+const couldTake = ({ invoice, left }: OpenInvoice, payment: ApiInvoicePayment, spare: number) =>
+  invoicePaymentType(invoice) === payment.type
+    && !invoice.payments.some(({ id }) => id === payment.id)
+    && (invoice.credits_invoice_id === null || left === spare);
+
+/** An invoice or credit note each payment may be for, by payment. */
 export function suggestInvoices(invoices: readonly ApiInvoice[], payments: readonly ApiInvoicePayment[]) {
   const open = openInvoices(invoices);
   const parts = invoicedParts(invoiceBooks(invoices));
   return new Map(payments.flatMap((payment) => {
-    const fits = open.filter(({ invoice }) => invoicePaymentType(invoice) === payment.type
-      && !invoice.payments.some(({ id }) => id === payment.id)
-      && (sharesPlace(payment, invoice) || sharesName(payment, invoice)));
-    const found = likeliest(fits, uninvoiced(vatPayment(payment), parts.get(payment.id)).amount);
+    const spare = uninvoiced(vatPayment(payment), parts.get(payment.id)).amount;
+    const fits = open.filter((item) => couldTake(item, payment, spare)
+      && (sharesPlace(payment, item.invoice) || sharesName(payment, item.invoice)));
+    const found = likeliest(fits, spare);
     return found ? [[payment.id, found.invoice] as const] : [];
   }));
 }
@@ -243,7 +403,8 @@ interface Suspect {
 }
 
 /**
- * Unpaid invoices beside payments that look like theirs, whose VAT then counts twice.
+ * Unpaid invoices and credit notes beside payments that look like theirs, whose VAT then
+ * counts twice.
  * A payment on no project is only a coincidence of name, so it has to be for exactly
  * what is left too.
  */
@@ -258,10 +419,10 @@ export function doubleCounts(
   for (const payment of payments) {
     const spare = uninvoiced(vatPayment(payment), parts.get(payment.id));
     if (!spare.vat) continue;
-    const match = likeliest(open.filter(({ invoice, left }) => invoicePaymentType(invoice) === payment.type
-      && !invoice.payments.some(({ id }) => id === payment.id)
+    const fits = open.filter((item) => couldTake(item, payment, spare.amount));
+    const match = likeliest(fits.filter(({ invoice, left }) =>
       // The opening amount holds both.
-      && (invoice.vat_date >= startDate || payment.date >= startDate)
+      (vatDateOf(invoice) >= startDate || payment.date >= startDate)
       && (sharesPlace(payment, invoice) || (sharesName(payment, invoice) && left === spare.amount))), spare.amount);
     if (match) found.set(match, [...(found.get(match) ?? []), { payment, vat: spare.vat }]);
   }
@@ -285,19 +446,29 @@ export function doubleCounts(
 /** VAT in the plans of projects that no invoice and no payment holds yet, in pence. */
 export function vatNotCounted(projects: readonly ApiProject[], invoices: readonly ApiInvoice[]) {
   const parts = invoicedParts(invoiceBooks(invoices));
-  const onProject = Map.groupBy(invoices, (invoice) => invoice.project_id);
+  const shares = Map.groupBy(
+    invoices.flatMap((invoice) => invoiceFigures(invoice, invoices).shares.map(({ id, vat }) => ({ id, vat, invoice }))),
+    ({ id }) => id,
+  );
   let sales = 0;
   let costs = 0;
   for (const project of projects) {
     const profit: ProjectProfit = projectProfit(project);
-    const counted = (direction: ApiInvoice["direction"], costId: string | null) =>
-      (onProject.get(project.id) ?? [])
-        .filter((invoice) => invoice.direction === direction && invoice.cost_id === costId)
+    const counted = (direction: ApiInvoice["direction"], costId: string | null) => {
+      const isHere = (invoice: ApiInvoice) =>
+        invoice.project_id === project.id && invoice.direction === direction && invoice.cost_id === costId;
+      // A refund to a client is a cost here, while its credit note belongs to the sale.
+      const elsewhere = (paymentId: string) => (shares.get(paymentId) ?? [])
+        .reduce((sum, { invoice, vat }) => sum + (isHere(invoice) ? 0 : vat), 0);
+      return invoices
+        .filter(isHere)
         .reduce((sum, { vat_amount, credits_invoice_id }) => sum + toMinorUnits(vat_amount) * (credits_invoice_id ? -1 : 1), 0)
       + project.payments
         .filter((payment) => payment.cost_id === costId)
-        .reduce((sum, payment) => sum + (uninvoiced(vatPayment(payment), parts.get(payment.id)).vat ?? 0)
+        .reduce((sum, payment) => sum
+          + ((uninvoiced(vatPayment(payment), parts.get(payment.id)).vat ?? 0) + elsewhere(payment.id))
           * (invoicePaymentType({ direction, credits_invoice_id: null }) === payment.type ? 1 : -1), 0);
+    };
     // What is due already leaves out the VAT in payments, so that is added back before taking off what counted.
     if (profit.due.vat > 0) sales += Math.max(0, profit.due.vat + profit.received.vat - counted("sent", null));
     for (const { cost, left, paid } of profit.groups.flatMap(({ rows }) => rows)) {
@@ -318,10 +489,10 @@ export function describePiece(
   return {
     date: piece.date,
     owed: fromMinorUnits(piece.owed),
-    source: piece.source,
+    source: piece.source === "credit" && payment ? "refund" : piece.source,
     name: invoice?.party ?? (payment!.payee || payment!.category),
     invoice_id: invoice?.id ?? null,
     invoice_number: invoice?.number ?? null,
-    other_day: invoice !== null && piece.source !== "early" && invoice.vat_date !== invoice.issue_date,
+    other_day: invoice !== null && payment === null && vatDateOf(invoice) !== invoice.issue_date,
   };
 }

@@ -5,7 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { DELETE as deleteInvoice, PATCH as patchInvoice } from "@/app/api/invoices/[id]/route";
 import { POST as postMatch } from "@/app/api/invoices/[id]/payments/route";
-import { DELETE as deleteMatch } from "@/app/api/invoices/[id]/payments/[transactionId]/route";
+import { DELETE as deleteMatch, PATCH as patchMatch } from "@/app/api/invoices/[id]/payments/[transactionId]/route";
 import { GET as getInvoices, POST as postInvoice } from "@/app/api/invoices/route";
 import { GET as getCandidates } from "@/app/api/invoices/payments/route";
 import { GET as getPaymentInvoices } from "@/app/api/transactions/[id]/invoices/route";
@@ -779,6 +779,308 @@ describe("invoices", { skip: process.env.DATABASE_URL ? false : "requires DATABA
       await ledger.update(w, partly.id, { vatAmount: 500 });
       await chooseVatBasis(owner, w, "invoices");
       assert.equal(await vatOf(w, partly.id), 500, "the part on no invoice can still be corrected");
+    });
+  });
+
+  describe("credit notes", () => {
+    const refunded = { type: "expense" as const, category: "Refunds", payee: "Brightwater Hotels" };
+    const note = { ...sent, number: "CN-7", issueDate: "2026-12-20", amount: 1440, vatAmount: 240 };
+    const quarter = async (w: string) => quarters(w, "2027-04-20");
+    /** An invoice paid in full in December, with VAT counting from October. */
+    async function paidInvoice() {
+      const w = await books({ startDate: "2026-10-01" });
+      const id = await invoices.create(w, sent);
+      await ledger.create(w, { ...received, amount: 14400, date: "2026-12-01", invoiceId: id });
+      return { w, id, credit: { ...note, creditsInvoiceId: id } };
+    }
+
+    it("change nothing outside the VAT page, on a project or off one", async () => {
+      const { w, hdmi, deposit, testing } = await example("invoices");
+      const id = await invoices.create(w, { ...sent, projectId: hdmi.id, paymentIds: [deposit.id] });
+      const billed = await invoices.create(w, { ...bill, projectId: hdmi.id, projectCostId: testing.id });
+      const refund = await ledger.create(w, { ...refunded, amount: 1440, vatAmount: 240, date: "2026-12-22" });
+      const before = await figures(w);
+      assert.equal(await owed(w), 1968.4 - 240, "the refund alone");
+      const credit = await invoices.create(w, { ...note, creditsInvoiceId: id });
+      assert.equal(await owed(w), 1488.4, "taken off twice");
+      const [warning] = (await invoices.list(w)).double_counts;
+      assert.deepEqual([warning.invoice_id, warning.vat, warning.payments], [credit, 240, 1]);
+      await invoices.match(w, credit, { paymentIds: [refund.id] });
+      assert.equal(await owed(w), 1728.4);
+      assert.deepEqual((await invoices.list(w)).double_counts, []);
+      await invoices.create(w, { ...note, number: "S-1", creditsInvoiceId: billed, amount: 120, vatAmount: 20 });
+      assert.equal(await owed(w), 1748.4);
+      assert.deepEqual(await figures(w), before);
+      const { awaiting_payment, projects: left } = await position(w);
+      assert.equal(awaiting_payment, 1440, "the refund is owed again");
+      assert.deepEqual(left, { to_receive: 1826, to_reclaim: 1304 }, "the plan still expects both");
+    });
+
+    it("take VAT off the day the refund moved, and follow the refund when it is corrected or deleted", async () => {
+      const { w, credit } = await paidInvoice();
+      const id = await invoices.create(w, credit);
+      assert.deepEqual(await quarter(w), [2160, 0, 0]);
+      const refund = await ledger.create(w, { ...refunded, amount: 1440, date: "2027-01-15" });
+      assert.deepEqual((await position(w, "2027-04-20")).unchecked[0].invoice, { id, number: "CN-7", credits_invoice_id: credit.creditsInvoiceId });
+      await invoices.match(w, id, { paymentIds: [refund.id] });
+      assert.deepEqual(await quarter(w), [2400, -240, 0]);
+      assert.equal(await vatOf(w, refund.id), 240);
+      const { pieces } = await listCounted(w, { from: "2027-01-01", to: "2027-03-31" });
+      assert.deepEqual(pieces.map(({ date, owed: vat, source, invoice_number }) => [date, vat, source, invoice_number]), [["2027-01-15", -240, "refund", "CN-7"]]);
+
+      await ledger.update(w, refund.id, { date: "2027-04-02" });
+      assert.deepEqual(await quarter(w), [2400, 0, -240]);
+      const change = (input: ledger.UpdateInput) => ledger.update(w, refund.id, input, owner);
+      await refuses(change({ amount: 1000 }), /£1,440\.00 of this payment is on credit note CN-7, so it cannot be lower than that\. Take it off the credit note first/);
+      await refuses(change({ vatAmount: 0 }), /comes from credit note CN-7/);
+      await refuses(change({ type: "income" }), /has to stay an expense/);
+      assert.match((await getTransferOptions(w, refund.id)).blocked!, /It is on credit note CN-7\. Take it off the credit note first\./);
+      await ledger.remove(w, refund.id);
+      assert.deepEqual(await quarter(w), [2160, 0, 0], "no money moved after all");
+    });
+
+    it("split between a part refunded and a part off the bill", async () => {
+      const { w, credit } = await paidInvoice();
+      const id = await invoices.create(w, credit);
+      const refund = await ledger.create(w, { ...refunded, amount: 1000, date: "2027-01-15" });
+      await invoices.match(w, id, { paymentIds: [refund.id], amounts: { [refund.id]: 480 } });
+      assert.deepEqual(await quarter(w), [2240, -80, 0]);
+      assert.equal(await vatOf(w, refund.id), null, "nobody has checked the rest of it");
+      await invoices.changeMatch(w, id, refund.id, { amount: 1000 });
+      assert.deepEqual(await quarter(w), [2400 - 73.33, -166.67, 0]);
+      assert.equal(await vatOf(w, refund.id), 166.67);
+    });
+
+    it("use the day typed for a refund only until one is matched", async () => {
+      const { w, credit } = await paidInvoice();
+      const id = await invoices.create(w, { ...credit, vatDate: "2027-01-15" });
+      assert.deepEqual(await quarter(w), [2400, -240, 0]);
+      const refund = await ledger.create(w, { ...refunded, amount: 720, date: "2027-01-15" });
+      await invoices.match(w, id, { paymentIds: [refund.id] });
+      assert.deepEqual(await quarter(w), [2280, -120, 0], "the half with no refund counts on the credit note's date");
+      await invoices.unmatch(w, id, refund.id);
+      await ledger.remove(w, refund.id);
+      assert.deepEqual(await quarter(w), [2400, -240, 0], "the day typed is used again once no refund is matched");
+      const again = await ledger.create(w, { ...refunded, amount: 720, date: "2027-01-15" });
+      await invoices.match(w, id, { paymentIds: [again.id] });
+      const together = { ...credit, number: "CN-8", vatDate: "2027-01-15", amount: 720, vatAmount: 120 };
+      const other = await ledger.create(w, { ...refunded, amount: 360, date: "2027-01-15" });
+      await invoices.create(w, { ...together, paymentIds: [other.id] });
+      assert.deepEqual(await quarter(w), [2220, -180, 0]);
+    });
+
+    it("let a payment that now overpays its invoice go down a little at a time", async () => {
+      const { w, id, credit } = await paidInvoice();
+      await invoices.create(w, credit);
+      const [{ transactionId }] = await db.select().from(invoicePayments).where(eq(invoicePayments.invoiceId, id));
+      await invoices.changeMatch(w, id, transactionId, { amount: 14000 });
+      assert.deepEqual(await matched(w, id), [14000]);
+      await refuses(invoices.changeMatch(w, id, transactionId, { amount: 14000.01 }), /Only £14,000\.00 of the payment/);
+      await invoices.changeMatch(w, id, transactionId, { amount: 12000 });
+      await refuses(invoices.changeMatch(w, id, transactionId, { amount: 12960.01 }), /Only £12,960\.00 of the payment/);
+      await invoices.changeMatch(w, id, transactionId, { amount: 12960 });
+      assert.deepEqual(await matched(w, id), [12960]);
+    });
+
+    it("stay matched when a bank import finds the refund, and when its date is then corrected", async () => {
+      const { w, credit } = await paidInvoice();
+      const bank = await accounts.create(w, {
+        name: "Bank", accountClass: "asset", accountType: "checking", currency: "GBP", openingBalance: 0, openingDate: "2026-06-30",
+      });
+      const refund = await ledger.create(w, { ...refunded, amount: 1440, date: "2026-12-31" });
+      const id = await invoices.create(w, { ...credit, paymentIds: [refund.id] });
+      assert.deepEqual(await quarter(w), [2160, 0, 0]);
+      const rows = [{
+        lineNumber: 2, amount: 1440, date: "2027-01-02", type: "expense" as const, category: "Refunds", payee: "BRIGHTWATER",
+        notes: null, tags: [], externalId: "bank-1",
+      }];
+      const option = (await ledger.reviewImport(w, bank.id, rows)).questions?.[0].options[0];
+      assert.ok(option, "the import asks about the refund");
+      await ledger.importRows(w, bank.id, rows, "GBP", { 2: { match: option.id } });
+      assert.deepEqual(await matched(w, id), [1440]);
+      assert.deepEqual(await quarter(w), [2160, 0, 0], "an import keeps the day already recorded");
+      await ledger.update(w, refund.id, { date: "2027-01-02" });
+      assert.deepEqual(await quarter(w), [2400, -240, 0]);
+      assert.equal(await vatOf(w, refund.id), 240);
+    });
+
+    it("leave what falls before the start date to the opening amount", async () => {
+      const w = await books({ startDate: "2026-10-01", openingBalance: 2160 });
+      const id = await invoices.create(w, { ...sent, issueDate: "2026-09-10" });
+      const early = await ledger.create(w, { ...refunded, amount: 720, date: "2026-09-29" });
+      const late = await ledger.create(w, { ...refunded, amount: 720, date: "2026-10-05" });
+      await invoices.create(w, { ...note, creditsInvoiceId: id, issueDate: "2026-09-25", paymentIds: [early.id, late.id] });
+      assert.deepEqual([await quarters(w), await owed(w)], [[-120], 2040]);
+    });
+
+    it("bring a supplier's VAT back, and put their refund on the invoice's project and cost", async () => {
+      const { w, hdmi, testing } = await example("invoices");
+      await applyChristianStewardshipPreset(w, "2026-07-01");
+      const id = await invoices.create(w, { ...bill, projectId: hdmi.id, projectCostId: testing.id });
+      const before = await owed(w);
+      const back = await ledger.create(w, { type: "income", category: "Refunds", payee: "Crown Test Labs", amount: 120, date: "2026-12-23" });
+      const look = async (input: object) => (await invoices.listPayments(w, {
+        direction: "received", isCredit: true, projectId: hdmi.id, projectCostId: testing.id, party: "Crown Test Labs", search: "", ...input,
+      })).map((row) => row.id);
+      assert.deepEqual(await look({}), [back.id]);
+      assert.deepEqual(await look({ isCredit: false }), []);
+      await invoices.create(w, { ...note, creditsInvoiceId: id, amount: 120, vatAmount: 20, paymentIds: [back.id] });
+      const row = (await ledger.getById(w, back.id))!;
+      assert.deepEqual([row.projectId, row.projectCostId, row.vatAmount], [hdmi.id, testing.id, "20.00"]);
+      assert.equal(await owed(w), before + 20);
+      const loose = await invoices.create(w, { ...bill, number: "2" });
+      const other = await ledger.create(w, { type: "income", category: "Refunds", payee: "Crown Test Labs", amount: 60, date: "2026-12-23" });
+      await invoices.create(w, { ...note, number: "CN-8", creditsInvoiceId: loose, amount: 60, vatAmount: 10, paymentIds: [other.id] });
+      await invoices.update(w, loose, { ...bill, number: "2", projectId: hdmi.id, projectCostId: testing.id });
+      assert.equal((await ledger.getById(w, other.id))!.projectCostId, testing.id, "a refund follows its invoice onto a project");
+    });
+
+    it("offer a client's refund on its project, whichever cost it is under", async () => {
+      const { w, hdmi, testing, deposit } = await example("invoices");
+      const refund = await ledger.create(w, {
+        ...refunded, amount: 1440, date: "2026-12-22", projectId: hdmi.id, projectCostId: testing.id,
+      });
+      const id = await invoices.create(w, { ...sent, projectId: hdmi.id, paymentIds: [deposit.id] });
+      const found = await invoices.listPayments(w, {
+        direction: "sent", isCredit: true, projectId: hdmi.id, projectCostId: null, party: "Brightwater Hotels", search: "",
+      });
+      assert.deepEqual(found.map((row) => row.id), [refund.id]);
+      await invoices.create(w, { ...note, creditsInvoiceId: id, paymentIds: [refund.id] });
+      assert.equal((await ledger.getById(w, refund.id))!.projectCostId, testing.id, "it stays under its cost");
+    });
+
+    it("never take off more than the invoice, in total, VAT or before VAT", async () => {
+      const { w, id, credit } = await paidInvoice();
+      await refuses(invoices.create(w, { ...credit, amount: 3000, vatAmount: 2400.01 }), /cannot take off more VAT than the invoice has. The most left is £2,400\.00/);
+      await refuses(invoices.create(w, { ...credit, amount: 12000.01, vatAmount: 0 }), /at least £0\.01 of this has to be VAT/);
+      const first = await invoices.create(w, { ...credit, amount: 7200, vatAmount: 1200 });
+      await refuses(invoices.create(w, { ...credit, number: "CN-8", amount: 7200, vatAmount: 1200.01 }), /The most left is £1,200\.00/);
+      const rest = { ...credit, number: "CN-8", amount: 7200, vatAmount: 1200 };
+      const race = await Promise.allSettled(["CN-8", "CN-9", "CN-10"].map((number) => invoices.create(w, { ...rest, number })));
+      assert.equal(race.filter(({ status }) => status === "fulfilled").length, 1);
+      assert.equal(await owed(w), 0);
+      await refuses(invoices.create(w, { ...credit, number: "CN-11", amount: 0.01, vatAmount: 0 }), /already cover this invoice in full/);
+      await refuses(invoices.update(w, id, { ...sent, vatAmount: 2399 }), /Credit notes take £2,400\.00 of VAT off it/);
+      await refuses(invoices.update(w, id, { ...sent, vatAmount: 2401 }), /Credit notes take £12,000\.00 before VAT off it/);
+      await refuses(invoices.update(w, first, { ...credit, amount: 7200, vatAmount: 1201 }), /The most left is £1,200\.00/);
+      await invoices.update(w, first, { ...credit, amount: 1200, vatAmount: 200, issueDate: "2027-01-03" });
+      assert.deepEqual(await quarter(w), [1200, -200, 0]);
+    });
+
+    it("are hidden with invoices, and exported with what they reduce", async () => {
+      const { w, id, credit } = await paidInvoice();
+      const refund = await ledger.create(w, { ...refunded, amount: 1440, date: "2026-12-21" });
+      await invoices.create(w, { ...credit, paymentIds: [refund.id] });
+      await chooseVatBasis(owner, w, "payments");
+      assert.equal(await owed(w), 2160);
+      await chooseVatBasis(owner, w, "invoices");
+      assert.equal(await owed(w), 2160);
+      const { data } = await createWorkspaceExport(w);
+      assert.deepEqual(data.invoices.map((row) => (row as { creditsInvoiceId: string | null }).creditsInvoiceId).sort(), [id, null].sort());
+      assert.equal(data.invoicePayments.length, 2);
+    });
+  });
+
+  describe("splitting a payment", () => {
+    const january = { ...sent, issueDate: "2027-01-05", amount: 120, vatAmount: 20 };
+    const read = (w: string) => quarters(w, "2027-01-20");
+
+    it("puts the VAT of one deposit for two later invoices in the right quarters", async () => {
+      const w = await books({ startDate: "2026-10-01" });
+      const taxed = await invoices.create(w, january);
+      const zero = await invoices.create(w, { ...january, number: "1043", vatAmount: 0 });
+      const deposit = await ledger.create(w, { ...received, amount: 120, date: "2026-12-10" });
+      const amounts = { [deposit.id]: 60 };
+      await invoices.match(w, taxed, { paymentIds: [deposit.id], amounts });
+      assert.deepEqual([await read(w), await vatOf(w, deposit.id)], [[10, 10], null]);
+      await invoices.match(w, zero, { paymentIds: [deposit.id], amounts });
+      assert.deepEqual([await read(w), await vatOf(w, deposit.id)], [[10, 10], 10]);
+      assert.deepEqual((await invoices.listForPayment(w, deposit.id)).map(({ amount }) => amount), [60, 60]);
+    });
+
+    it("corrects a payment that filled the first invoice", async () => {
+      const w = await books({ startDate: "2026-10-01" });
+      const taxed = await invoices.create(w, january);
+      const zero = await invoices.create(w, { ...january, number: "1043", vatAmount: 0 });
+      const deposit = await ledger.create(w, { ...received, amount: 120, date: "2026-12-10", invoiceId: taxed });
+      assert.deepEqual(await read(w), [20, 0]);
+      await refuses(invoices.match(w, zero, { paymentIds: [deposit.id] }), /already on invoice 1042/);
+      await invoices.changeMatch(w, taxed, deposit.id, { amount: 60 });
+      assert.equal(await vatOf(w, deposit.id), 20, "its VAT stays recorded, as when it is taken off");
+      await invoices.match(w, zero, { paymentIds: [deposit.id] });
+      assert.deepEqual([await read(w), await vatOf(w, deposit.id)], [[10, 10], 10]);
+      await refuses(invoices.changeMatch(w, taxed, deposit.id, { amount: 60.01 }), /Only £60\.00 of the payment of £120\.00 on 10 December 2026 fits on invoice 1042/);
+      for (const amount of [0, -1, 1.001]) await refuses(invoices.changeMatch(w, taxed, deposit.id, { amount }), /above zero|2 decimal places/);
+      assert.deepEqual([await matched(w, taxed), await matched(w, zero)], [[60], [60]]);
+      await refuses(ledger.update(w, deposit.id, { amount: 119.99 }), /£120\.00 of this payment is on invoices 1042 and 1043/);
+      await ledger.remove(w, deposit.id);
+      assert.deepEqual(await read(w), [0, 20]);
+    });
+
+    it("saves a new payment on several invoices at once, or not at all", async () => {
+      const { w, hdmi } = await example("invoices");
+      await applyChristianStewardshipPreset(w, "2026-07-01");
+      const one = await invoices.create(w, { ...sent, projectId: hdmi.id, amount: 1200, vatAmount: 200 });
+      const two = await invoices.create(w, { ...sent, projectId: hdmi.id, number: "1043", amount: 1200, vatAmount: 0 });
+      const payment = { ...received, amount: 1200, date: "2026-12-22", projectId: hdmi.id };
+      const count = (await ledger.list(w)).length;
+      const split = (first: number, second: number) => [{ invoiceId: one, amount: first }, { invoiceId: two, amount: second }];
+      await refuses(ledger.create(w, { ...payment, invoiceMatches: split(600, 600.01) }), /Only £600\.00 of the payment .* fits on invoice 1043/);
+      await refuses(ledger.create(w, { ...payment, invoiceMatches: split(600, 0) }), /above zero/);
+      assert.deepEqual([(await ledger.list(w)).length, await matched(w, one)], [count, []]);
+      const reserved = async () => (await getReserveSummary(w)).find(({ bucket }) => bucket.key === "tithe")!.reservedMinor;
+      const before = await reserved();
+      const saved = await ledger.create(w, { ...payment, invoiceMatches: split(600, 600) });
+      assert.deepEqual([await matched(w, one), await matched(w, two), Number(saved.vatAmount)], [[600], [600], 100]);
+      assert.equal(await reserved() - before, 11000, "a tenth of what is left without its VAT");
+      const loose = await ledger.create(w, { ...payment, date: "2026-12-23" });
+      await ledger.update(w, loose.id, { invoiceMatches: split(100, 500) });
+      assert.deepEqual([await matched(w, one), await matched(w, two)], [[600, 100], [600, 500]]);
+    });
+
+    it("moves only the VAT page when an amount changes, and net worth when the invoices say something new", async () => {
+      const { w, hdmi, deposit } = await example("invoices");
+      const one = await invoices.create(w, { ...sent, projectId: hdmi.id, issueDate: "2027-01-05", paymentIds: [deposit.id] });
+      const before = await figures(w);
+      await invoices.changeMatch(w, one, deposit.id, { amount: 2880 });
+      assert.deepEqual(await figures(w), before);
+      const two = await invoices.create(w, {
+        ...sent, projectId: hdmi.id, number: "1043", issueDate: "2027-01-06", amount: 2880, vatAmount: 0, paymentIds: [deposit.id],
+      });
+      assert.equal(await vatOf(w, deposit.id), 480);
+      assert.deepEqual([before.netWorth.vat.owed, (await getNetWorthSummary(w)).vat!.owed], [598.4, 118.4]);
+      await invoices.remove(w, two);
+      await invoices.remove(w, one);
+      assert.equal(await vatOf(w, deposit.id), 480);
+    });
+
+    it("never puts more on than there is when two people split at once", async () => {
+      const w = await books();
+      const ids = [await invoices.create(w, sent), await invoices.create(w, { ...sent, number: "1043" })];
+      const payment = await ledger.create(w, { ...received, amount: 1000, date: "2026-12-20" });
+      const results = await Promise.allSettled(ids.map((id) =>
+        invoices.match(w, id, { paymentIds: [payment.id], amounts: { [payment.id]: 600 } })));
+      assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+      const refused = results.find((result) => result.status === "rejected") as PromiseRejectedResult;
+      assert.match(refused.reason.message, /Only £400\.00 of the payment of £1,000\.00/);
+    });
+
+    it("lets editors change an amount, and not viewers or other workspaces", async () => {
+      const w = await books();
+      const payment = await ledger.create(w, { ...received, amount: 1000, date: "2026-12-20" });
+      const id = await invoices.create(w, { ...sent, paymentIds: [payment.id] });
+      const patch = (amount: number) => patchMatch(
+        new NextRequest("http://localhost/api", { method: "PATCH", body: JSON.stringify({ amount }) }),
+        { params: Promise.resolve({ id, transactionId: payment.id }) },
+      );
+      actor = viewer;
+      assert.equal((await patch(500)).status, 401);
+      actor = editor;
+      assert.equal((await patch(500)).status, 200);
+      assert.equal((await patch(1000.01)).status, 400);
+      assert.deepEqual(await matched(w, id), [500]);
+      const theirs = await books();
+      await refuses(invoices.changeMatch(theirs, id, payment.id, { amount: 1 }), /not found or unauthorized/);
     });
   });
 

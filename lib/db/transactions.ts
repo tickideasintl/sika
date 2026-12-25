@@ -15,7 +15,7 @@ import type { ApiVatPayment } from "@/types";
 import * as clientsService from "./clients";
 import * as financialAccountsService from "./financial-accounts";
 import * as givingRecipientsService from "./giving-recipients";
-import { holdInvoices, matchSavedPayment } from "./invoices";
+import { holdInvoices, type InvoiceMatchInput, matchSavedPayment } from "./invoices";
 import { type PaymentProjectInput, resolvePaymentProject } from "./projects";
 import * as recurringMoneyOccurrences from "@/lib/recurring-money-occurrences";
 import * as transactionRulesService from "./transaction-rules";
@@ -171,7 +171,7 @@ export interface PaginatedFilters extends ListFilters {
   cursor?: string; // createdAt ISO cursor for keyset pagination
 }
 
-export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput {
+export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput, InvoiceMatchInput {
   amount: number;
   grossIncomeAmount?: number | null;
   date: string;
@@ -181,8 +181,6 @@ export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, P
   category: string;
   payee?: string | null;
   clientId?: string | null;
-  /** An invoice to match it to, which then decides its VAT. */
-  invoiceId?: string | null;
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   notes?: string | null;
@@ -190,7 +188,7 @@ export interface CreateInput extends ForeignPayment, VatInput, RebillVatInput, P
   receiptStorageId?: string | null;
 }
 
-export interface UpdateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput {
+export interface UpdateInput extends ForeignPayment, VatInput, RebillVatInput, PaymentProjectInput, InvoiceMatchInput {
   amount?: number;
   grossIncomeAmount?: number | null;
   date?: string;
@@ -202,8 +200,6 @@ export interface UpdateInput extends ForeignPayment, VatInput, RebillVatInput, P
   category?: string;
   payee?: string | null;
   clientId?: string | null;
-  /** An invoice to match it to, which then decides its VAT. */
-  invoiceId?: string | null;
   givingRecipientId?: string | null;
   givingDesignationId?: string | null;
   notes?: string | null;
@@ -539,8 +535,8 @@ export async function create(workspaceId: string, input: CreateInput) {
         updatedAt: now,
       })
       .returning();
-    if (input.invoiceId) await matchSavedPayment(tx, workspaceId, input.invoiceId, id, { isNew: true });
-    const saved = input.invoiceId ? await savedRow(tx, id) : row;
+    const matched = await matchSavedPayment(tx, workspaceId, input, id, { isNew: true });
+    const saved = matched ? await savedRow(tx, id) : row;
     await syncIncomeAllocation(tx, saved, "allocation");
     return saved;
   });
@@ -925,8 +921,8 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       .where(and(eq(transactions.id, id), eq(transactions.workspaceId, workspaceId)))
       .returning();
     const settled = await settleInvoices();
-    if (input.invoiceId) await matchSavedPayment(tx, workspaceId, input.invoiceId, id);
-    const row = settled || input.invoiceId ? await savedRow(tx, id) : updated;
+    const matched = await matchSavedPayment(tx, workspaceId, input, id);
+    const row = settled || matched ? await savedRow(tx, id) : updated;
     if (changesAllocation && (existing.type === "income" || row.type === "income")) {
       const vatChanged = row.vatAmount !== existing.vatAmount || row.vatSettlement !== existing.vatSettlement;
       const incomeChanged = row.amount !== existing.amount || row.grossIncomeAmount !== existing.grossIncomeAmount ||

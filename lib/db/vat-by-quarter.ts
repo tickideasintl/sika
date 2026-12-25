@@ -76,7 +76,7 @@ export async function getVatByQuarter(workspaceId: string, today: string): Promi
           ...vatPaymentResponse(row),
           invoiced_amount: fromMinorUnits(part?.amount ?? 0),
           invoiced_vat: fromMinorUnits(part?.vat ?? 0),
-          invoice: invoice ? { id: invoice.id, number: invoice.number } : null,
+          invoice: invoice ? { id: invoice.id, number: invoice.number, credits_invoice_id: invoice.credits_invoice_id } : null,
         };
       }),
       projects: plans.length > 0

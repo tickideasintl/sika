@@ -181,6 +181,7 @@ export async function POST(request: NextRequest) {
       rebillVatMode: body.rebillVatMode ?? body.rebill_vat_mode,
       rebillVatRateBasisPoints: body.rebillVatRateBasisPoints ?? body.rebill_vat_rate_basis_points,
       invoiceId: body.invoiceId,
+      invoiceMatches: body.invoiceMatches,
       givingRecipientId: body.givingRecipientId ?? body.giving_recipient_id ?? null,
       givingDesignationId: body.givingDesignationId ?? body.giving_designation_id ?? null,
       notes: body.notes ?? null,

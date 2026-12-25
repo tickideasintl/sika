@@ -7,7 +7,8 @@
  *     then, which counts the day it arrived.
  *   - A received invoice counts on its VAT date, whenever it is paid, because VAT is
  *     reclaimed with the invoice in hand.
- *   - A credit note takes its VAT off on its own VAT date.
+ *   - A credit note takes its VAT off the day each refund on it moved. Any part with no
+ *     refund comes off on its own VAT date.
  *   - A payment counts on its own date only for the part that is on no invoice.
  *
  * Counting by payment ignores invoices.
@@ -49,7 +50,7 @@ const total = <Row>(rows: readonly Row[], value: (row: Row) => number) =>
 const byId = <Row extends { id: string }>(rows: readonly Row[]) => new Map(rows.map((row) => [row.id, row]));
 
 /** The VAT in part of an invoice, rounded half up. */
-function vatShare(part: number, { amount, vat }: Pick<VatInvoice, "amount" | "vat">): number {
+export function vatShare(part: number, { amount, vat }: Pick<VatInvoice, "amount" | "vat">): number {
   const two = BigInt(2);
   return Number((two * BigInt(part) * BigInt(vat) + BigInt(amount)) / (two * BigInt(amount)));
 }
@@ -63,7 +64,10 @@ export interface InvoiceShare {
 }
 
 /** The VAT in each payment on an invoice, oldest first. Rounding the running total makes the parts add up exactly. */
-export function invoiceShares(invoice: VatInvoice, payments: ReadonlyMap<string, Pick<VatPayment, "date">>): InvoiceShare[] {
+export function invoiceShares(
+  invoice: Pick<VatInvoice, "amount" | "vat" | "payments">,
+  payments: ReadonlyMap<string, Pick<VatPayment, "date">>,
+): InvoiceShare[] {
   let paid = 0;
   let counted = 0;
   return invoice.payments
@@ -83,6 +87,24 @@ const paidOn = (invoice: VatInvoice) => total(invoice.payments, ({ amount }) => 
 export function invoiceLeft(invoice: VatInvoice, invoices: readonly VatInvoice[]): number {
   const credits = invoice.credits ? [] : invoices.filter(({ credits: id }) => id === invoice.id);
   return Math.max(0, invoice.amount - paidOn(invoice) - total(credits, ({ amount }) => amount) + total(credits, paidOn));
+}
+
+/** What an invoice has been paid beyond what it asks for after its credit notes, so it has to go back. */
+export function refundDue(invoice: VatInvoice, invoices: readonly VatInvoice[]): number {
+  const credits = invoices.filter(({ credits: id }) => id === invoice.id);
+  return Math.max(0, paidOn(invoice) + total(credits, ({ amount }) => amount) - total(credits, paidOn) - invoice.amount);
+}
+
+/** The VAT in what is still to pay on an invoice, or still to refund on a credit note. */
+export function vatLeft(
+  invoice: VatInvoice,
+  invoices: readonly VatInvoice[],
+  payments: ReadonlyMap<string, Pick<VatPayment, "date">>,
+): number {
+  if (invoiceLeft(invoice, invoices) === 0) return 0;
+  const paid = (row: VatInvoice) => total(invoiceShares(row, payments), ({ vat }) => vat);
+  const credits = invoices.filter(({ credits: id }) => id === invoice.id);
+  return Math.max(0, invoice.vat - paid(invoice) - total(credits, ({ vat }) => vat) + total(credits, paid));
 }
 
 /** What invoices cover of each payment on one, by payment. */
@@ -114,7 +136,8 @@ export function uninvoiced(
 /**
  * Payments with the VAT they hold once their invoices, or what is on them, have
  * changed. A payment wholly on invoices takes its VAT from them. Otherwise it keeps
- * what was recorded, moved by any change in the invoices it was already on.
+ * what was recorded, moved by any change in the invoices it was already on. Changing
+ * how much of it is on one leaves that VAT in the payment, as taking it off does.
  */
 export function settleVat(before: VatBooks, after: VatBooks): VatPayment[] {
   const shares = ({ payments, invoices }: VatBooks) => {
@@ -128,7 +151,7 @@ export function settleVat(before: VatBooks, after: VatBooks): VatPayment[] {
   const moved = new Map<string, number>();
   for (const [key, share] of now) {
     const old = was.get(key);
-    if (old) moved.set(share.id, (moved.get(share.id) ?? 0) + share.vat - old.vat);
+    if (old?.amount === share.amount) moved.set(share.id, (moved.get(share.id) ?? 0) + share.vat - old.vat);
   }
   return after.payments.map((payment) => {
     const part = parts.get(payment.id);
@@ -140,17 +163,27 @@ export function settleVat(before: VatBooks, after: VatBooks): VatPayment[] {
   });
 }
 
-/** Put payments on an invoice, oldest first, each up to what is left of both. */
-export function matchPayments(books: VatBooks, invoiceId: string, paymentIds: readonly string[]): VatBooks {
+/**
+ * Put payments on an invoice, oldest first, each up to what is left of both. Those with
+ * an amount of their own come first and take no more than it.
+ */
+export function matchPayments(
+  books: VatBooks,
+  invoiceId: string,
+  paymentIds: readonly string[],
+  amounts: ReadonlyMap<string, number> = new Map(),
+): VatBooks {
   const parts = invoicedParts(books);
   const invoice = books.invoices.find(({ id }) => id === invoiceId)!;
   let left = invoiceLeft(invoice, books.invoices);
   const added: VatInvoice["payments"] = [];
   const chosen = books.payments
     .filter(({ id }) => paymentIds.includes(id) && !invoice.payments.some((row) => row.id === id))
-    .sort((one, other) => compare(one.date, other.date) || compare(one.id, other.id));
+    .sort((one, other) => Number(amounts.has(other.id)) - Number(amounts.has(one.id))
+      || compare(one.date, other.date) || compare(one.id, other.id));
   for (const payment of chosen) {
-    const amount = Math.min(left, uninvoiced(payment, parts.get(payment.id)).amount);
+    const spare = uninvoiced(payment, parts.get(payment.id)).amount;
+    const amount = Math.min(left, spare, amounts.get(payment.id) ?? spare);
     if (amount <= 0) continue;
     added.push({ id: payment.id, amount });
     left -= amount;
@@ -163,6 +196,23 @@ export function matchPayments(books: VatBooks, invoiceId: string, paymentIds: re
   return { ...after, payments: settleVat(books, after) };
 }
 
+/**
+ * Change how much of a payment is on an invoice, up to what fits. It can always go down,
+ * even while a later credit note leaves the invoice overpaid.
+ */
+export function resizeMatch(books: VatBooks, invoiceId: string, paymentId: string, amount: number): VatBooks {
+  const withRows = (change: (rows: VatInvoice["payments"]) => VatInvoice["payments"]) => ({
+    ...books,
+    invoices: books.invoices.map((row) => (row.id === invoiceId ? { ...row, payments: change(row.payments) } : row)),
+  });
+  const amountIn = ({ invoices }: VatBooks) =>
+    invoices.find(({ id }) => id === invoiceId)!.payments.find(({ id }) => id === paymentId)?.amount ?? 0;
+  const without = withRows((rows) => rows.filter(({ id }) => id !== paymentId));
+  const most = Math.max(amountIn(books), amountIn(matchPayments(without, invoiceId, [paymentId])));
+  const after = withRows((rows) => rows.map((row) => (row.id === paymentId ? { ...row, amount: Math.min(amount, most) } : row)));
+  return { ...after, payments: settleVat(books, after) };
+}
+
 // ─── What counts, and when ───────────────────────────────────────────────────
 
 export interface VatPiece {
@@ -170,7 +220,7 @@ export interface VatPiece {
   /** Below zero when it is reclaimed, or takes VAT off a sale. */
   owed: number;
   direction: "sales" | "costs";
-  /** "early" is money received before its invoice. */
+  /** "early" is money received before its invoice. A credit note's refund names its payment. */
   source: "invoice" | "credit" | "early" | "payment";
   invoiceId: string | null;
   paymentId: string | null;
@@ -192,19 +242,16 @@ export function vatPieces(books: VatBooks, basis: VatBasis): VatPiece[] {
     for (const invoice of books.invoices) {
       const direction = invoice.direction === "sent" ? "sales" : "costs";
       const own = { invoiceId: invoice.id, paymentId: null };
-      if (invoice.credits) {
-        add(direction, -invoice.vat, { ...own, date: invoice.vatDate, source: "credit" });
-        continue;
-      }
+      const sign = invoice.credits ? -1 : 1;
       let rest = invoice.vat;
-      if (invoice.direction === "sent") {
-        for (const share of invoiceShares(invoice, known)) {
-          if (share.date >= invoice.vatDate) continue;
-          add(direction, share.vat, { ...own, paymentId: share.id, date: share.date, source: "early" });
-          rest -= share.vat;
-        }
+      for (const share of invoiceShares(invoice, known)) {
+        if (!invoice.credits && (invoice.direction === "received" || share.date >= invoice.vatDate)) continue;
+        add(direction, sign * share.vat, {
+          ...own, paymentId: share.id, date: share.date, source: invoice.credits ? "credit" : "early",
+        });
+        rest -= share.vat;
       }
-      add(direction, rest, { ...own, date: invoice.vatDate, source: "invoice" });
+      add(direction, sign * rest, { ...own, date: invoice.vatDate, source: invoice.credits ? "credit" : "invoice" });
     }
   }
   const parts = byInvoice ? invoicedParts(books) : new Map<string, { amount: number; vat: number }>();
@@ -302,10 +349,8 @@ export const vatCounted = (books: VatBooks, basis: VatBasis, startDate: string) 
 /** VAT already counted on invoices sent, for money clients have not paid yet. */
 export function vatAwaitingPayment({ payments, invoices }: VatBooks, startDate: string): number {
   const known = byId(payments);
-  const credits = Map.groupBy(invoices.filter((invoice) => invoice.credits), (invoice) => invoice.credits!);
   return total(
     invoices.filter((invoice) => invoice.direction === "sent" && !invoice.credits && invoice.vatDate >= startDate),
-    (invoice) => Math.max(0, invoice.vat - total(invoiceShares(invoice, known), ({ vat }) => vat)
-      - total(credits.get(invoice.id) ?? [], ({ vat }) => vat)),
+    (invoice) => vatLeft(invoice, invoices, known),
   );
 }

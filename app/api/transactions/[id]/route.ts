@@ -122,6 +122,7 @@ export async function PATCH(
       ...("rebillVatRateBasisPoints" in body && { rebillVatRateBasisPoints: body.rebillVatRateBasisPoints }),
       ...("rebill_vat_rate_basis_points" in body && { rebillVatRateBasisPoints: body.rebill_vat_rate_basis_points }),
       ...("invoiceId" in body && { invoiceId: body.invoiceId }),
+      ...("invoiceMatches" in body && { invoiceMatches: body.invoiceMatches }),
       ...("givingRecipientId" in body && { givingRecipientId: body.givingRecipientId }),
       ...("giving_recipient_id" in body && { givingRecipientId: body.giving_recipient_id }),
       ...("givingDesignationId" in body && {

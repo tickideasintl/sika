@@ -16,7 +16,7 @@ import {
   transactions,
 } from "@/db/schema";
 import { formatCalendarDate } from "@/lib/civil-date";
-import { invoiceList } from "@/lib/invoices";
+import { invoiceList, takeOffFirst } from "@/lib/invoices";
 import { formatCurrency } from "@/lib/utils";
 import {
   feeFingerprint,
@@ -190,9 +190,9 @@ async function reasonsToKeep(executor: LedgerReader, workspaceId: string, rows: 
   const fulfilled = new Set(gifts.map(({ id }) => id));
   for (const row of rows) {
     const payment = settled.get(row.id);
-    const onInvoices = invoiced.get(row.id)?.map(({ number }) => number);
+    const onInvoices = invoiced.get(row.id);
     const reason = onInvoices
-      ? `It is on ${invoiceList(onInvoices)}. Take it off the invoice${onInvoices.length > 1 ? "s" : ""} first.`
+      ? `It is on ${invoiceList(onInvoices)}. ${takeOffFirst(onInvoices)}.`
       : projectNames.has(row.id)
       ? `It is on the project ${projectNames.get(row.id)}. Take it off the project first.`
       : payment

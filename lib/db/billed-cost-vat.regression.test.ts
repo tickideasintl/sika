@@ -120,6 +120,75 @@ describe("VAT on costs billed to clients", { skip: !process.env.DATABASE_URL }, 
     assert.equal(await vatOwed(w), 20);
   });
 
+  it("keeps invoices, split payments and credit notes apart from what the client owes", async () => {
+    const { w, client } = await books();
+    for (const amount of [100, 50]) {
+      await pay({ type: "expense", amount, date: "2026-11-02", clientId: client, vatAmount: 0, ...plus });
+    }
+    const sent = { direction: "sent", party: "Brightwater Hotels", issueDate: "2026-11-10" };
+    const one = await invoices.create(w, { ...sent, number: "1", amount: 120, vatAmount: 20 });
+    const two = await invoices.create(w, { ...sent, number: "2", amount: 60, vatAmount: 10 });
+    const receive = (amount: number, matches: [string, number][]) => pay({
+      type: "income", amount, date: "2026-11-20", category: "Sales", clientId: client,
+      invoiceMatches: matches.map(([invoiceId, part]) => ({ invoiceId, amount: part })),
+    });
+    const read = async () => [await vatOwed(w), ...await totals(w, client)];
+    assert.deepEqual(await read(), [30, 150, 180, 30, 0, 180, -150]);
+    await receive(90, [[one, 60], [two, 30]]);
+    assert.deepEqual(await read(), [30, 150, 180, 30, 90, 90, -75]);
+    await receive(90, [[one, 60], [two, 30]]);
+    assert.deepEqual(await read(), [30, 150, 180, 30, 180, 0, 0]);
+
+    const credit = await invoices.create(w, {
+      ...sent, number: "CN-1", issueDate: "2026-12-10", amount: 24, vatAmount: 4, creditsInvoiceId: one,
+    });
+    assert.deepEqual(await read(), [26, 150, 180, 30, 180, 0, 0], "a credit note says nothing about a billed cost");
+    const refund = await pay({ type: "expense", amount: 24, date: "2026-12-12", clientId: client, ...plus });
+    assert.equal((await totals(w, client))[4], 28.8, "a cost like any other until it is matched");
+    await invoices.match(w, credit, { paymentIds: [refund.body.transaction.id] });
+    assert.deepEqual(await read(), [26, 174, 180, 30, 180, 0, -20], "a refund is never billed to the client");
+    assert.deepEqual(await checks(w, client), { undecided: 0, unchecked: 0, reclaimed: 0 });
+    const { rows } = await clients.getStatementData(w, client);
+    assert.deepEqual(rows.filter(({ note }) => note === "Refund").map(({ fronted, charge, vat, payment }) => [fronted, charge, vat, payment]), [
+      [24, 0, null, 0],
+    ]);
+  });
+
+  it("bills only the part of a payment that is not a refund, tagged or recurring", async () => {
+    const { w, client } = await books();
+    const invoice = { direction: "sent", party: "Brightwater Hotels", number: "1", issueDate: "2026-11-10", amount: 1200, vatAmount: 200 };
+    const one = await invoices.create(w, invoice);
+    const credit = await invoices.create(w, { ...invoice, number: "CN-1", amount: 600, vatAmount: 100, creditsInvoiceId: one });
+    const mixed = (await pay({
+      type: "expense", amount: 100, date: "2026-11-12", clientId: client, vatAmount: 16.67, ...plus,
+    })).body.transaction.id as string;
+    assert.deepEqual(await totals(w, client), [100, 100, 16.67, 0, 100, -83.33]);
+    await invoices.match(w, credit, { paymentIds: [mixed], amounts: { [mixed]: 40 } });
+    assert.deepEqual(await totals(w, client), [100, 60, 10, 0, 60, -83.33]);
+    await invoices.changeMatch(w, credit, mixed, { amount: 70 });
+    assert.deepEqual(await totals(w, client), [100, 30, 5, 0, 30, -83.33]);
+    await invoices.changeMatch(w, credit, mixed, { amount: 100 });
+    assert.deepEqual(await totals(w, client), [100, 0, 0, 0, 0, -83.33], "the margin still leaves VAT out");
+
+    const { body } = await addOutgoing({ name: "Instalment", amount: 50, clientId: client, rebillMode: "at_cost", ...plus });
+    const settled = await settle(w, body.id, "2028-10");
+    assert.equal((await totals(w, client))[4], 60);
+    await invoices.match(w, credit, { paymentIds: [settled] });
+    assert.deepEqual((await totals(w, client)).slice(0, 5), [150, 0, 0, 0, 0]);
+    await settle(w, body.id, "2028-11");
+    assert.deepEqual((await totals(w, client)).slice(0, 5), [200, 60, 10, 0, 60], "another month is still billed");
+    await invoices.unmatch(w, credit, mixed);
+    assert.equal((await totals(w, client))[4], 160, "taken off, it is a cost again");
+    assert.deepEqual(await checks(w, client), { undecided: 0, unchecked: 1, reclaimed: 0 });
+
+    const passedOn = (await pay({
+      type: "expense", amount: 100, date: "2026-11-13", clientId: client, vatAmount: 10, ...none,
+    })).body.transaction.id as string;
+    assert.equal((await checks(w, client)).reclaimed, 1);
+    await invoices.match(w, credit, { paymentIds: [passedOn], amounts: { [passedOn]: 60 } });
+    assert.equal((await checks(w, client)).reclaimed, 0, "its VAT is all in the refund");
+  });
+
   it("changes nothing but the client's figures", async () => {
     const { w, client } = await books();
     const { body } = await pay({ type: "expense", amount: 120, date: "2026-11-02", clientId: client, vatAmount: 20 });

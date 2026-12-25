@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
+import { CreditNoteForm } from "@/components/dashboard/invoices/credit-note-form";
 import { InvoiceForm } from "@/components/dashboard/invoices/invoice-form";
-import { MatchDialog } from "@/components/dashboard/invoices/match-dialog";
+import { MatchAmountDialog, MatchDialog } from "@/components/dashboard/invoices/match-dialog";
 import { FieldError, send, useSave } from "@/components/dashboard/projects/form-dialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -16,7 +17,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { InvoiceBooks } from "@/hooks/use-invoices";
-import { invoiceFigures, invoiceName } from "@/lib/invoices";
+import { localDateString } from "@/lib/civil-date";
+import { creditable, invoiceFigures, invoiceList, invoiceName, vatDateOf, vatToRepay } from "@/lib/invoices";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { ApiInvoice, ApiProject, InvoiceDirection } from "@/types";
 
@@ -24,8 +26,10 @@ const pounds = (amount: number) => `${amount < 0 ? "−" : ""}${formatCurrency(M
 
 export type OpenInvoiceDialog =
   | { kind: "record"; direction: InvoiceDirection }
-  | { kind: "view" | "change"; id: string }
-  | { kind: "match"; id: string; paymentId?: string };
+  /** "credit" records a credit note against the invoice. */
+  | { kind: "view" | "change" | "credit"; id: string }
+  | { kind: "match"; id: string; paymentId?: string }
+  | { kind: "amount"; id: string; paymentId: string };
 
 /** Whichever invoice window is open, for the pages that show invoices. */
 export function InvoiceDialogs({
@@ -51,6 +55,26 @@ export function InvoiceDialogs({
   }
   const invoice = books.invoices.find(({ id }) => id === open.id);
   if (!invoice) return null;
+  const reduced = books.invoices.find(({ id }) => id === invoice.credits_invoice_id);
+  if (open.kind === "credit") {
+    return <CreditNoteForm books={books} invoice={invoice} onClose={close} onSaved={onSaved} />;
+  }
+  if (open.kind === "change" && reduced) {
+    return <CreditNoteForm books={books} invoice={reduced} credit={invoice} onClose={close} onSaved={onSaved} />;
+  }
+  if (open.kind === "amount") {
+    // The window goes on showing the payment it opened for until it closes.
+    if (!invoice.payments.some(({ id }) => id === open.paymentId)) return null;
+    return (
+      <MatchAmountDialog
+        books={books}
+        invoice={invoice}
+        paymentId={open.paymentId}
+        onClose={() => onOpen({ kind: "view", id: invoice.id })}
+        onSaved={onSaved}
+      />
+    );
+  }
   if (open.kind === "change") {
     return <InvoiceForm books={books} invoice={invoice} project={project} onClose={close} onSaved={onSaved} />;
   }
@@ -60,10 +84,20 @@ export function InvoiceDialogs({
   return <InvoiceView books={books} invoice={invoice} canEdit={canEdit} onOpen={onOpen} onSaved={onSaved} />;
 }
 
-function Row({ label, value, total = false }: { label: string; value: string; total?: boolean }) {
+function Row({ label, value, total = false, onOpen }: { label: string; value: string; total?: boolean; onOpen?: () => void }) {
   return (
     <div className={cn("flex items-baseline justify-between gap-4 py-2 first:pt-0", total && "font-semibold")}>
-      <dt>{label}</dt>
+      <dt>
+        {onOpen ? (
+          <button
+            type="button"
+            className="rounded text-left font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={onOpen}
+          >
+            {label}
+          </button>
+        ) : label}
+      </dt>
       <dd className="min-w-0 break-words text-right tabular-nums">{value}</dd>
     </div>
   );
@@ -88,11 +122,16 @@ function InvoiceView({
   const isCredit = invoice.credits_invoice_id !== null;
   const reduces = books.invoices.find(({ id }) => id === invoice.credits_invoice_id);
   const credits = books.invoices.filter((row) => row.credits_invoice_id === invoice.id);
-  const { left } = invoiceFigures(invoice, books.invoices);
+  const { left, refundDue } = invoiceFigures(invoice, books.invoices);
   const sent = invoice.direction === "sent";
+  const toRepay = vatToRepay(invoice, books.invoices, localDateString());
+  const view = (id: string) => onOpen({ kind: "view", id });
   const takeOff = async (paymentId: string) => {
     const saved = await save(() => send(`/api/invoices/${invoice.id}/payments/${paymentId}`, "DELETE"), {
-      title: "Payment taken off", description: "Its VAT counts on the day it moved again.",
+      title: `${isCredit ? "Refund" : "Payment"} taken off`,
+      description: isCredit
+        ? "Match it again if it was the refund. Otherwise its VAT comes off twice."
+        : "Its VAT counts on the day it moved again.",
     });
     if (saved) onSaved();
   };
@@ -118,23 +157,37 @@ function InvoiceView({
           </DialogHeader>
           <dl className="divide-y divide-border/60 text-sm">
             <Row label="Dated" value={formatDate(invoice.issue_date)} />
-            {invoice.vat_date !== invoice.issue_date && <Row label="VAT counts on" value={formatDate(invoice.vat_date)} />}
+            {vatDateOf(invoice) !== invoice.issue_date && (
+              <Row label={isCredit ? "VAT comes off on" : "VAT counts on"} value={formatDate(vatDateOf(invoice))} />
+            )}
             {invoice.cost_name && <Row label="For" value={invoice.cost_name} />}
-            {reduces && <Row label="Reduces" value={invoiceName(reduces)} />}
             <Row
               label="Before VAT"
               value={pounds(fromMinorUnits(toMinorUnits(invoice.amount) - toMinorUnits(invoice.vat_amount)))}
             />
             <Row label="VAT" value={pounds(invoice.vat_amount)} />
             <Row label="Total" value={pounds(invoice.amount)} total />
+            {reduces && <Row label={`Reduces ${invoiceList([reduces])}`} value={pounds(reduces.amount)} onOpen={() => view(reduces.id)} />}
           </dl>
+          {toRepay > 0 && (
+            <p role="note" className="rounded-xl border border-obligation/60 bg-obligation-surface p-3.5 text-[13px] tabular-nums">
+              <b className="font-semibold">Unpaid for more than 6 months.</b> You may have to pay back the{" "}
+              {pounds(fromMinorUnits(toRepay))} of VAT you reclaimed on {invoice.payments.length > 0 ? "the unpaid part" : "it"},
+              until you pay the supplier. The 6 months run from the due date if that is later. Ask your accountant.
+              Sika&apos;s figures do not include this. If you have paid, match the payment.
+            </p>
+          )}
           <section className="text-sm">
             <h3 className="mb-1 text-xs font-medium text-muted-foreground">{isCredit ? "Money paid back" : "Payments"}</h3>
-            {invoice.payments.length === 0 && <p className="py-2 text-muted-foreground">Nothing yet.</p>}
+            {invoice.payments.length === 0 && (
+              <p className="py-2 text-muted-foreground">
+                {isCredit && refundDue === 0 ? "None. It comes off the bill." : "Nothing yet."}
+              </p>
+            )}
             <ul className="divide-y divide-border/60">
               {invoice.payments.map((payment) => (
-                <li key={payment.id} className="flex items-center gap-3 py-2">
-                  <div className="min-w-0 flex-1">
+                <li key={payment.id} className="flex flex-wrap items-center gap-x-1 gap-y-1 py-2">
+                  <div className="min-w-[150px] flex-1">
                     <p className="tabular-nums">
                       {pounds(payment.matched)}
                       {payment.matched < payment.amount && (
@@ -144,8 +197,21 @@ function InvoiceView({
                     <p className="text-xs text-muted-foreground">
                       {formatDate(payment.date)}
                       {sent && !isCredit && payment.date < invoice.vat_date && " · before the invoice, so its VAT counts that day"}
+                      {isCredit && " · its VAT comes off that day"}
                     </p>
                   </div>
+                  {canEdit && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving}
+                      aria-label={`Change how much of the payment of ${pounds(payment.amount)} is for this`}
+                      onClick={() => onOpen({ kind: "amount", id: invoice.id, paymentId: payment.id })}
+                    >
+                      Change
+                    </Button>
+                  )}
                   {canEdit && (
                     <Button
                       type="button"
@@ -162,16 +228,34 @@ function InvoiceView({
               ))}
             </ul>
             <dl className="divide-y divide-border/60 border-t border-border/60 pt-2">
-              {credits.map((credit) => <Row key={credit.id} label={invoiceName(credit)} value={pounds(-credit.amount)} />)}
-              {!isCredit && <Row label={sent ? "Still to come" : "Still to pay"} value={pounds(fromMinorUnits(left))} total />}
+              {credits.map((credit) => (
+                <Row key={credit.id} label={invoiceName(credit)} value={pounds(-credit.amount)} onOpen={() => view(credit.id)} />
+              ))}
+              {credits.flatMap((credit) => credit.payments).map((refund) => (
+                <Row key={refund.id} label={`Paid back ${formatDate(refund.date)}`} value={pounds(refund.matched)} />
+              ))}
+              {!isCredit && refundDue === 0 && (
+                <Row label={sent ? "Still to come" : "Still to pay"} value={pounds(fromMinorUnits(left))} total />
+              )}
+              {refundDue > 0 && (
+                <Row label={sent ? "Still to pay back" : "Still to get back"} value={pounds(fromMinorUnits(refundDue))} total />
+              )}
             </dl>
+            {!isCredit && refundDue > 0 && (
+              <p className="pt-1 text-xs text-muted-foreground">
+                If it paid for another invoice, change the amount above and match the rest there.
+              </p>
+            )}
           </section>
           <FieldError>{failure ?? undefined}</FieldError>
           {canEdit && (
             <div className="flex flex-wrap gap-2">
-              {!isCredit && (
-                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => onOpen({ kind: "change", id: invoice.id })}>
-                  Change
+              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => onOpen({ kind: "change", id: invoice.id })}>
+                Change
+              </Button>
+              {!isCredit && creditable(invoice, books.invoices).amount > 0 && (
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => onOpen({ kind: "credit", id: invoice.id })}>
+                  Add credit note
                 </Button>
               )}
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setDeleting(true)}>
@@ -183,9 +267,9 @@ function InvoiceView({
             <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={() => onOpen(null)}>
               Close
             </Button>
-            {canEdit && !isCredit && left > 0 && (
+            {canEdit && left > 0 && (
               <Button type="button" className="h-11" disabled={saving} onClick={() => onOpen({ kind: "match", id: invoice.id })}>
-                Match payment
+                Match {isCredit ? "refund" : "payment"}
               </Button>
             )}
           </DialogFooter>

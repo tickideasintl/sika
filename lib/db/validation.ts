@@ -577,6 +577,10 @@ const invoiceMoneySchema = z
   .max(999_999_999.99, "That amount is too large")
   .refine((amount) => fitsDecimals(Math.max(0, amount), 2), "An amount can have at most 2 decimal places");
 
+const matchedAmountSchema = invoiceMoneySchema.positive("The amount for an invoice must be above zero");
+/** How much of a payment goes towards the invoice, by payment, when that is not as much as fits. */
+const matchedAmountsSchema = z.record(idSchema, matchedAmountSchema).default({});
+
 const invoiceFields = {
   projectId: idSchema.nullish(),
   projectCostId: idSchema.nullish(),
@@ -590,6 +594,7 @@ const invoiceFields = {
   vatAmount: invoiceMoneySchema.min(0, "VAT cannot be below zero"),
   /** Payments to match to it. */
   paymentIds: z.array(idSchema).max(100).default([]),
+  amounts: matchedAmountsSchema,
 };
 const VAT_WITHIN_TOTAL = { message: "The VAT cannot be more than the total" };
 const vatWithinTotal = ({ amount, vatAmount }: { amount: number; vatAmount: number }) => vatAmount <= amount;
@@ -603,14 +608,27 @@ export const invoiceCreateSchema = z
   })
   .refine(vatWithinTotal, VAT_WITHIN_TOTAL);
 export const invoiceUpdateSchema = z.object(invoiceFields).refine(vatWithinTotal, VAT_WITHIN_TOTAL);
-export const invoiceMatchSchema = z.object({ paymentIds: z.array(idSchema).min(1, "Choose a payment").max(100) });
+export const invoiceMatchSchema = z.object({
+  paymentIds: z.array(idSchema).min(1, "Choose a payment").max(100),
+  amounts: matchedAmountsSchema,
+});
+export const invoiceMatchAmountSchema = z.object({ amount: matchedAmountSchema });
 export const invoicePaymentsSchema = z.object({
   direction: z.enum(["sent", "received"]),
+  /** For a credit note, whose payments are refunds. */
+  isCredit: z.boolean().default(false),
   projectId: idSchema.nullable(),
   projectCostId: idSchema.nullable(),
   party: z.string().trim().max(200),
   search: z.string().trim().max(200),
 });
+
+const invoiceMatchFields = {
+  /** An invoice to match it to, as far as it goes. */
+  invoiceId: idSchema.nullish(),
+  /** Or several, with how much of it goes towards each. */
+  invoiceMatches: z.array(z.object({ invoiceId: idSchema, amount: matchedAmountSchema })).max(100).optional(),
+};
 
 const rebillVatFields = {
   /** What a payment comes to has no VAT inside it yet, so only an outgoing's fixed price can include it. */
@@ -632,8 +650,7 @@ export const transactionCreateSchema = z.object({
   clientId: idSchema.nullish(),
   ...paymentProjectFields,
   ...rebillVatFields,
-  /** An invoice to match it to. */
-  invoiceId: idSchema.nullish(),
+  ...invoiceMatchFields,
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
   notes: z.string().nullish(),
@@ -659,8 +676,7 @@ export const transactionUpdateSchema = z.object({
   clientId: idSchema.nullish(),
   ...paymentProjectFields,
   ...rebillVatFields,
-  /** An invoice to match it to. */
-  invoiceId: idSchema.nullish(),
+  ...invoiceMatchFields,
   givingRecipientId: idSchema.nullish(),
   givingDesignationId: idSchema.nullish(),
   notes: z.string().nullish(),

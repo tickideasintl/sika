@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ApiInvoice, ApiInvoicePayment, ApiProject } from "@/types";
-import { invoiceBooks, previewInvoice, projectWithPayments, quarterName, unpaidInvoices, vatInvoice } from "./invoices";
+import {
+  amountProblem,
+  creditable,
+  creditProblem,
+  invoiceBooks,
+  invoiceFigures,
+  invoiceList,
+  previewInvoice,
+  previewSplit,
+  projectWithPayments,
+  quarterName,
+  takeOffFirst,
+  unpaidInvoices,
+  vatInvoice,
+  vatToRepay,
+} from "./invoices";
 import { exampleProjects } from "./project-examples.fixture";
 
 const payment = (id: string, amount: number, vat_amount: number | null, date: string): ApiInvoicePayment => ({
@@ -68,5 +83,81 @@ describe("what a form is about to do", () => {
   it("names a quarter, with both years when it crosses one", () => {
     assert.equal(quarterName({ end: "2026-12-31" }), "October to December 2026");
     assert.equal(quarterName({ end: "2027-01-31" }), "November 2026 to January 2027");
+  });
+});
+
+describe("credit notes and splits on the screens", () => {
+  const credit = (change: Partial<ApiInvoice> = {}) =>
+    invoice({ id: "c", number: "CN-7", credits_invoice_id: "i", amount: 1440, vat_amount: 240, issue_date: "2026-12-20", vat_date: "2026-12-20", ...change });
+
+  it("name invoices and credit notes apart", () => {
+    const [one, two, note] = [invoice(), invoice({ number: "1043" }), credit()];
+    assert.equal(invoiceList([one, two]), "invoices 1042 and 1043");
+    assert.equal(invoiceList([note]), "credit note CN-7");
+    assert.equal(invoiceList([one, two, note]), "invoices 1042 and 1043 and credit note CN-7");
+    assert.deepEqual(
+      [[one], [one, two], [note], [one, note]].map(takeOffFirst),
+      ["the invoice", "the invoices", "the credit note", "them"].map((what) => `Take it off ${what} first`),
+    );
+  });
+
+  it("say why a credit note does not fit its invoice", () => {
+    const most = creditable(invoice(), [invoice(), credit()]);
+    assert.deepEqual(most, { amount: 1296000, vat: 216000 });
+    assert.equal(creditProblem({ amount: 1296000, vat: 216000 }, most), null);
+    assert.match(creditProblem({ amount: 1296001, vat: 0 }, most)!.text, /most left to credit is £12,960\.00/);
+    assert.match(creditProblem({ amount: 300000, vat: 216001 }, most)!.text, /The most left is £2,160\.00/);
+    assert.match(creditProblem({ amount: 1200000, vat: 0 }, most)!.text, /at least £1,200\.00 of this has to be VAT/);
+    assert.match(creditProblem({ amount: 1, vat: 0 }, { amount: 0, vat: 0 })!.text, /already cover this invoice in full/);
+    assert.deepEqual(creditable(invoice(), [invoice(), credit()], "c"), { amount: 1440000, vat: 240000 });
+  });
+
+  it("show money that has to go back on both", () => {
+    const paid = invoice({ payments: [{ ...payment("p", 14400, 2400, "2026-12-01"), matched: 14400 }] });
+    const rows = [paid, credit()];
+    assert.deepEqual(rows.map((row) => invoiceFigures(row, rows).refundDue), [144000, 144000]);
+    const open = [invoice(), credit()];
+    assert.deepEqual(open.map((row) => invoiceFigures(row, open).refundDue), [0, 0]);
+  });
+
+  it("warn about VAT reclaimed on a bill unpaid after six months, for the unpaid part only", () => {
+    const bill = (change: Partial<ApiInvoice> = {}) => invoice({
+      id: "b", direction: "received", amount: 420, vat_amount: 70, issue_date: "2026-06-24", vat_date: "2026-06-24", ...change,
+    });
+    const at = (row: ApiInvoice, today: string, others: ApiInvoice[] = []) => vatToRepay(row, [row, ...others], today);
+    assert.deepEqual([at(bill(), "2026-12-24"), at(bill(), "2026-12-25")], [0, 7000]);
+    const monthEnd = bill({ issue_date: "2026-08-31", vat_date: "2026-08-31" });
+    assert.deepEqual([at(monthEnd, "2027-02-28"), at(monthEnd, "2027-03-01")], [0, 7000], "February has no 31st");
+    const part = { ...payment("p", 210, 35, "2026-07-01"), type: "expense" as const, matched: 210 };
+    assert.equal(at(bill({ payments: [part] }), "2027-01-10"), 3500);
+    assert.equal(at(bill({ payments: [{ ...part, amount: 420, matched: 420 }] }), "2027-01-10"), 0);
+    assert.equal(at(bill(), "2027-01-10", [credit({ direction: "received", credits_invoice_id: "b", amount: 420, vat_amount: 70 })]), 0);
+    const mixed = bill({ amount: 120, vat_amount: 16, payments: [{ ...part, amount: 100, matched: 100 }] });
+    const noVat = credit({ direction: "received", credits_invoice_id: "b", amount: 19, vat_amount: 0 });
+    assert.equal(at(mixed, "2027-01-10", [noVat]), 16, "£1 of £101 is unpaid, so a hundred and first of the £16");
+    assert.equal(at(bill({ vat_date: "2027-02-01" }), "2027-01-10"), 0, "not reclaimed yet");
+    assert.equal(at(bill({ vat_amount: 0 }), "2027-01-10"), 0);
+    assert.equal(at(bill({ direction: "sent" }), "2027-01-10"), 0);
+  });
+
+  it("split a new payment between invoices, filling in what nobody typed", () => {
+    const invoices = [invoice({ amount: 120, vat_amount: 20 }), invoice({ id: "z", number: "1043", amount: 120, vat_amount: 0 })];
+    const read = (...rows: Parameters<typeof previewSplit>[1]) => {
+      const { matched, vat, spare } = previewSplit(payment("new", 120, null, "2026-11-01"), rows, invoices);
+      return [Object.fromEntries(matched), vat, spare];
+    };
+    assert.deepEqual(read({ invoiceId: "i" }), [{ i: 12000 }, 2000, 0]);
+    assert.deepEqual(read({ invoiceId: "i", amount: 6000 }), [{ i: 6000 }, null, 6000]);
+    assert.deepEqual(read({ invoiceId: "i", amount: 6000 }, { invoiceId: "z" }), [{ i: 6000, z: 6000 }, 1000, 0]);
+    assert.deepEqual(read({ invoiceId: "i" }, { invoiceId: "z", amount: 9000 }), [{ z: 9000, i: 3000 }, 500, 0]);
+    assert.deepEqual(read({ invoiceId: "i", amount: 99999 })[0], { i: 12000 });
+  });
+
+  it("say when a typed amount does not fit", () => {
+    assert.equal(amountProblem(undefined, 0), undefined);
+    assert.equal(amountProblem("60", 6000), undefined);
+    assert.equal(amountProblem("70", 6000), "The most that fits is £60.00.");
+    for (const typed of ["", "0", "-5", "abc"]) assert.equal(amountProblem(typed, 0), "Enter an amount.");
+    assert.equal(amountProblem("5", 0), "There is nothing left to put on it.");
   });
 });
