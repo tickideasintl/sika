@@ -345,7 +345,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
       */}
       <div className="rounded-[20px] border border-border/70 bg-card p-6">
         <p className="text-xs text-muted-foreground">
-          {outstanding ? "Not yet recovered" : owedBack ? "You owe them" : "Margin to date"}
+          {outstanding ? "Not yet recovered" : owedBack ? "You owe them" : client.margin >= 0 ? "Margin to date" : "Behind by"}
         </p>
         <p
           className={`mt-2 font-display text-[34px] font-semibold leading-none tracking-[-0.03em] tabular-nums sm:text-[44px] ${
@@ -373,9 +373,13 @@ export function ClientDetail({ clientId }: { clientId: string }) {
               ? `${formatCurrency(client.received)} received, ${formatCurrency(
                   client.fronted,
                 )} paid out on their behalf.`
-              : `They have cost more than they have paid: ${formatCurrency(
-                  client.fronted,
-                )} out against ${formatCurrency(client.received)} in.`}
+              : client.fronted > client.received
+                ? `They have cost more than they have paid: ${formatCurrency(
+                    client.fronted,
+                  )} out against ${formatCurrency(client.received)} in.`
+                : `${formatCurrency(client.received)} received, ${formatCurrency(
+                    client.fronted,
+                  )} paid out on their behalf, but some of what they paid is VAT.`}
           {!outstanding && !owedBack && client.expected_vat > 0 && " The margin leaves VAT out."}
         </p>
       </div>
