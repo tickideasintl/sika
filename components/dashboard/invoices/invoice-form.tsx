@@ -409,7 +409,7 @@ export function InvoiceForm({
 
   const nextClientId = project ? project.client_id : clientId;
   const credits = books.invoices.filter((row) => invoice && row.credits_invoice_id === invoice.id);
-  if (invoice && (draft.projectId === null || project) && nextClientId !== invoice.client_id && credits.length > 0) {
+  if (invoice && sent && (draft.projectId === null || project) && nextClientId !== invoice.client_id && credits.length > 0) {
     hints.push(nextClientId
       ? {
           warn: `Open ${invoiceList(credits)} next.`,

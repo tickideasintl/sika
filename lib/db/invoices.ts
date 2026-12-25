@@ -560,7 +560,10 @@ const placeOf = ({ project_id: projectId, cost_id: projectCostId, client_id: cli
   ({ projectId, projectCostId, clientId: projectId ? null : clientId, party });
 
 /** How much of a credit note comes off what the client owes. Null leaves the question open. */
-function billedCosts(invoice: ApiInvoice, { amount, billedCostsAmount }: InvoiceInput): string | null {
+function billedCosts(invoice: ApiInvoice, { amount, clientId, billedCostsAmount }: InvoiceInput): string | null {
+  if (clientId !== undefined && clientId !== invoice.client_id) {
+    throw new InvoiceError("The client on this invoice has changed. Reload the page, then say again what the credit note is for");
+  }
   if (billedCostsAmount == null) return null;
   if (invoice.direction === "received") throw new InvoiceError("A supplier's credit note does not change what a client owes");
   if (billedCostsAmount > 0 && !invoice.client_id) {

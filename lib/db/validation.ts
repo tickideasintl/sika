@@ -584,6 +584,7 @@ const matchedAmountsSchema = z.record(idSchema, matchedAmountSchema).default({})
 const invoiceFields = {
   projectId: idSchema.nullish(),
   projectCostId: idSchema.nullish(),
+  /** On a credit note, the client that `billedCostsAmount` was chosen for. */
   clientId: idSchema.nullish(),
   party: invoiceTextSchema("The name", 200),
   number: invoiceTextSchema("The invoice number", 60),

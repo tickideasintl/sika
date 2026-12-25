@@ -621,8 +621,9 @@ export interface ApiClientCredit {
   amount: number
   /** How much of it is for costs billed to them. Null when nobody has said, so it comes off nothing. */
   billed_costs_amount: number | null
-  /** The part of that since paid back in cash. */
+  /** What was paid back for the credit note, and the part of that for costs billed to them. */
   refunded: number
+  refunded_billed_costs: number
 }
 
 export interface ApiGivingDesignation {

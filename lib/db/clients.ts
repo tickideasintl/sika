@@ -20,6 +20,7 @@ import {
   type ClientStatement,
   type ClientStatementRawEntry,
   type ClientStatementService,
+  formatStatementCurrency,
 } from "@/lib/client-statement";
 import {
   type Bill,
@@ -124,8 +125,8 @@ function countVatChecks(
   };
 }
 
-/** A sent invoice has a client of its own only when it is on no project. Join `projects` to read it. */
-export const invoiceClientId = sql<string | null>`coalesce(${projects.clientId}, ${invoices.clientId})`;
+/** Only an invoice you sent has a client: its project's, or its own when it is on no project. Join `projects` to read it. */
+export const invoiceClientId = sql<string | null>`case when ${invoices.direction} = 'sent' then coalesce(${projects.clientId}, ${invoices.clientId}) end`;
 
 /** What was paid back to clients for credit notes you sent, oldest first. */
 const loadRefunds = (workspaceId: string) =>
@@ -224,10 +225,13 @@ async function loadCredits(workspaceId: string) {
 /**
  * Add each credit note to a statement, and each refund of one, which puts back what it
  * took off. Returns the refund lines by payment. A refund from before its credit note
- * waits for it, so nobody is asked for money they were just given.
+ * waits for it, so nobody is asked for money they were just given. A line that holds only
+ * part of a credit note or a refund says so, because the rest is for work that is not here.
  */
-function creditEntries(credits: readonly ClientCredit[], entries: ClientStatementRawEntry[]) {
+function creditEntries(credits: readonly ClientCredit[], entries: ClientStatementRawEntry[], currency: string) {
   const paidBack = new Map<string, ClientStatementRawEntry[]>();
+  const partOf = (part: number, whole: number) =>
+    `${formatStatementCurrency(part, currency)} of ${formatStatementCurrency(whole, currency)}`;
   for (const credit of credits) {
     if (!credit.billedCosts) continue;
     const line = { category: null, fronted: 0, charge: 0, payment: 0 };
@@ -240,9 +244,10 @@ function creditEntries(credits: readonly ClientCredit[], entries: ClientStatemen
       credit: credit.billedCosts,
       // How the VAT divides is not known when only part of it is for these costs.
       vat: credit.billedCosts === credit.amount ? credit.vat : null,
-      note: `invoice ${credit.invoiceNumber}`,
+      note: `invoice ${credit.invoiceNumber}${credit.billedCosts < credit.amount ? `, ${partOf(credit.billedCosts, credit.amount)}` : ""}`,
     });
     for (const { paymentId, date, amount } of refundsOffTotal(credit)) {
+      const paid = credit.refunds.find((refund) => refund.paymentId === paymentId)!.amount;
       const entry: ClientStatementRawEntry = {
         ...line,
         id: `refund:${credit.id}:${paymentId}`,
@@ -250,6 +255,7 @@ function creditEntries(credits: readonly ClientCredit[], entries: ClientStatemen
         description: `Refund for credit note ${credit.number}`,
         kind: "refund",
         refund: amount,
+        note: amount < paid ? `${partOf(amount, paid)} paid back` : null,
       };
       entries.push(entry);
       append(paidBack, paymentId, entry);
@@ -656,7 +662,7 @@ export async function getStatementData(
   // transaction dates across statement date-range boundaries.
   const entries: ClientStatementRawEntry[] = [];
   // Money paid back shows once, on the line that puts it back on what they owe.
-  const paidBack = creditEntries(byClient.get(id) ?? [], entries);
+  const paidBack = creditEntries(byClient.get(id) ?? [], entries, workspaceRow.currency);
   const fixedOccurrences = new Map<
     string,
     {

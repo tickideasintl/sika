@@ -196,7 +196,7 @@ export function CreditNoteForm({
       vatDate: refunded ? draft.refundDate || draft.date : draft.date,
       amount: fromMinorUnits(total),
       vatAmount: fromMinorUnits(vat),
-      ...(sent && { billedCostsAmount: clientName && billed !== null ? fromMinorUnits(billed) : null }),
+      ...(sent && { clientId: invoice.client_id, billedCostsAmount: clientName && billed !== null ? fromMinorUnits(billed) : null }),
       paymentIds: picked.map(({ id }) => id),
       amounts: amountsBody(amounts),
     };

@@ -1,3 +1,4 @@
+import { fromMinorUnits, toMinorUnits } from "@sika/core/money";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as clientsService from "@/lib/db/clients";
 import * as outgoingsService from "@/lib/db/recurring-outgoings";
@@ -74,7 +75,8 @@ export async function GET(
         date: credit.date,
         amount: credit.amount,
         billed_costs_amount: credit.billedCosts,
-        refunded: sumCredits([credit]).refunded,
+        refunded: fromMinorUnits(credit.refunds.reduce((sum, { amount }) => sum + toMinorUnits(amount), 0)),
+        refunded_billed_costs: sumCredits([credit]).refunded,
       })),
       projects: projects.filter((project) => project.client_id === id).map(projectsService.summarise),
       // The rollup figures above come from the full set; only the visible list

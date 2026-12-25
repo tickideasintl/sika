@@ -118,6 +118,8 @@ function Row({ label, value, total = false, onOpen }: { label: string; value: st
 function ClientEffect({ credit, reduces, canEdit }: { credit: ApiInvoice; reduces: ApiInvoice; canEdit: boolean }) {
   const labels = usePartyLabels();
   const { credited, refunded } = sumCredits([creditEffect(credit)]);
+  const paidBack = credit.payments.reduce((sum, { matched }) => sum + toMinorUnits(matched), 0);
+  const partly = paidBack > toMinorUnits(refunded);
   const name = credit.client_name;
   const text = !name
     ? noClientReason(reduces, labels.lowerSingular)
@@ -125,7 +127,7 @@ function ClientEffect({ credit, reduces, canEdit }: { credit: ApiInvoice; reduce
       ? `It does not say whether it is for costs you bill ${name}, so what they owe has not gone down.${canEdit ? " Choose Change to say." : ""}`
       : credited === 0
         ? `It is not for costs you bill ${name}, so what they owe stays the same.`
-        : `It takes ${pounds(credited)} off what ${name} owes${refunded > 0 ? `, less the ${pounds(refunded)} you paid back` : ""}.`;
+        : `It takes ${pounds(credited)} off what ${name} owes${refunded > 0 ? `, less ${partly ? `${pounds(refunded)} of the ${pounds(fromMinorUnits(paidBack))}` : `the ${pounds(refunded)}`} you paid back` : ""}.`;
   return <p role="note" className="rounded-xl border border-border/60 bg-secondary/40 p-3.5 text-[13px] tabular-nums">{text}</p>;
 }
 

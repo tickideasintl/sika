@@ -196,6 +196,37 @@ describe("credit notes and what a client owes", { skip: !process.env.DATABASE_UR
     );
   });
 
+  it("says when only part of a credit note and its refund is for billed costs", async () => {
+    const { w, client, credit } = await billed();
+    const id = await invoices.create(w, { ...credit, billedCostsAmount: 10 });
+    const refund = await spend(w, 20, "2026-12-12");
+    const notes = async () => (await clients.getStatementData(w, client)).rows
+      .filter(({ kind }) => kind === "credit_note" || kind === "refund")
+      .map(({ note: about, credit: off, refund: back }) => [about, off, back]);
+    const page = async () => (await (await getClient(
+      new NextRequest("http://localhost/api"), { params: Promise.resolve({ id: client }) },
+    )).json()).credits.map((row: { refunded: number; refunded_billed_costs: number }) => [row.refunded, row.refunded_billed_costs]);
+    await invoices.match(w, id, { paymentIds: [refund.id], amounts: { [refund.id]: 14 } });
+    assert.deepEqual(await notes(), [["invoice 1, £10.00 of £24.00", 10, 0]], "all of it was for the other work");
+    assert.deepEqual(await page(), [[14, 0]]);
+    await invoices.changeMatch(w, id, refund.id, { amount: 20 });
+    assert.deepEqual(await notes(), [["invoice 1, £10.00 of £24.00", 10, 0], ["£6.00 of £20.00 paid back", 0, 6]]);
+    assert.deepEqual(await page(), [[20, 6]]);
+    assert.deepEqual(await due(w, client), [176, 0]);
+  });
+
+  it("refuses an answer given for another client", async () => {
+    const { w, client, one, credit } = await billed();
+    const other = (await clients.create(w, { name: "Harbour Cafe" })).id;
+    const id = await invoices.create(w, { ...credit, clientId: client });
+    await invoices.update(w, one, { ...sent, number: "1", amount: 120, vatAmount: 20, clientId: other });
+    await assert.rejects(invoices.update(w, id, { ...credit, clientId: client }), /client on this invoice has changed/);
+    await assert.rejects(invoices.create(w, { ...credit, number: "CN-2", clientId: client }), /client on this invoice has changed/);
+    assert.deepEqual([await due(w, client), await due(w, other)], [[180, 0], [0, 0]]);
+    await invoices.update(w, id, { ...credit, clientId: other });
+    assert.equal((await find(w, id)).billed_costs_amount, 24);
+  });
+
   it("keeps a project's price out of the total, and takes the client from the project", async () => {
     const { w, client } = await billed();
     const project = await projects.create(w, { name: "HDMI TV stick", clientId: client });
@@ -284,6 +315,11 @@ describe("credit notes and what a client owes", { skip: !process.env.DATABASE_UR
     await invoices.create(w, { ...note, creditsInvoiceId: id });
     assert.deepEqual(await due(w, client), [180, 0]);
     assert.deepEqual(await clients.listCredits(w, client), []);
+
+    const project = await projects.create(w, { name: "HDMI TV stick", clientId: client });
+    const cost = await projects.addCost(w, project, { group: "other", name: "Testing", plannedAmount: 100 });
+    const onProject = await invoices.create(w, { ...bill, number: "S-2", projectId: project, projectCostId: cost });
+    assert.deepEqual([(await find(w, onProject)).client_id, (await find(w, onProject)).client_name], [null, null], "the client did not get it");
   });
 
   it("says the same however VAT is counted", async () => {
@@ -319,7 +355,7 @@ describe("credit notes and what a client owes", { skip: !process.env.DATABASE_UR
     const page = await (await getClient(request("GET"), params(client))).json();
     assert.deepEqual([page.client.not_yet_recovered, page.client.credited, page.client.owed_back], [156, 24, 0]);
     assert.deepEqual(page.credits, [
-      { id, number: "CN-1", invoice_number: "1", date: "2026-12-10", amount: 24, billed_costs_amount: 24, refunded: 0 },
+      { id, number: "CN-1", invoice_number: "1", date: "2026-12-10", amount: 24, billed_costs_amount: 24, refunded: 0, refunded_billed_costs: 0 },
     ]);
     const { totals } = await (await listClients(request("GET"))).json();
     assert.deepEqual([totals.not_yet_recovered, totals.owed_back], [156, 0]);

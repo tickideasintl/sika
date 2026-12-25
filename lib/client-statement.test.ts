@@ -335,7 +335,7 @@ test("a statement follows a credit note and its refund to the balance", async ()
 
   const refund = { ...line, id: "4", date: "2026-12-12", description: "Refund for credit note CN-1", kind: "refund" as const, refund: 10 };
   const back = await render([cost, credit, paid(180), refund]);
-  has(back.text, ["RECEIVED LESS REFUNDS", "£180.00 less £10.00 paid back", "-£10.00", "£14.00"]);
+  has(back.text, ["RECEIVED LESS REFUNDS", "£180.00 less £10.00 of refunds", "-£10.00", "£14.00"]);
   assert.deepEqual([back.statement.closingBalance, back.statement.owedBack], [-14, 14]);
 
   const after = await render([cost, credit, paid(180)], { from: "2026-12-11" });

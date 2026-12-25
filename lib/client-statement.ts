@@ -36,7 +36,7 @@ export interface ClientStatementRawEntry {
   credit?: number;
   /** Amount received from the person (0 for charges). */
   payment: number;
-  /** What was paid back to them for a credit note. */
+  /** What was paid back to them for a credit note, as far as the credit came off the charges here. */
   refund?: number;
   note?: string | null;
 }
@@ -550,7 +550,7 @@ export async function renderClientStatementPdf(
       label: hasRefunds ? "RECEIVED LESS REFUNDS" : "TOTAL RECEIVED",
       value: fmt(netReceived),
       note: hasRefunds
-        ? `${fmt(statement.totalReceived)} less ${fmt(statement.totalRefunded)} paid back`
+        ? `${fmt(statement.totalReceived)} less ${fmt(statement.totalRefunded)} of refunds`
         : `${paymentRows.length} payment${paymentRows.length === 1 ? "" : "s"} received`,
       color: COLOR_INCOME,
     },

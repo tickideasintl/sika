@@ -81,12 +81,12 @@ function VatChecks({ checks }: { checks: ApiClient["vat_checks"] }) {
 /** Each credit note sent to them, and what it does to what they owe. */
 function CreditNotes({ client, credits }: { client: ApiClient; credits: ApiClientCredit[] }) {
   if (credits.length === 0) return null;
-  const effect = ({ amount, billed_costs_amount: billed, refunded }: ApiClientCredit) => {
+  const effect = ({ amount, billed_costs_amount: billed, refunded, refunded_billed_costs: counted }: ApiClientCredit) => {
     if (billed === null) return "Does not say what it is for, so it is not counted";
     if (billed === 0) return "Not for costs you bill them, so it is not counted";
     return [
       billed < amount && `${formatCurrency(billed)} of it is for costs you bill them`,
-      refunded > 0 && `${formatCurrency(refunded)} paid back`,
+      refunded > 0 && `${formatCurrency(refunded)} paid back${counted < refunded ? ` (${counted > 0 ? formatCurrency(counted) : "none"} of that for those costs)` : ""}`,
     ].filter(Boolean).join(", ");
   };
   return (
