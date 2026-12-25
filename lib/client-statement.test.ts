@@ -338,6 +338,20 @@ test("a statement follows a credit note and its refund to the balance", async ()
   has(back.text, ["RECEIVED LESS REFUNDS", "£180.00 less £10.00 of refunds", "-£10.00", "£14.00"]);
   assert.deepEqual([back.statement.closingBalance, back.statement.owedBack], [-14, 14]);
 
+  const part = await render([
+    cost,
+    { ...credit, credit: 10, vat: null, note: "£10.00 of £24.00, invoice 1" },
+    { ...refund, refund: 6, note: "£6.00 of £20.00 paid back" },
+  ]);
+  assert.ok(part.text.includes("VAT in it"));
+  has(part.text, [
+    "Credit note CN-1", "£10.00 of £24.00, invoice 1", "Refund for credit note CN-1", "£6.00 of £20.00 paid back", "£176.00",
+  ]);
+  const many = await render(Array.from({ length: 60 }, (_, index) => (
+    { ...refund, id: `refund-${index}`, refund: 6, note: `£6.00 of £${100 + index}.00 paid back` }
+  )).concat(cost as never));
+  for (let index = 0; index < 60; index += 1) has(many.text, [`£6.00 of £${100 + index}.00 paid back`]);
+
   const after = await render([cost, credit, paid(180)], { from: "2026-12-11" });
   assert.deepEqual([after.statement.openingBalance, after.statement.owedBack, after.statement.rows.length], [-24, 24, 0]);
   has(after.text, ["WE OWE YOU"]);

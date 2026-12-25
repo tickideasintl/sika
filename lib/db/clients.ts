@@ -244,7 +244,7 @@ function creditEntries(credits: readonly ClientCredit[], entries: ClientStatemen
       credit: credit.billedCosts,
       // How the VAT divides is not known when only part of it is for these costs.
       vat: credit.billedCosts === credit.amount ? credit.vat : null,
-      note: `invoice ${credit.invoiceNumber}${credit.billedCosts < credit.amount ? `, ${partOf(credit.billedCosts, credit.amount)}` : ""}`,
+      note: `${credit.billedCosts < credit.amount ? `${partOf(credit.billedCosts, credit.amount)}, ` : ""}invoice ${credit.invoiceNumber}`,
     });
     for (const { paymentId, date, amount } of refundsOffTotal(credit)) {
       const paid = credit.refunds.find((refund) => refund.paymentId === paymentId)!.amount;

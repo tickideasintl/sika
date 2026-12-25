@@ -207,10 +207,10 @@ describe("credit notes and what a client owes", { skip: !process.env.DATABASE_UR
       new NextRequest("http://localhost/api"), { params: Promise.resolve({ id: client }) },
     )).json()).credits.map((row: { refunded: number; refunded_billed_costs: number }) => [row.refunded, row.refunded_billed_costs]);
     await invoices.match(w, id, { paymentIds: [refund.id], amounts: { [refund.id]: 14 } });
-    assert.deepEqual(await notes(), [["invoice 1, £10.00 of £24.00", 10, 0]], "all of it was for the other work");
+    assert.deepEqual(await notes(), [["£10.00 of £24.00, invoice 1", 10, 0]], "all of it was for the other work");
     assert.deepEqual(await page(), [[14, 0]]);
     await invoices.changeMatch(w, id, refund.id, { amount: 20 });
-    assert.deepEqual(await notes(), [["invoice 1, £10.00 of £24.00", 10, 0], ["£6.00 of £20.00 paid back", 0, 6]]);
+    assert.deepEqual(await notes(), [["£10.00 of £24.00, invoice 1", 10, 0], ["£6.00 of £20.00 paid back", 0, 6]]);
     assert.deepEqual(await page(), [[20, 6]]);
     assert.deepEqual(await due(w, client), [176, 0]);
   });

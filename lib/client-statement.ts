@@ -930,6 +930,7 @@ export async function renderClientStatementPdf(
   drawLedgerHeader(false);
 
   const rowHeight = 20;
+  const noteHeight = 10;
 
   // Optional opening balance row when filtered by start date.
   if (statement.from && statement.openingBalance !== 0) {
@@ -979,18 +980,25 @@ export async function renderClientStatementPdf(
     cursorY = rowBottom;
   } else {
     statement.rows.forEach((row, index) => {
-      if (cursorY - rowHeight < MARGIN_BOTTOM + 36) {
+      const hasNote = Boolean(row.note) && row.note !== row.description;
+      const label = hasNote ? `${row.description} (${row.note})` : row.description;
+      // The note on a credit note or a refund can hold an amount that is nowhere else, so it gets its own line.
+      const wraps = hasNote && (row.credit > 0 || row.refund > 0) &&
+        fontRegular.widthOfTextAtSize(sanitizePdfText(label), 8.2) > descMaxWidth;
+      const height = rowHeight + (wraps ? noteHeight : 0);
+      if (cursorY - height < MARGIN_BOTTOM + 36) {
         addPage();
         drawLedgerHeader(true);
       }
 
-      const rowBottom = cursorY - rowHeight;
+      const rowBottom = cursorY - height;
+      const textY = cursorY - rowHeight + 6.5;
       if (row.payment > 0 || row.credit > 0 || row.refund > 0) {
         page.drawRectangle({
           x: MARGIN_X,
           y: rowBottom,
           width: CONTENT_WIDTH,
-          height: rowHeight,
+          height,
           color: COLOR_PAYMENT_TINT,
         });
       } else if (index % 2 === 1) {
@@ -998,7 +1006,7 @@ export async function renderClientStatementPdf(
           x: MARGIN_X,
           y: rowBottom,
           width: CONTENT_WIDTH,
-          height: rowHeight,
+          height,
           color: COLOR_STRIPE,
         });
       }
@@ -1011,44 +1019,46 @@ export async function renderClientStatementPdf(
 
       page.drawText(formatStatementDate(row.date), {
         x: colDateX,
-        y: rowBottom + 6.5,
+        y: textY,
         font: fontRegular,
         size: 8,
         color: COLOR_INK,
       });
 
-      const descParts = [row.description];
-      if (row.note && row.note !== row.description) {
-        descParts.push(`(${row.note})`);
-      }
-      page.drawText(
-        truncateToWidth(descParts.join(" "), fontRegular, 8.2, descMaxWidth),
-        {
+      page.drawText(truncateToWidth(wraps ? row.description : label, fontRegular, 8.2, descMaxWidth), {
+        x: colDescX,
+        y: textY,
+        font: fontRegular,
+        size: 8.2,
+        color: COLOR_INK,
+      });
+      if (wraps) {
+        page.drawText(truncateToWidth(row.note!, fontRegular, 8.2, descMaxWidth), {
           x: colDescX,
-          y: rowBottom + 6.5,
+          y: textY - noteHeight,
           font: fontRegular,
           size: 8.2,
-          color: COLOR_INK,
-        },
-      );
+          color: COLOR_MUTED,
+        });
+      }
 
       if (row.charge > 0 || row.credit > 0) {
         drawRightAligned(
           page,
           fmt(row.credit > 0 ? -row.credit : row.charge),
           colChargeRight,
-          rowBottom + 6.5,
+          textY,
           row.credit > 0 ? fontBold : fontRegular,
           8.2,
           row.credit > 0 ? COLOR_CREDIT : COLOR_EXPENSE,
         );
       } else {
-        drawRightAligned(page, "-", colChargeRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
+        drawRightAligned(page, "-", colChargeRight, textY, fontRegular, 8.2, COLOR_MUTED);
       }
 
       if (showVat) {
         const vatText = row.vat == null ? "-" : row.vat > 0 ? fmt(row.credit > 0 ? -row.vat : row.vat) : "No VAT";
-        drawRightAligned(page, vatText, colVatRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
+        drawRightAligned(page, vatText, colVatRight, textY, fontRegular, 8.2, COLOR_MUTED);
       }
 
       if (row.payment > 0 || row.refund > 0) {
@@ -1056,20 +1066,20 @@ export async function renderClientStatementPdf(
           page,
           fmt(row.refund > 0 ? -row.refund : row.payment),
           colPaidRight,
-          rowBottom + 6.5,
+          textY,
           fontBold,
           8.2,
           row.refund > 0 ? COLOR_OBLIGATION : COLOR_INCOME,
         );
       } else {
-        drawRightAligned(page, "-", colPaidRight, rowBottom + 6.5, fontRegular, 8.2, COLOR_MUTED);
+        drawRightAligned(page, "-", colPaidRight, textY, fontRegular, 8.2, COLOR_MUTED);
       }
 
       drawRightAligned(
         page,
         fmt(row.runningBalance),
         colBalRight,
-        rowBottom + 6.5,
+        textY,
         fontBold,
         8.2,
         row.runningBalance > 0
