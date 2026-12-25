@@ -26,6 +26,8 @@ part counted in the right place.
   £1,700.00 received, and the client's page and PDF statement show £200.00
 - It also works for one payment across two projects or two clients, and for one payment to a
   supplier across two projects
+- If a payment also covers another client, or part of it is not matched yet, a client's page
+  and PDF statement show only their own part. The statement leaves out the payment's notes too
 - It is still one payment in Transactions, Reports, account balances, and reconciliation, and
   no VAT figure changes
 - Open the payment to see what each part is for. The forms say how it divides before you save
