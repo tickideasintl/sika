@@ -832,9 +832,6 @@ function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; 
   const on = `on ${invoiceList(onto)}`;
   const off = takeOffFirst(onto);
   if (next.vatSettlement) return `This payment is ${on}, so it cannot be a payment to or from HMRC. ${off}`;
-  if (next.isRefund && onto.some((invoice) => !invoice.credits_invoice_id)) {
-    return `This payment is ${on}, so it is not a refund. ${off}`;
-  }
   if (next.type !== payment.type) {
     return `This payment is ${on}, so it has to stay ${payment.type === "income" ? "income" : "an expense"}. ${off}`;
   }
@@ -860,7 +857,7 @@ function misfit(next: NextPayment, payment: VatPayment, part: { amount: number; 
  * Call before changing or deleting a payment, and call what it returns afterwards, so
  * the VAT in every payment on the same invoices still adds up. Refuses a change that
  * the invoices cannot hold. While VAT counts by payment nobody can see invoices, so
- * the payment is taken off them instead. What it returns says whether the payment may
+ * the payment is taken off them instead, unless it is only being marked as a refund. What it returns says whether the payment may
  * have changed again. Needs the workspace ledger locked.
  *
  * Taking it off its invoices also takes away where their parts count. A payment on no
@@ -881,18 +878,24 @@ export async function holdInvoices(
   const rows = await load(tx, workspaceId);
   const before = invoiceBooks(rows);
   const inUse = await usesInvoices(tx, workspaceId);
+  const onto = invoicesOn(rows, transactionId);
+  // Marking changes nothing about the money, so it never costs a payment its invoices, even hidden ones.
+  if (next?.isRefund && onto.some((invoice) => !invoice.credits_invoice_id)) {
+    throw new InvoiceError(`This payment is on ${invoiceList(onto)}, so it is not a refund. ${
+      inUse ? takeOffFirst(onto) : "To take it off, choose to count VAT by invoice date in VAT settings first"}`);
+  }
   const problem = next && misfit(
     inUse ? next : { ...next, vatAmount: undefined },
     before.payments.find(({ id }) => id === transactionId)!,
     invoicedParts(before).get(transactionId)!,
-    invoicesOn(rows, transactionId),
+    onto,
   );
   if (problem && inUse) throw new InvoiceError(problem);
   if (problem) {
     const parts = await tx.delete(invoicePayments).where(matches).returning();
     const place = parts.sort((one, other) => Number(other.amount) - Number(one.amount)).map(matchPlace).find((part) => part?.projectId || part?.clientId);
     const isRefund = place?.clientId && next.type === "expense";
-    if (!place || isRefund || next.isRefund || next.vatSettlement || next.type !== before.payments.find(({ id }) => id === transactionId)!.type) return nothing;
+    if (!place || isRefund || next.vatSettlement || next.type !== before.payments.find(({ id }) => id === transactionId)!.type) return nothing;
     return async () => (await tx
       .update(transactions)
       .set({ projectId: place.projectId, projectCostId: place.costId, clientId: place.clientId, updatedAt: new Date() })

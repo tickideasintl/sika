@@ -208,6 +208,8 @@ export async function usesVat(executor: LedgerReader, workspaceId: string) {
         inArray(billed.rebillVatMode, ["plus", "included"]),
         // A month whose payment was undone bills nothing until it is paid again.
         billed === recurringMoneyOccurrences ? exists(settlementsOf(executor)) : undefined,
+        // Nor does a refund.
+        billed === transactions ? eq(transactions.isRefund, false) : undefined,
       ))
       .limit(1);
     if (cost) return true;
@@ -259,6 +261,12 @@ export async function updateVatSettings(
       throw new VatError(
         "VAT cannot be turned off once a payment has VAT recorded, a project price uses it, a client's bill adds it or an invoice is recorded, because past figures would change without warning",
       );
+    } else {
+      // Kept on refunds only for unmarking them, when it would add VAT to a bill again.
+      await tx
+        .update(transactions)
+        .set({ rebillVatMode: null, rebillVatRateBasisPoints: null })
+        .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.isRefund, true), isNotNull(transactions.rebillVatMode)));
     }
     const [row] = await tx
       .update(workspaces)

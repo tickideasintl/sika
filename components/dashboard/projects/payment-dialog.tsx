@@ -141,7 +141,8 @@ export function PaymentDialog({
     (cost || income ? plannedPaymentVat(project, profit, costId) : { choice: "none" as const, own: "" });
 
   // ─── The invoices it is for, which then set its VAT ────────────────────────
-  const unpaid = books && tab !== "later" && !currency && !picked?.original_currency
+  // A refund can only be on a credit note, which is matched on the VAT page.
+  const unpaid = books && tab !== "later" && !currency && !picked?.original_currency && !(have && picked?.is_refund)
     ? unpaidInvoices(books.invoices, { projectId: project.id, direction: income ? "sent" : "received", costId })
       // It can be on an invoice only once. Its amount there is changed on the VAT page.
       .filter(({ invoice }) => !have || !invoice.payments.some(({ id }) => id === picked?.id))

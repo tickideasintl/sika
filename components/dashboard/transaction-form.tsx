@@ -207,7 +207,6 @@ export function TransactionForm({
     amount: Number(homeAmount) || 0, date: formData.date,
   } : null);
   const refundCopy = formData.type === "giving" || isHmrcPayment ? null : REFUND_COPY[formData.type];
-  const showRefundHint = refund?.suggestion && !(isRefund && (!refund.suggestion.category || refund.suggestion.category === formData.category));
 
   const todayDate = localDateString();
   const yesterdayDate = localDateOffsetString(-1);
@@ -281,6 +280,14 @@ export function TransactionForm({
     () => (categories ?? []).filter((cat) => cat.type === countedType),
     [categories, countedType],
   );
+  const refundType = countsAs({ type: formData.type, isRefund: true });
+  // Imported payments can hold a category nobody has set up, which a new payment cannot use.
+  const refundSuggestion = refund?.suggestion && {
+    ...refund.suggestion,
+    category: transaction || categories?.some((cat) => cat.type === refundType && cat.name === refund.suggestion!.category)
+      ? refund.suggestion.category : null,
+  };
+  const showRefundHint = refundSuggestion && !(isRefund && (!refundSuggestion.category || refundSuggestion.category === formData.category));
   const quickCategories = useMemo(
     () => filteredCategories.slice(0, QUICK_CATEGORY_LIMIT),
     [filteredCategories],
@@ -660,7 +667,7 @@ export function TransactionForm({
             )}
             {showRefundHint && (
               <RefundHint
-                suggestion={refund.suggestion!}
+                suggestion={refundSuggestion}
                 ask={!isRefund}
                 onUse={(category) => setFormData((prev) => ({ ...prev, isRefund: true, category }))}
               />

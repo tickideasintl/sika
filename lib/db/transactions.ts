@@ -904,12 +904,14 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
       isRefund,
     }, input, existing);
     // A choice made for one client says nothing about the next.
-    const rebillVat = await resolveRebillVat(
+    const sameClient = effectiveClientId === existing.clientId;
+    // A refund is not billed, but keeps the choice in case it was marked by mistake.
+    const rebillVat = isRefund && sameClient && effectiveType === existing.type ? {} : await resolveRebillVat(
       tx,
       workspaceId,
       taggedRebillMode(effectiveType, effectiveClientId, isRefund),
       input,
-      effectiveClientId === existing.clientId ? existing : undefined,
+      sameClient ? existing : undefined,
     );
 
     const [updated] = await tx
@@ -925,7 +927,8 @@ export async function update(workspaceId: string, id: string, input: UpdateInput
         }),
         ...vat,
         isRefund,
-        ...(effectiveType !== "income" || isRefund ? { grossIncomeAmount: null } : input.grossIncomeAmount !== undefined
+        // A refund has no gross income to give from, but keeps the figure in case it was marked by mistake.
+        ...(effectiveType !== "income" ? { grossIncomeAmount: null } : !isRefund && input.grossIncomeAmount !== undefined
           ? { grossIncomeAmount: input.grossIncomeAmount === null ? null : String(input.grossIncomeAmount) }
           : {}),
         ...(input.date !== undefined && { date: input.date }),

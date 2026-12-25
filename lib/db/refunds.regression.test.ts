@@ -281,6 +281,69 @@ describe("refunds", { skip: process.env.DATABASE_URL ? false : "requires DATABAS
     });
   });
 
+  describe("undone after a mistake", () => {
+    it("gives back the gross income and what was set aside from it", async () => {
+      const b = await books();
+      await createPlanVersion(b.id, {
+        name: "Gross", incomeBasis: "gross", effectiveDate: "2026-10-01", buckets: [{ key: "tithe", name: "Tithe", basisPoints: 1000, isTithe: true }],
+      });
+      const { id } = await b.add({ ...sale, amount: 900, grossIncomeAmount: 1000 });
+      assert.equal(await b.setAside(), 100);
+      await b.mark(id);
+      assert.equal(await b.setAside(), 0);
+      await ledger.update(b.id, id, { isRefund: false, category: "Sales" });
+      assert.equal(await b.setAside(), 100);
+      assert.equal((await ledger.getById(b.id, id))!.grossIncomeAmount, "1000.00");
+    });
+
+    it("bills the client with the same VAT as before", async () => {
+      const b = await books({ vat: "payments" });
+      const { id: clientId } = await clients.create(b.id, { name: "Juno Cafe" });
+      const { id } = await b.add({ ...bought, amount: 100, clientId, rebillVatMode: "plus", rebillVatRateBasisPoints: 2000 });
+      const bill = async () => {
+        const [{ charge, vat }] = (await clients.getStatementData(b.id, clientId)).rows;
+        return [charge, vat];
+      };
+      assert.deepEqual(await bill(), [120, 20]);
+      await b.mark(id, "Sales");
+      assert.deepEqual(await bill(), [0, null]);
+      await ledger.update(b.id, id, { isRefund: false, category: "Shopping" });
+      assert.deepEqual(await bill(), [120, 20]);
+      await assert.rejects(updateVatSettings(owner, b.id, { startDate: null }), /cannot be turned off/);
+      await b.mark(id, "Sales");
+      await updateVatSettings(owner, b.id, { startDate: null });
+      await ledger.update(b.id, id, { isRefund: false, category: "Shopping" });
+      assert.deepEqual(await bill(), [100, null], "no VAT comes back once VAT is off");
+    });
+
+    it("never takes a payment off its invoice, even while invoices are hidden", async () => {
+      const b = await books({ vat: "invoices" });
+      const projectId = await projects.create(b.id, { name: "Menus" });
+      const projectCostId = await projects.addCost(b.id, projectId, { group: "production", name: "Printing", plannedAmount: 200 });
+      const payment = await b.add({ ...bought, amount: 120 });
+      const invoice = {
+        direction: "received", party: "Printer", number: "P1", issueDate: "2026-11-01", amount: 120, vatAmount: 20, projectId, projectCostId,
+      };
+      await invoices.create(b.id, { ...invoice, paymentIds: [payment.id] });
+      const read = async () => [
+        projects.summarise(await projects.get(b.id, projectId)), (await invoices.listForPayment(b.id, payment.id)).length,
+        (await ledger.getById(b.id, payment.id))!.isRefund,
+      ];
+      const before = await read();
+      await assert.rejects(b.mark(payment.id, "Sales"), /P1, so it is not a refund/);
+      await updateVatSettings(owner, b.id, { startDate: "2026-10-01", basis: "payments" });
+      await assert.rejects(b.mark(payment.id, "Sales"), /choose to count VAT by invoice date in VAT settings first/);
+      await updateVatSettings(owner, b.id, { startDate: "2026-10-01", basis: "invoices" });
+      assert.deepEqual(await read(), before);
+
+      const open = await invoices.create(b.id, { ...invoice, number: "P2" });
+      const refund = await b.add({ ...paidBack, isRefund: true, category: "Sales" });
+      await assert.rejects(ledger.update(b.id, refund.id, { projectId, projectCostId, invoiceId: open }), /credit note/);
+      await ledger.update(b.id, refund.id, { projectId, projectCostId });
+      assert.equal((await ledger.getById(b.id, refund.id))!.projectId, projectId, "it can still join the project on its own");
+    });
+  });
+
   describe("for clients and projects", () => {
     it("does not bill a client for money paid back to them", async () => {
       const b = await books();
