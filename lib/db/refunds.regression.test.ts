@@ -316,6 +316,24 @@ describe("refunds", { skip: process.env.DATABASE_URL ? false : "requires DATABAS
       assert.deepEqual(await bill(), [100, null], "no VAT comes back once VAT is off");
     });
 
+    it("does not let the VAT kept on a refund change the client's margin", async () => {
+      const b = await books({ vat: "payments" });
+      const { id: clientId } = await clients.create(b.id, { name: "Juno Cafe" });
+      await b.add({ ...sale, amount: 120, vatAmount: 20, clientId });
+      const margin = async () => (await clients.listWithRollups(b.id))[0].margin;
+      const withoutChoice = await b.add({ ...paidBack, amount: 100, clientId, isRefund: true, category: "Sales" });
+      const expected = await margin();
+      assert.equal(expected, 20);
+      await ledger.remove(b.id, withoutChoice.id);
+      const { id } = await b.add({ ...bought, amount: 100, clientId, rebillVatMode: "plus", rebillVatRateBasisPoints: 2000 });
+      const before = await margin();
+      assert.equal(before, 0, "both sides without VAT, as a cost billed with VAT");
+      await b.mark(id, "Sales");
+      assert.equal(await margin(), expected);
+      await ledger.update(b.id, id, { isRefund: false, category: "Shopping" });
+      assert.equal(await margin(), before);
+    });
+
     it("never takes a payment off its invoice, even while invoices are hidden", async () => {
       const b = await books({ vat: "invoices" });
       const projectId = await projects.create(b.id, { name: "Menus" });

@@ -26,6 +26,7 @@ import {
   type ClientCredit,
   expectedPerCycle,
   isAllRefund,
+  NO_REBILL_VAT,
   refundsOffTotal,
   rollUpClient,
   withoutRefund,
@@ -391,7 +392,8 @@ export async function listWithRollups(
     if (!target) continue;
     for (const { place: { clientId }, amount, vatAmount, refunded } of partsOf(row)) {
       if (!clientId) continue;
-      const vat = { vatMode: row.rebillVatMode, vatRateBasisPoints: row.rebillVatRateBasisPoints };
+      // A refund only keeps the choice for when it is unmarked. It bills nothing, so it says nothing about their VAT.
+      const vat = row.isRefund ? NO_REBILL_VAT : { vatMode: row.rebillVatMode, vatRateBasisPoints: row.rebillVatRateBasisPoints };
       append(target, clientId, { amount, vatAmount, vat, refunded });
       if (row.type === "expense") {
         append(costs, clientId, {
