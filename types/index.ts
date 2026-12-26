@@ -130,7 +130,10 @@ export interface ApiTransaction {
   /** A payment to or from HMRC for VAT, so all of it is VAT. */
   vat_settlement: boolean
   date: string
+  /** The way the money moved. */
   type: TransactionType
+  /** It undoes money that moved the other way, and counts below zero in that money's category. */
+  is_refund: boolean
   account_id: string | null
   status: TransactionStatus
   needs_review: boolean
@@ -209,6 +212,7 @@ export interface ApiProjectPayment {
   category: string
   notes: string | null
   status: TransactionStatus
+  is_refund: boolean
 }
 
 export interface ApiProject {
@@ -271,13 +275,14 @@ export interface ApiAttachablePayment {
   payee: string | null
   category: string
   client_name: string | null
+  is_refund: boolean
 }
 
 /** The parts of a payment needed to record its VAT. */
 export type ApiVatPayment = Pick<
   ApiTransaction,
   | 'id' | 'amount' | 'original_currency' | 'original_amount' | 'fee_amount' | 'exchange_rate'
-  | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'category' | 'payee' | 'client_id' | 'project_id'
+  | 'vat_amount' | 'vat_settlement' | 'date' | 'type' | 'is_refund' | 'category' | 'payee' | 'client_id' | 'project_id'
   | 'rebill_vat_mode' | 'rebill_vat_rate_basis_points'
 >
 
@@ -307,6 +312,8 @@ export interface ApiVatPiece {
   name: string
   invoice_id: string | null
   invoice_number: string | null
+  /** Someone marked the payment as a refund. */
+  is_refund: boolean
   /** The invoice's VAT counts on another day than the one written on it. */
   other_day: boolean
 }
@@ -361,6 +368,7 @@ export interface ApiInvoicePayment {
   client_name: string | null
   project_id: string | null
   project_cost_id: string | null
+  is_refund: boolean
 }
 
 /** An invoice, kept only for when its VAT counts. What is paid is worked out from its payments. */

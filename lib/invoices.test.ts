@@ -27,7 +27,7 @@ import { exampleProjects } from "./project-examples.fixture";
 
 const payment = (id: string, amount: number, vat_amount: number | null, date: string): ApiInvoicePayment => ({
   id, type: "income", amount, vat_amount, date, fee_amount: null, payee: "Client", category: "Sales", client_id: null, client_name: null,
-  project_id: "p", project_cost_id: null,
+  project_id: "p", project_cost_id: null, is_refund: false,
 });
 const invoice = (change: Partial<ApiInvoice> = {}): ApiInvoice => ({
   id: "i", direction: "sent", project_id: "p", project_name: "Job", cost_id: null, cost_name: null, client_id: null,

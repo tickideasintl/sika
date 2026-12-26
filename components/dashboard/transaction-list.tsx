@@ -2,7 +2,8 @@
 
 import { formatCalendarDate } from "@/lib/civil-date";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CheckCheck, FileText, ListFilter, Pencil, Search, Trash2, TrendingUp } from "lucide-react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CheckCheck, FileText, ListFilter, Pencil, Search, Trash2, TrendingUp, Undo2 } from "lucide-react";
+import { countsAs } from "@sika/core/refunds";
 import type {
   ApiFinancialAccount,
   ApiGivingRecipient,
@@ -17,7 +18,7 @@ import { useVatStartDate } from "@/hooks/use-vat";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { formatCurrency, cn } from "@/lib/utils";
 import { formatOriginalAmount } from "@/lib/foreign-payment";
-import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
+import { formatSignedAmount, paymentTone } from "@/lib/money-type";
 import { vatCaption } from "@/lib/vat";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChangeToTransferDialog } from "./change-to-transfer-dialog";
 import { ForeignPaymentDetails } from "./foreign-payment-details";
+import { RefundDialog } from "./refund-dialog";
 import { TransactionForm } from "./transaction-form";
 import { VatDialog } from "./vat/vat-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -81,12 +83,12 @@ interface TransactionListProps {
  * Tailwind scans source for literal class strings, so a built-up
  * `grid-cols-[...]` would never be compiled.
  */
-const TX_COLUMNS = "minmax(0,1fr) 130px 100px 110px 128px";
+const TX_COLUMNS = "minmax(0,1fr) 130px 100px 110px 172px";
 
 export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const { toast } = useToast();
   const vatStartDate = useVatStartDate();
-  const canEditVat = useWorkspace().activeWorkspace?.role !== "viewer";
+  const canEdit = useWorkspace().activeWorkspace?.role !== "viewer";
   const { data: accountData } = useApiQuery<{ accounts: ApiFinancialAccount[] }>(
     "/api/financial-accounts",
   );
@@ -124,6 +126,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const [transferring, setTransferring] = useState<ApiTransaction | null>(null);
   const [foreignDetails, setForeignDetails] = useState<ApiTransaction | null>(null);
   const [vatPayment, setVatPayment] = useState<ApiTransaction | null>(null);
+  const [refunding, setRefunding] = useState<React.ComponentProps<typeof RefundDialog>["payment"] | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
@@ -339,8 +342,10 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
 
   /** Glyph is the one thing that varies by direction; colour comes from the
    *  shared map, so a tile and its amount can never disagree. */
-  const getIcon = (type: TransactionType) => {
-    const cls = `size-3.5 ${moneyTypeTone(type).text}`;
+  const getIcon = (transaction: ApiTransaction) => {
+    const cls = `size-3.5 ${paymentTone(transaction).text}`;
+    const { type } = transaction;
+    if (transaction.is_refund) return <Undo2 className={cls} />;
     if (type === "expense") return <ArrowDownRight className={cls} />;
     if (type === "income") return <TrendingUp className={cls} />;
     return <ArrowUpRight className={cls} />;
@@ -349,7 +354,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
   const renderVat = (transaction: ApiTransaction) => {
     const caption = vatStartDate && vatCaption(transaction, vatStartDate, (amount) => formatCurrency(amount, "GBP"));
     if (!caption) return null;
-    if (!canEditVat) {
+    if (!canEdit) {
       return <span className="block py-1 text-xs font-normal text-muted-foreground">{caption}</span>;
     }
     return (
@@ -657,14 +662,22 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                         <div
                           className={cn(
                             "flex size-7 shrink-0 items-center justify-center rounded-[9px]",
-                            moneyTypeTone(transaction.type).surface
+                            paymentTone(transaction).surface
                           )}
                         >
-                          {getIcon(transaction.type)}
+                          {getIcon(transaction)}
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-[13.5px] font-medium">
                             {transaction.payee || transaction.category}
+                            {transaction.is_refund && (
+                              <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold">
+                                Refund
+                                <span className="hidden sm:inline">
+                                  , lowers {countsAs({ type: transaction.type, isRefund: true }) === "income" ? "income" : "spending"}
+                                </span>
+                              </span>
+                            )}
                             {transaction.needs_review && (
                               <span className="ml-2 rounded-full bg-obligation-surface px-2 py-0.5 text-[10px] font-semibold text-obligation">Review</span>
                             )}
@@ -735,7 +748,7 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                       <span
                         className={cn(
                           "text-right text-sm font-semibold tabular-nums",
-                          moneyTypeTone(transaction.type).text
+                          paymentTone(transaction).text
                         )}
                       >
                         {formatSignedAmount(transaction.type, transaction.amount)}
@@ -754,6 +767,19 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
                       </span>
 
                       <span className="col-span-2 flex items-center justify-end gap-1 xl:col-auto">
+                        {canEdit && transaction.type !== "giving" && !transaction.vat_settlement && (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-10"
+                            aria-label={`${transaction.is_refund ? "Change refund" : "Mark as a refund"}: ${transaction.payee || transaction.category}`}
+                            title={transaction.is_refund ? "Change refund" : "Mark as a refund"}
+                            onClick={() => setRefunding({ ...transaction, type: transaction.type as "income" | "expense" })}
+                          >
+                            <Undo2 className="size-3.5" />
+                          </Button>
+                        )}
                         {accounts.length > 1 && (
                           <Button
                             type="button"
@@ -826,6 +852,10 @@ export function TransactionList({ refreshKey = 0 }: TransactionListProps) {
       <ForeignPaymentDetails transaction={foreignDetails} onClose={() => setForeignDetails(null)} />
       {vatPayment && (
         <VatDialog payment={vatPayment} onClose={() => setVatPayment(null)} onSaved={() => loadPage(page)} />
+      )}
+
+      {refunding && (
+        <RefundDialog payment={refunding} onClose={() => setRefunding(null)} onSaved={() => loadPage(page)} />
       )}
 
       {transferring && (

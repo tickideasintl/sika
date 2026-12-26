@@ -1,6 +1,7 @@
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import * as txService from "@/lib/db/transactions";
 import { rebillVatResponse, vatResponse } from "@/lib/db/vat";
+import { RefundError } from "@/lib/db/refunds";
 import { ProjectError } from "@/lib/project-profit";
 import { VatError } from "@/lib/vat";
 import * as documentsService from "@/lib/db/transaction-documents";
@@ -19,6 +20,7 @@ function toTransaction(row: NonNullable<Awaited<ReturnType<typeof txService.getB
     ...vatResponse(row),
     date: row.date,
     type: row.type,
+    is_refund: row.isRefund,
     account_id: row.accountId ?? null,
     status: row.status,
     needs_review: row.needsReview,
@@ -101,6 +103,8 @@ export async function PATCH(
       ...("vat_settlement" in body && { vatSettlement: body.vat_settlement }),
       ...(body.date !== undefined && { date: body.date }),
       ...(body.type !== undefined && { type: body.type }),
+      ...(body.isRefund !== undefined && { isRefund: body.isRefund }),
+      ...(body.is_refund !== undefined && { isRefund: body.is_refund }),
       ...("accountId" in body && { accountId: body.accountId }),
       ...("account_id" in body && { accountId: body.account_id }),
       ...(body.status !== undefined && { status: body.status }),
@@ -154,7 +158,8 @@ export async function PATCH(
       error instanceof txService.GivingAttributionError ||
       error instanceof txService.ForeignPaymentError ||
       error instanceof VatError ||
-      error instanceof ProjectError
+      error instanceof ProjectError ||
+      error instanceof RefundError
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

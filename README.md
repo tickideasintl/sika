@@ -120,6 +120,7 @@ advisory lock and refuses to serve traffic if schema verification fails.
 - ✅ Optional financial account assignment with pending/cleared/reconciled status
 - ✅ Asset and liability balances, transfers, and statement reconciliation
 - ✅ Payments sent or received in another currency, with the original amount, fee, and rate
+- ✅ Refunds that lower the spending or income they undo, in the month the money moved
 - ✅ CSV, OFX/QFX, QIF, and CAMT.053 imports with payees, duplicate review, and transfers between your own accounts
 - ✅ Imported-transaction review inbox with safe bulk classification
 - ✅ Prioritized transaction rules for automatic import classification

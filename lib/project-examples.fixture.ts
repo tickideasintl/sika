@@ -45,7 +45,7 @@ export function payment(
   return {
     id: id(), type, cost_id: null, amount, vat_amount, date, payee, original_currency: null, original_amount: null,
     whole_amount: amount, own_amount: amount, fee_amount: null, vat_settlement: false, category: type === "income" ? "Sales" : "Project costs", notes: null,
-    status: "cleared", ...rest,
+    status: "cleared", is_refund: false, ...rest,
   };
 }
 

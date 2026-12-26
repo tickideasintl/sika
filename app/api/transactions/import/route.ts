@@ -114,6 +114,7 @@ export async function POST(request: NextRequest) {
         duplicates: review.duplicateLineNumbers.length,
         duplicate_rows: review.duplicateLineNumbers,
         questions: review.questions ?? [],
+        refunds: review.refunds ?? [],
         invalid: analysis.invalidRowCount,
         total_rows: analysis.totalRows,
       });

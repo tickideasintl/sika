@@ -16,7 +16,7 @@ import {
   idSchema,
   workspaceIdSchema,
 } from "./validation";
-import { amountWithoutVat } from "./vat";
+import { countedAmount, countsAsType } from "./refunds";
 import { ownerUserId } from "./workspaces";
 
 export type CreateInput = z.input<typeof givingCommitmentCreateSchema>;
@@ -206,12 +206,12 @@ export async function getProgress(
         ),
       ),
     db
-      .select({ total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)` })
+      .select({ total: sql<string>`coalesce(sum(${countedAmount}), 0)` })
       .from(transactions)
       .where(
         and(
           eq(transactions.workspaceId, workspaceId),
-          eq(transactions.type, "income"),
+          eq(countsAsType, "income"),
           gte(transactions.date, periodStart),
           lte(transactions.date, periodEnd),
         ),

@@ -1,3 +1,4 @@
+import { countsAs } from "@sika/core/refunds";
 import type { TransactionType } from "@/types";
 import { formatCurrency } from "@/lib/utils";
 
@@ -18,6 +19,10 @@ export const MONEY_TYPE = {
 export function moneyTypeTone(type: TransactionType) {
   return MONEY_TYPE[type] ?? MONEY_TYPE.expense;
 }
+
+/** How one payment is drawn. A refund takes the colour of the total it lowers, and keeps the sign of the way it moved. */
+export const paymentTone = ({ type, is_refund: isRefund }: { type: TransactionType; is_refund: boolean }) =>
+  moneyTypeTone(countsAs({ type, isRefund }));
 
 /**
  * Income arrived, expense left, giving did neither — it is its own direction,

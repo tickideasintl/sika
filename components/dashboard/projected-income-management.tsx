@@ -5,6 +5,7 @@ import { Plus, Edit2, Trash2, TrendingUp, CopyPlus } from "lucide-react";
 import { useApiQuery, apiFetch } from "@/hooks/use-api";
 import type { ApiBudget, TransactionType } from "@/types";
 import { useToast } from "@/hooks/use-toast";
+import { barFill, belowZeroNote } from "@/lib/refund-copy";
 import { formatCurrency } from "@/lib/utils";
 import {
   getCurrentBudgetRange,
@@ -514,7 +515,7 @@ export function ProjectedIncomeManagement() {
 
                   <div
                     role="progressbar"
-                    aria-valuenow={Math.min(Math.round(budget.percentage), 100)}
+                    aria-valuenow={Math.round(barFill(budget.percentage))}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-label={`${budget.category} income received`}
@@ -522,14 +523,16 @@ export function ProjectedIncomeManagement() {
                   >
                     <div
                       className="h-full rounded-full bg-income transition-all duration-500"
-                      style={{ width: `${Math.min(budget.percentage, 100)}%` }}
+                      style={{ width: `${barFill(budget.percentage)}%` }}
                     />
                   </div>
 
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">{note}</span>
+                    <span className="text-muted-foreground">
+                      {[note, belowZeroNote("income", budget.spent)].filter(Boolean).join(" · ")}
+                    </span>
                     <span className="tabular-nums text-income">
-                      {Math.round(budget.percentage)}%
+                      {Math.round(Math.max(0, budget.percentage))}%
                     </span>
                   </div>
                 </CardContent>

@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { withRefundMark } from "./borrowed-columns.fixture";
 import { calculateAllocations } from "@/lib/stewardship-allocations";
 
 // Upgrades a database of its own, holding income whose set-asides were worked out from
@@ -152,7 +153,7 @@ describe(
         reserves: await getReserveSummary("plain"),
       });
       const payments = async () => (await client.query("select * from transactions order by id")).rows;
-      const [entriesBefore, paymentsBefore, plainBefore] = [await entries(), await payments(), await withoutVat()];
+      const [entriesBefore, paymentsBefore, plainBefore] = [await entries(), await payments(), await withRefundMark(client, withoutVat)];
       const full = (await client.query("select sum(amount) from transactions where workspace_id = 'plain' and type = 'income'")).rows[0].sum;
       assert.equal(plainBefore.report.totalIncome, Number(full));
       assert.equal(plainBefore.budgets[0].spent, 1234.56);
@@ -178,7 +179,7 @@ describe(
       }
       assert.deepEqual(
         await payments(),
-        paymentsBefore.map((row) => ({ ...row, rebill_vat_mode: null, rebill_vat_rate_basis_points: null })),
+        paymentsBefore.map((row) => ({ ...row, rebill_vat_mode: null, rebill_vat_rate_basis_points: null, is_refund: false })),
       );
       assert.deepEqual(await withoutVat(), plainBefore);
 

@@ -43,6 +43,8 @@ export interface ImportAnswer {
   declined?: string[];
   /** Record the row as a transfer to or from this account. */
   transferAccountId?: string;
+  /** It is a refund, of money in this category. */
+  refundCategory?: string;
 }
 
 export type ImportAnswers = Record<string, ImportAnswer>;

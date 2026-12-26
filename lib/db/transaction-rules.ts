@@ -148,6 +148,7 @@ export async function applyToImportRows<
     tags: string[];
     clientId?: string | null;
     needsReview?: boolean;
+    isRefund?: boolean;
   },
 >(workspaceId: string, rows: T[]) {
   const rules = await list(workspaceId, true);
@@ -169,7 +170,8 @@ export async function applyToImportRows<
     if (!rule) return { ...row, needsReview: row.needsReview ?? true };
     return {
       ...row,
-      ...(rule.category && { category: rule.category }),
+      // A rule's category is for payments that went the usual way, and a refund already has its own.
+      ...(rule.category && !row.isRefund && { category: rule.category }),
       ...(rule.tags.length > 0 && { tags: rule.tags }),
       ...(rule.clientId && row.type !== "giving" && { clientId: rule.clientId }),
       needsReview: rule.markReviewed ? false : (row.needsReview ?? true),

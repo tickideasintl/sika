@@ -28,7 +28,7 @@ export interface CountedPart {
   /** How much of it follows the payment's own project or client, and not an invoice's. */
   own: number;
   invoiceIds: string[];
-  /** The part paid back to a client for a credit note. */
+  /** The part paid back to a client, for a credit note or because someone marked it. */
   refunded: { amount: number; vat: number } | undefined;
 }
 
@@ -119,6 +119,7 @@ export async function partReader(executor: LedgerReader, workspaceId: string) {
       vat: row.vatAmount === null ? null : toMinorUnits(row.vatAmount),
       original: row.originalAmount === null ? null : Math.round(Number(row.originalAmount) * originalUnit),
       place,
+      isRefund: row.isRefund && row.type === "expense",
     }, matches).filter((part) => !ownOnly || part.place === place).map((part) => ({
       place: part.place,
       amount: fromMinorUnits(part.amount),

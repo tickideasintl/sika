@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { toMinorUnits } from "./money";
+import { countsAs } from "./refunds";
+import type { TransactionType } from "./schemas";
 import { splitPayment } from "./vat";
 
 export const TOTAL_BASIS_POINTS = 10_000;
@@ -117,6 +119,8 @@ export interface IncomeCandidate {
   vatAmount?: string | number | null;
   /** Money back from HMRC, which is not income on any basis. */
   vatSettlement?: boolean;
+  /** Someone marked it as a refund, so money in is not income and money out lowers it. */
+  isRefund?: boolean;
 }
 
 export interface Eligibility {
@@ -126,14 +130,15 @@ export interface Eligibility {
 }
 
 export function isEligibleIncome(income: IncomeCandidate, plan: Eligibility, preview = false) {
-  if (income.type !== "income" || (!preview && !["cleared", "reconciled"].includes(income.status))) {
+  if (countsAs({ ...income, type: income.type as TransactionType }) !== "income" || (!preview && !["cleared", "reconciled"].includes(income.status))) {
     return false;
   }
   if (income.vatSettlement) return false;
   const category = income.category?.trim().toLowerCase() ?? "";
   const classification = [category, ...(income.tags ?? []).map((tag) => tag.trim().toLowerCase())];
   if (classification.some((value) => /\btransfers?\b/.test(value))) return false;
-  if (!plan.includeReimbursements && classification.some(
+  // The word in a category is a guess at money back. A mark already says which way it went.
+  if (!income.isRefund && !plan.includeReimbursements && classification.some(
     (value) => /\b(?:refunds?|reimbursements?|reimbursed)\b/.test(value),
   )) return false;
   return !plan.eligibleCategories.length || plan.eligibleCategories.some(
@@ -141,7 +146,10 @@ export function isEligibleIncome(income: IncomeCandidate, plan: Eligibility, pre
   );
 }
 
+/** The income to set aside from, or null when a gross plan has no gross figure. Below zero for a refund to a client. */
 export function getIncomeBasisMinor(income: IncomeCandidate, plan: Eligibility) {
+  // Gross is what was earned before deductions, and a refund has none.
+  if (income.isRefund) return -splitPayment(income.amount, income.vatAmount).net;
   if (plan.incomeBasis === "net") return splitPayment(income.amount, income.vatAmount).net;
   return income.grossIncomeAmount == null ? null : toMinorUnits(income.grossIncomeAmount);
 }

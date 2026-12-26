@@ -28,6 +28,10 @@ _Avoid_: tax, net amount
 What a Transaction counts for in Reports, Budgets, projected income, safe to spend, and money set aside for giving: its amount less its VAT amount, where not checked counts as none. Account balances, matching, and what is still to pay use the full amount.
 _Avoid_: net amount (a net deposit is income after deductions), ex-VAT
 
+**Refund**:
+A Transaction marked as undoing money that moved the other way. Money back from a supplier lowers spending, and money paid back to a Client lowers income, in the category of what it undoes and on the day it moved. Its type is still the direction the money moved, so account balances and matching do not change.
+_Avoid_: credit note (which is an Invoice), negative expense, reversal
+
 **HMRC payment**:
 A Transaction that settles VAT with HMRC, in either direction. All of it is VAT, so it counts as neither income nor spending, and it belongs to no Client or Project.
 _Avoid_: VAT bill, tax expense, VAT income

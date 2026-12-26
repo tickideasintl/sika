@@ -6,6 +6,7 @@ import { useApiQuery, apiFetch } from "@/hooks/use-api";
 import { useWorkspace } from "@/contexts/workspace-context";
 import type { ApiBudget, TransactionType } from "@/types";
 import { useToast } from "@/hooks/use-toast";
+import { barFill, belowZeroNote } from "@/lib/refund-copy";
 import { formatCurrency } from "@/lib/utils";
 import {
   getCurrentBudgetRange,
@@ -624,7 +625,7 @@ export function BudgetManagement() {
 
                   <div
                     role="progressbar"
-                    aria-valuenow={Math.min(Math.round(budget.percentage), 100)}
+                    aria-valuenow={Math.round(barFill(budget.percentage))}
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-label={`${budget.category} budget used`}
@@ -640,7 +641,7 @@ export function BudgetManagement() {
                           ? "bg-obligation"
                           : "bg-foreground/70"
                       }`}
-                      style={{ width: `${Math.min(budget.percentage, 100)}%` }}
+                      style={{ width: `${barFill(budget.percentage)}%` }}
                     />
                   </div>
 
@@ -649,6 +650,7 @@ export function BudgetManagement() {
                       {budget.remaining >= 0
                         ? `${formatCurrency(budget.remaining)} remaining`
                         : `${formatCurrency(Math.abs(budget.remaining))} over budget`}
+                      {budget.spent < 0 && ` · ${belowZeroNote(budget.type, budget.spent)}`}
                     </span>
                     {(status === "warning" || status === "exceeded") && (
                       <span className={`inline-flex items-center gap-1 ${status === "exceeded" ? "text-expense" : "text-obligation"}`}>

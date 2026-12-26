@@ -31,7 +31,9 @@ export function netPositionSplit(totals: NetPositionTotals): NetPositionSplit {
 
   const spentPct = pct(totalExpenses);
   const givenPct = pct(totalGivings);
-  const keptPct = hasIncome ? Math.max(0, 100 - spentPct - givenPct) : 0;
+  // Refunds can take spending below zero, and that money is kept too.
+  const refundedPct = hasIncome ? Math.max(0, (-totalExpenses / totalIncome) * 100) : 0;
+  const keptPct = hasIncome ? Math.min(100, Math.max(0, 100 - spentPct - givenPct + refundedPct)) : 0;
 
   const drawnTotal = Math.max(spentPct + givenPct, 100);
   const spentWidth = hasIncome ? (spentPct / drawnTotal) * 100 : 0;
@@ -39,7 +41,8 @@ export function netPositionSplit(totals: NetPositionTotals): NetPositionSplit {
   const keptWidth = hasIncome ? Math.max(0, 100 - spentWidth - givenWidth) : 0;
 
   if (!hasIncome) {
-    const outflow = totalExpenses + totalGivings;
+    const spent = Math.max(0, totalExpenses);
+    const outflow = spent + totalGivings;
     if (outflow <= 0) {
       return {
         surplus,
@@ -59,7 +62,7 @@ export function netPositionSplit(totals: NetPositionTotals): NetPositionSplit {
       spentPct: 0,
       givenPct: 0,
       keptPct: 0,
-      spentWidth: (totalExpenses / outflow) * 100,
+      spentWidth: (spent / outflow) * 100,
       givenWidth: (totalGivings / outflow) * 100,
       keptWidth: 0,
       barMode: "outflow-share",
@@ -85,7 +88,7 @@ export function netPositionSentence(
 ): string {
   const split = netPositionSplit(totals);
   if (!split.hasIncome) {
-    if (totals.totalExpenses === 0 && totals.totalGivings === 0) {
+    if (totals.totalIncome === 0 && totals.totalExpenses === 0 && totals.totalGivings === 0) {
       return "No money moved in this window";
     }
     if (!split.surplus) {

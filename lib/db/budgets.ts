@@ -11,7 +11,7 @@ import {
 } from "./validation";
 import { computeBudgetUsage } from "./helpers";
 import { getNextBudgetRange, getRolledBudgetAmount } from "@/lib/budget-periods";
-import { amountWithoutVat } from "./vat";
+import { countedAmount, countsAsType } from "./refunds";
 import { ownerUserId } from "./workspaces";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -134,13 +134,13 @@ export async function copyForward(
     let nextAmount = Number(existing.amount);
     if (options.carryRemaining) {
       const [{ total }] = await tx
-        .select({ total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)` })
+        .select({ total: sql<string>`coalesce(sum(${countedAmount}), 0)` })
         .from(transactions)
         .where(
           and(
             eq(transactions.workspaceId, workspaceId),
             eq(transactions.category, existing.category),
-            eq(transactions.type, existing.type),
+            eq(countsAsType, existing.type),
             gte(transactions.date, existing.startDate),
             lte(transactions.date, existing.endDate),
           ),
@@ -265,14 +265,14 @@ export async function getWithSpending(
     matchingBudgets.map(async (budget) => {
       const [{ total }] = await db
         .select({
-          total: sql<string>`coalesce(sum(${amountWithoutVat}), 0)`,
+          total: sql<string>`coalesce(sum(${countedAmount}), 0)`,
         })
         .from(transactions)
         .where(
           and(
             eq(transactions.workspaceId, workspaceId),
             eq(transactions.category, budget.category),
-            eq(transactions.type, budget.type),
+            eq(countsAsType, budget.type),
             gte(transactions.date, budget.startDate),
             lte(transactions.date, budget.endDate),
           ),

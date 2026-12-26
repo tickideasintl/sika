@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { withRefundMark } from "./borrowed-columns.fixture";
 
 // Upgrades a database of its own, so what each client owes can be read on both sides of
 // the migration. The services bind to DATABASE_URL on import, so they load after it
@@ -107,7 +108,7 @@ describe(
         };
         await client.query("alter table invoices add column billed_costs_amount numeric");
         for (const [name, type] of Object.entries(later)) await client.query(`alter table invoice_payments add column ${name} ${type}`);
-        const figuresBefore = await figures();
+        const figuresBefore = await withRefundMark(client, figures);
         await client.query("alter table invoices drop column billed_costs_amount");
         for (const name of Object.keys(later)) await client.query(`alter table invoice_payments drop column ${name}`);
         assert.deepEqual(figuresBefore.rollups.map(({ notYetRecovered }) => notYetRecovered), [90, 30], "what main says they owe");
@@ -121,7 +122,8 @@ describe(
           invoicesBefore.map((row) => ({ ...row, billed_costs_amount: null })),
           // Migration 0058 then says which client a part is for, where the payment says the same.
           matchesBefore.map((row) => ({ ...row, ...nowhere, ...(row.invoice_id === "i2" && { has_place: true, client_id: "c1" }) })),
-          ...othersBefore,
+          othersBefore[0].map((row) => ({ ...row, is_refund: false })),
+          ...othersBefore.slice(1),
         ]);
         assert.deepEqual(await storage(), storageBefore, "no table is rewritten");
 

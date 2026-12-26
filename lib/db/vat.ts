@@ -19,18 +19,12 @@ import { normaliseRebillVat, type RebillMode } from "@/lib/rebill";
 import { canUseVat, VatError } from "@/lib/vat";
 import { settleInvoices } from "./invoices";
 import { lockWorkspaceLedger, type LedgerReader } from "./ledger-lock";
+import { countedVat, countsAsType } from "./refunds";
 import { idSchema, possibleHmrcPaymentSchema, userIdSchema, vatBasisSchema, vatSettingsSchema, workspaceIdSchema } from "./validation";
 
 const UNCHECKED_LIMIT = 50;
 
 // ─── VAT on one payment ──────────────────────────────────────────────────────
-
-/**
- * What a payment counts for wherever money is reported, budgeted or safe to spend:
- * `splitPayment`'s net amount, for adding up in the database. Balances, matching and
- * what is still to pay use the full amount, because they follow the bank.
- */
-export const amountWithoutVat = sql`(${transactions.amount} - coalesce(${transactions.vatAmount}, 0))`;
 
 export interface VatInput {
   /** Null means not checked. Zero means there is none. */
@@ -161,6 +155,7 @@ export async function findPossibleHmrcPayment(
       isNull(transactions.projectId),
       notExists(db.select({ id: invoicePayments.invoiceId }).from(invoicePayments).where(eq(invoicePayments.transactionId, transactions.id))),
       isNull(transactions.originalCurrency),
+      eq(transactions.isRefund, false),
     ))
     .orderBy(sql`abs(${transactions.date} - ${date}::date)`, desc(transactions.createdAt), desc(transactions.id))
     .limit(1);
@@ -213,6 +208,8 @@ export async function usesVat(executor: LedgerReader, workspaceId: string) {
         inArray(billed.rebillVatMode, ["plus", "included"]),
         // A month whose payment was undone bills nothing until it is paid again.
         billed === recurringMoneyOccurrences ? exists(settlementsOf(executor)) : undefined,
+        // Nor does a refund.
+        billed === transactions ? eq(transactions.isRefund, false) : undefined,
       ))
       .limit(1);
     if (cost) return true;
@@ -264,6 +261,12 @@ export async function updateVatSettings(
       throw new VatError(
         "VAT cannot be turned off once a payment has VAT recorded, a project price uses it, a client's bill adds it or an invoice is recorded, because past figures would change without warning",
       );
+    } else {
+      // Kept on refunds only for unmarking them, when it would add VAT to a bill again.
+      await tx
+        .update(transactions)
+        .set({ rebillVatMode: null, rebillVatRateBasisPoints: null })
+        .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.isRefund, true), isNotNull(transactions.rebillVatMode)));
     }
     const [row] = await tx
       .update(workspaces)
@@ -306,8 +309,9 @@ export async function chooseVatBasis(userId: string, workspaceId: string, input:
  * net worth and safe to spend use it because they do not count unpaid invoices as money.
  */
 export async function sumVat(executor: LedgerReader, opening: string, payments: SQL | undefined): Promise<VatTotals> {
-  const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${transactions.vatAmount})
-    filter (where ${transactions.type} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
+  // A refund takes its VAT off the side it undoes, so what is owed is the same with or without the mark.
+  const vat = (type: "income" | "expense", settlement: boolean) => sql<string>`coalesce(sum(${countedVat})
+    filter (where ${countsAsType} = ${type} and ${transactions.vatSettlement} = ${settlement}), 0)`;
   const [sums] = await executor
     .select({
       collected: vat("income", false),

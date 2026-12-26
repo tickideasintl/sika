@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2, Camera, ChevronDown } from "lucide-react";
+import { countsAs } from "@sika/core/refunds";
 import {
   Dialog,
   DialogContent,
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   draftHomeAmount,
   EMPTY_FOREIGN_PAYMENT,
@@ -22,6 +24,7 @@ import {
   ForeignPaymentFields,
 } from "./foreign-payment-fields";
 import { ReceiptScanner } from "./receipt-scanner";
+import { RefundHint } from "./refund-hint";
 import { ClientPicker, NO_CLIENT } from "./clients/client-picker";
 import { PaymentParts } from "@/components/dashboard/payment-parts";
 import { ProjectPlaceFields } from "./projects/project-place-fields";
@@ -36,6 +39,7 @@ import { VatFields } from "./vat/vat-fields";
 import { useToast } from "@/hooks/use-toast";
 import { useApiQuery, apiFetch, useWorkspaceCurrency } from "@/hooks/use-api";
 import { useCountsByInvoice } from "@/hooks/use-invoices";
+import { useRefundSuggestion } from "@/hooks/use-refund-suggestion";
 import { useVatStartDate } from "@/hooks/use-vat";
 import { formatCalendarDate, localDateOffsetString, localDateString } from "@/lib/civil-date";
 import { currencySymbol } from "@/lib/foreign-payment";
@@ -43,6 +47,7 @@ import { invoiceList, type InvoiceRef } from "@/lib/invoices";
 import { moneyTypeTone } from "@/lib/money-type";
 import { NEW_COST, NO_PLACE, placeFields, type ProjectPlace, savedPlace } from "@/lib/project-place";
 import { RECHARGE_VAT, rebillVatFields, savedRebillVat } from "@/lib/rebill";
+import { REFUND_COPY } from "@/lib/refund-copy";
 import { RECEIPT_IMAGE_NOT_KEPT_NOTICE, scannedAmounts, type ReceiptImageNotKept } from "@/lib/receipt-scan";
 import { receiptUpdate } from "@/lib/receipt-update";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -151,6 +156,7 @@ export function TransactionForm({
     grossIncomeAmount: "",
     date: localDateString(),
     type: defaultType,
+    isRefund: false,
     accountId: NO_ACCOUNT,
     status: "cleared" as TransactionStatus,
     assignedToUserId: NO_REVIEWER,
@@ -188,11 +194,19 @@ export function TransactionForm({
   const invoiced = onInvoices.reduce((sum, { amount }) => sum + amount, 0);
   const covered = invoiced > 0 && Number(homeAmount) - Number(foreign?.fee || 0) <= invoiced + 0.004;
   const isHmrcPayment = showVat && vatDraft.choice === "hmrc";
-  const isBilledCost = showVat && formData.type === "expense" && !isHmrcPayment && !place.projectId &&
+  const isRefund = formData.isRefund && !isHmrcPayment;
+  const countedType = countsAs({ type: formData.type, isRefund });
+  const isBilledCost = showVat && formData.type === "expense" && !isRefund && !isHmrcPayment && !place.projectId &&
     formData.clientId !== NO_CLIENT;
   const paymentVat = showVat ? draftVat(vatDraft, { amount: homeAmount, fee: foreign?.fee }) : null;
   // An amount worked out from a rate is a guess until the real one is entered.
   const status: TransactionStatus = foreign?.rate ? "pending" : formData.status;
+
+  const refund = useRefundSuggestion(open && !isHmrcPayment ? {
+    id: transaction?.id, type: formData.type, payee: formData.payee.trim() || null, notes: formData.notes.trim() || null,
+    amount: Number(homeAmount) || 0, date: formData.date,
+  } : null);
+  const refundCopy = formData.type === "giving" || isHmrcPayment ? null : REFUND_COPY[formData.type];
 
   const todayDate = localDateString();
   const yesterdayDate = localDateOffsetString(-1);
@@ -218,6 +232,7 @@ export function TransactionForm({
         grossIncomeAmount: transaction.gross_income_amount?.toString() ?? "",
         date: transaction.date,
         type: transaction.type,
+        isRefund: transaction.is_refund,
         accountId: transaction.account_id ?? NO_ACCOUNT,
         status: transaction.status,
         assignedToUserId: transaction.assigned_to_user_id ?? NO_REVIEWER,
@@ -243,6 +258,7 @@ export function TransactionForm({
       grossIncomeAmount: "",
       date: localDateString(),
       type: defaultType,
+      isRefund: false,
       accountId: NO_ACCOUNT,
       status: "cleared",
       assignedToUserId: NO_REVIEWER,
@@ -261,9 +277,17 @@ export function TransactionForm({
   }, [open, transaction, defaultType, defaultMode]);
 
   const filteredCategories = useMemo(
-    () => (categories ?? []).filter((cat) => cat.type === formData.type),
-    [categories, formData.type],
+    () => (categories ?? []).filter((cat) => cat.type === countedType),
+    [categories, countedType],
   );
+  const refundType = countsAs({ type: formData.type, isRefund: true });
+  // Imported payments can hold a category nobody has set up, which a new payment cannot use.
+  const refundSuggestion = refund?.suggestion && {
+    ...refund.suggestion,
+    category: transaction || categories?.some((cat) => cat.type === refundType && cat.name === refund.suggestion!.category)
+      ? refund.suggestion.category : null,
+  };
+  const showRefundHint = refundSuggestion && !(isRefund && (!refundSuggestion.category || refundSuggestion.category === formData.category));
   const quickCategories = useMemo(
     () => filteredCategories.slice(0, QUICK_CATEGORY_LIMIT),
     [filteredCategories],
@@ -291,6 +315,7 @@ export function TransactionForm({
         vat: UNCHECKED_VAT,
         date: data.date || prev.date,
         type: "expense",
+        isRefund: false,
         place: prev.type === "expense" ? prev.place : { ...prev.place, costId: null },
         category: scannedCategory?.name ??
           (prev.type === "expense" && expenseCategories.some((cat) => cat.name === prev.category) ? prev.category : ""),
@@ -354,11 +379,12 @@ export function TransactionForm({
               feeAmount: foreign.fee ? Number(foreign.fee) : null,
             }
           : transaction?.original_currency && { originalCurrency: null, originalAmount: null, feeAmount: null }),
-        ...(formData.type === "income" && !isHmrcPayment && {
+        ...(formData.type === "income" && !isRefund && !isHmrcPayment && {
           grossIncomeAmount: formData.grossIncomeAmount ? Number(formData.grossIncomeAmount) : null,
         }),
         date: formData.date,
         type: formData.type,
+        isRefund,
         accountId: formData.accountId === NO_ACCOUNT ? null : formData.accountId,
         status,
         ...(transaction && { needsReview: false }),
@@ -492,6 +518,7 @@ export function TransactionForm({
                           return {
                             ...prev,
                             type: option.value,
+                            isRefund: false,
                             foreign: prev.foreign && option.value === "income"
                               ? { ...prev.foreign, fee: "" }
                               : prev.foreign,
@@ -615,7 +642,38 @@ export function TransactionForm({
               />
             )}
 
-            {formData.type === "income" && !isHmrcPayment && (
+            {refundCopy && (
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-border/60 p-3">
+                <div className="space-y-1">
+                  <Label htmlFor="is-refund">{refundCopy.label}</Label>
+                  <p id="is-refund-effect" className="text-xs text-muted-foreground">
+                    {refundCopy.effect}
+                    {isRefund && !transaction?.is_refund && refund && refund.set_aside > 0 &&
+                      ` ${formatCurrency(refund.set_aside, homeCurrency)} was set aside for giving from this, and goes back.`}
+                  </p>
+                </div>
+                <Switch
+                  id="is-refund"
+                  aria-describedby="is-refund-effect"
+                  className="mt-0.5"
+                  checked={isRefund}
+                  onCheckedChange={(checked) => setFormData((prev) => ({
+                    ...prev,
+                    isRefund: checked,
+                    category: transaction && checked === transaction.is_refund ? transaction.category : "",
+                  }))}
+                />
+              </div>
+            )}
+            {showRefundHint && (
+              <RefundHint
+                suggestion={refundSuggestion}
+                ask={!isRefund}
+                onUse={(category) => setFormData((prev) => ({ ...prev, isRefund: true, category }))}
+              />
+            )}
+
+            {formData.type === "income" && !isRefund && !isHmrcPayment && (
               <details open={formData.grossIncomeAmount ? true : undefined} className="text-sm">
                 <summary className="cursor-pointer text-muted-foreground">Gross income for stewardship (optional)</summary>
                 <div className="mt-2 space-y-1.5">
@@ -638,7 +696,7 @@ export function TransactionForm({
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="category">Category</Label>
+              <Label htmlFor="category">{isRefund && refundCopy ? refundCopy.category : "Category"}</Label>
               {quickCategories.length > 0 && (
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick categories">
                   {quickCategories.map((cat) => {

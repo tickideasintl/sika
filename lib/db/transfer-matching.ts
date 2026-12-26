@@ -1,5 +1,6 @@
 import { and, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { toMinorUnits } from "@sika/core/money";
+import { countsAs } from "@sika/core/refunds";
 import { db } from "@/db/client";
 import {
   accountTransfers,
@@ -691,7 +692,7 @@ async function applyMatch(
     ...(clears && { status: "cleared" as const }),
     updatedAt: new Date(),
   }).where(eq(transactions.id, transaction.id)).returning();
-  if (updated.type === "income" && (clears || date !== transaction.date)) {
+  if (countsAs(updated) === "income" && (clears || date !== transaction.date)) {
     await syncIncomeAllocation(tx, updated, "adjustment", "Income matched to a bank file");
   }
   await settleInvoices();

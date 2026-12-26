@@ -1,0 +1,2 @@
+ALTER TABLE "transactions" ADD COLUMN "is_refund" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "transactions" ADD CONSTRAINT "chk_transactions_refund" CHECK (not "transactions"."is_refund" or ("transactions"."type" <> 'giving' and not "transactions"."vat_settlement"));

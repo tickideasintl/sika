@@ -1005,6 +1005,9 @@ export const transactions = pgTable(
     vatAmount: decimal("vat_amount", { precision: 10, scale: 2 }),
     // A payment to or from HMRC for VAT, so all of it is VAT.
     vatSettlement: boolean("vat_settlement").notNull().default(false),
+    // Someone said this undoes money that moved the other way. `type` stays the way it
+    // moved, and @sika/core/refunds says how it counts.
+    isRefund: boolean("is_refund").notNull().default(false),
     status: transactionStatusEnum("status").notNull().default("cleared"),
     needsReview: boolean("needs_review").notNull().default(false),
     assignedToUserId: text("assigned_to_user_id").references(() => users.id, {
@@ -1084,6 +1087,10 @@ export const transactions = pgTable(
     check(
       "chk_transactions_vat_settlement",
       sql`not ${t.vatSettlement} or (${t.vatAmount} is not null and ${t.vatAmount} = ${t.amount} and ${t.clientId} is null and ${t.projectId} is null)`,
+    ),
+    check(
+      "chk_transactions_refund",
+      sql`not ${t.isRefund} or (${t.type} <> 'giving' and not ${t.vatSettlement})`,
     ),
     // The client comes from the project. A cost tagged to a client would also
     // count as money they owe back, and print on their statement.

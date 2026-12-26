@@ -141,7 +141,8 @@ export function PaymentDialog({
     (cost || income ? plannedPaymentVat(project, profit, costId) : { choice: "none" as const, own: "" });
 
   // ─── The invoices it is for, which then set its VAT ────────────────────────
-  const unpaid = books && tab !== "later" && !currency && !picked?.original_currency
+  // A refund can only be on a credit note, which is matched on the VAT page.
+  const unpaid = books && tab !== "later" && !currency && !picked?.original_currency && !(have && picked?.is_refund)
     ? unpaidInvoices(books.invoices, { projectId: project.id, direction: income ? "sent" : "received", costId })
       // It can be on an invoice only once. Its amount there is changed on the VAT page.
       .filter(({ invoice }) => !have || !invoice.payments.some(({ id }) => id === picked?.id))
@@ -162,6 +163,7 @@ export function PaymentDialog({
         fee_amount: whole?.fee_amount ?? (have ? picked!.fee_amount : null),
         vat_amount: whole ? whole.vat_amount : have ? picked!.vat_amount : null,
         date: paidOn, payee, category, client_id: null, client_name: null, project_id: project.id, project_cost_id: costId,
+        is_refund: have ? picked!.is_refund : false,
       }, forInvoices.map(({ invoice, amount }) => ({
         invoiceId: invoice.id, amount: amount === null ? undefined : typedPence(amount),
       })), books.invoices)
@@ -244,6 +246,7 @@ export function PaymentDialog({
       fee_amount: fee || null,
       vat_amount: vatOn ? checkedVat.vatAmount : null, vat_settlement: false,
       date: draft.date, payee, category, notes: null, status: have ? "cleared" : status,
+      is_refund: have ? picked!.is_refund : false,
     };
     const next: ApiProject = {
       ...project,

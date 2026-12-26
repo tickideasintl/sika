@@ -7,6 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import { withRefundMark } from "./borrowed-columns.fixture";
 
 // Upgrades a database of its own, so the reports can be read on both sides of the
 // migration. The services bind to DATABASE_URL on import, so they load after it
@@ -86,7 +87,7 @@ describe(
           transactions: (await client.query("select * from transactions")).rows,
         });
         const transfers = async () => (await client.query("select * from account_transfers")).rows;
-        const [before, transfersBefore] = [await read(), await transfers()];
+        const [before, transfersBefore] = [await withRefundMark(client, read), await transfers()];
         assert.equal("from_import_fingerprint" in transfersBefore[0], false);
 
         await migrate(drizzle(client), { migrationsFolder: migrations });

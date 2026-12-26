@@ -62,6 +62,25 @@ export function buildMonthlySeries(
   return series;
 }
 
+export interface CategoryTotal {
+  name: string;
+  value: number;
+}
+
+/**
+ * The largest categories, then every one that refunds took below zero, so none is hidden
+ * at the end of a long list. A share is of the categories above zero: one below zero has
+ * no part of the whole, and would push the others past 100%.
+ */
+export function categoryBreakdown(categories: readonly CategoryTotal[], limit = 5) {
+  const above = categories.filter(({ value }) => value > 0);
+  const total = above.reduce((sum, { value }) => sum + value, 0);
+  return {
+    largest: above.slice(0, limit).map((row) => ({ ...row, share: Math.round((row.value / total) * 100) })),
+    belowZero: categories.filter(({ value }) => value < 0),
+  };
+}
+
 /**
  * Spending per month of the reported period, counting only the part since the
  * user's first record. Months run from the start day, so a trailing twelve

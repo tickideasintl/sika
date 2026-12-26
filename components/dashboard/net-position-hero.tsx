@@ -10,6 +10,7 @@ import {
   type NetPositionTotals,
 } from "@/lib/net-position";
 import { registerHref } from "@/lib/dashboard-period";
+import { belowZeroNote } from "@/lib/refund-copy";
 import type { TransactionType } from "@/types";
 
 interface NetPositionHeroProps {
@@ -54,7 +55,7 @@ export function NetPositionHero({
       label: "Income",
       value: totals?.totalIncome,
       type: "income",
-      note: unavailable ? "Unavailable" : periodLabel,
+      note: unavailable ? "Unavailable" : belowZeroNote("income", totals.totalIncome) ?? periodLabel,
       href: registerHref({ type: "income", startDate, endDate }),
     },
     {
@@ -63,9 +64,9 @@ export function NetPositionHero({
       type: "expense",
       note: unavailable
         ? "Unavailable"
-        : split?.hasIncome
+        : belowZeroNote("expense", totals.totalExpenses) ?? (split?.hasIncome
           ? `${Math.round(split.spentPct)}% of income`
-          : "No income to compare",
+          : "No income to compare"),
       href: registerHref({ type: "expense", startDate, endDate }),
     },
     {
@@ -81,6 +82,8 @@ export function NetPositionHero({
     },
   ];
 
+  const nothingMoved = !totals || (totals.totalIncome === 0 && totals.totalExpenses === 0 && totals.totalGivings === 0);
+  const emptyLabel = nothingMoved ? "No income, spending, or giving in this window" : "Only refunds in this window";
   const barLabel = unavailable
     ? "Totals unavailable"
     : split?.barMode === "income-share"
@@ -89,7 +92,7 @@ export function NetPositionHero({
         )} percent, kept ${Math.round(split.keptPct)} percent of income`
       : split?.barMode === "outflow-share" && totals
         ? `${formatCurrency(totals.totalExpenses)} spent, ${formatCurrency(totals.totalGivings)} given, no income in this window`
-        : "No money moved in this window";
+        : nothingMoved ? "No money moved in this window" : emptyLabel;
 
   const ink = deficit ? "text-hero-debt-ink" : "text-hero-ink";
   const muted = deficit ? "text-hero-debt-muted" : "text-hero-muted";
@@ -175,7 +178,7 @@ export function NetPositionHero({
                 />
               </>
             ) : (
-              <span>No income, spending, or giving in this window</span>
+              <span>{emptyLabel}</span>
             )}
           </div>
         </div>

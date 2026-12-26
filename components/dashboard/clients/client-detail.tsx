@@ -20,7 +20,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useVatStartDate } from "@/hooks/use-vat";
 import type { ApiClient, ApiClientCredit, ApiClientService, ApiProjectSummary, TransactionType } from "@/types";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
-import { formatSignedAmount, moneyTypeTone } from "@/lib/money-type";
+import { formatSignedAmount, paymentTone } from "@/lib/money-type";
 import { addsVatToCost } from "@/lib/rebill";
 import { PROJECT_STATUS_LABELS } from "@/lib/project-text";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ interface ClientActivity {
   whole_amount: number;
   date: string;
   type: TransactionType;
+  is_refund: boolean;
   category: string;
   notes: string | null;
 }
@@ -531,7 +532,10 @@ export function ClientDetail({ clientId }: { clientId: string }) {
                   className="flex items-center justify-between gap-4 px-5 py-3.5 sm:px-6"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-[13px] font-medium">{row.category}</p>
+                    <p className="truncate text-[13px] font-medium">
+                      {row.category}
+                      {row.is_refund && <span className="ml-2 text-xs font-normal text-muted-foreground">Refund</span>}
+                    </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {formatDate(row.date)}
                       {row.amount < row.whole_amount && ` · part of a ${formatCurrency(row.whole_amount)} payment`}
@@ -541,7 +545,7 @@ export function ClientDetail({ clientId }: { clientId: string }) {
                   <p
                     className={cn(
                       "flex-none text-[13px] font-semibold tabular-nums",
-                      moneyTypeTone(row.type).text,
+                      paymentTone(row).text,
                     )}
                   >
                     {formatSignedAmount(row.type, row.amount)}

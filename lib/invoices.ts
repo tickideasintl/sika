@@ -100,13 +100,14 @@ export const payable = (payment: Pick<ApiInvoicePayment, "amount" | "fee_amount"
   toMinorUnits(payment.amount) - toMinorUnits(payment.fee_amount ?? 0);
 
 export const vatPayment = (
-  payment: Pick<ApiInvoicePayment, "id" | "type" | "amount" | "fee_amount" | "vat_amount" | "date">,
+  payment: Pick<ApiInvoicePayment, "id" | "type" | "amount" | "fee_amount" | "vat_amount" | "date"> & Partial<Pick<ApiInvoicePayment, "is_refund">>,
 ): VatPayment => ({
   id: payment.id,
   type: payment.type === "income" ? "income" : "expense",
   amount: payable(payment),
   vat: payment.vat_amount === null ? null : toMinorUnits(payment.vat_amount),
   date: payment.date,
+  isRefund: payment.is_refund,
 });
 
 /**
@@ -431,7 +432,7 @@ export function projectWithPayments(
           fee_amount: payment.fee_amount === null ? null : fromMinorUnits(part.fee),
           vat_amount: part.vat === null ? null : fromMinorUnits(part.vat),
           vat_settlement: false, date: payment.date, payee: payment.payee, category: payment.category,
-          notes: was?.notes ?? null, status: was?.status ?? "cleared",
+          notes: was?.notes ?? null, status: was?.status ?? "cleared", is_refund: payment.is_refund,
         };
       });
   });
@@ -514,6 +515,7 @@ const likeliest = (open: OpenInvoice[], amount: number): OpenInvoice | undefined
 /** Whether a payment could be on it. Many credit notes never have a refund, so one has to be for exactly what is left. */
 const couldTake = ({ invoice, left }: OpenInvoice, payment: ApiInvoicePayment, spare: number) =>
   invoicePaymentType(invoice) === payment.type
+    && (invoice.credits_invoice_id !== null || !payment.is_refund)
     && !invoice.payments.some(({ id }) => id === payment.id)
     && (invoice.credits_invoice_id === null || left === spare);
 
@@ -622,7 +624,7 @@ export function vatNotCounted(projects: readonly ApiProject[], invoices: readonl
 export function describePiece(
   piece: VatPiece,
   invoices: ReadonlyMap<string, ApiInvoice>,
-  payments: ReadonlyMap<string, Pick<ApiInvoicePayment, "payee" | "category">>,
+  payments: ReadonlyMap<string, Pick<ApiInvoicePayment, "payee" | "category" | "is_refund">>,
 ): ApiVatPiece {
   const invoice = piece.invoiceId === null ? null : invoices.get(piece.invoiceId)!;
   const payment = piece.paymentId === null ? null : payments.get(piece.paymentId)!;
@@ -633,6 +635,7 @@ export function describePiece(
     name: invoice?.party ?? (payment!.payee || payment!.category),
     invoice_id: invoice?.id ?? null,
     invoice_number: invoice?.number ?? null,
+    is_refund: payment?.is_refund ?? false,
     other_day: invoice !== null && payment === null && vatDateOf(invoice) !== invoice.issue_date,
   };
 }

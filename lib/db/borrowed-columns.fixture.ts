@@ -1,6 +1,19 @@
 import type pg from "pg";
 
 /**
+ * Every total reads the refund mark, which a database from before migration 0059 does not
+ * have. It borrows the column while the figures are read, with nothing marked.
+ */
+export async function withRefundMark<Result>(client: pg.Client, read: () => Promise<Result>): Promise<Result> {
+  await client.query("alter table transactions add column is_refund boolean not null default false");
+  try {
+    return await read();
+  } finally {
+    await client.query("alter table transactions drop column is_refund");
+  }
+}
+
+/**
  * Client totals read the VAT choice on billed costs, which a database from before
  * migration 0056 does not have, the invoices from 0055 with what 0057 and 0058 add to them, and
  * the projects from 0053. It borrows empty columns and tables while the figures are read, and gives them back before anything is compared or
@@ -33,7 +46,7 @@ export async function withBilledCostVat<Result>(client: pg.Client, read: () => P
       add column project_cost_id text, add column client_id text, add column needs_check boolean not null default false
   `);
   try {
-    return await read();
+    return await withRefundMark(client, read);
   } finally {
     await client.query("alter table invoices drop column billed_costs_amount");
     await client.query(`
