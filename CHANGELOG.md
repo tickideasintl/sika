@@ -4,6 +4,10 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### Debts
+
+- **Import Capital on Tap statements** with spending across all cards, fees, and payments shown separately from points and other credits
+
 ### Refunds
 
 - **You can mark a payment as a refund.** Money back on something you bought lowers spending
