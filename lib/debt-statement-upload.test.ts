@@ -6,12 +6,25 @@ function pdfFile(lines: string[]) {
   const stream = lines.length
     ? `BT /F1 12 Tf 50 700 Td 14 TL ${lines.map((line) => `(${line}) Tj T*`).join(" ")} ET`
     : "";
+  // Map the synthetic font's ligature slot to U+0000, as in some statement PDFs.
+  const cmap = `begincmap
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+1 beginbfrange
+<20> <7D> <0020>
+endbfrange
+1 beginbfchar
+<7E> <0000>
+endbfchar
+endcmap`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    `<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`,
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = objects.map((object, index) => {
@@ -20,7 +33,7 @@ function pdfFile(lines: string[]) {
     return String(offset).padStart(10, "0");
   });
   const startXref = pdf.length;
-  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.map((offset) => `${offset} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${startXref}\n%%EOF\n`;
+  pdf += `xref\n0 7\n0000000000 65535 f \n${offsets.map((offset) => `${offset} 00000 n \n`).join("")}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${startXref}\n%%EOF\n`;
   return new File([pdf], "statement.pdf", { type: "application/pdf" });
 }
 
@@ -93,4 +106,30 @@ Amounts in euros are converted at our exchange rate`, "GBP");
       assert.equal((await upload(statement(balance), "GBP")).fields.openingBalance, undefined, balance);
     }
   });
+});
+
+it("accepts unmapped ligatures in the small print of a PDF", async () => {
+  const result = await previewDebtStatementFile(pdfFile([
+    "Statement period: 4 Jul - 3 Aug 2026",
+    "Previous balance: GBP 150.00",
+    "New balance: GBP 178.00",
+    "registered of~ce in the ~rst billing period",
+  ]));
+  assert.equal(result.fields.closingBalance, 178);
+});
+
+it("skips damaged PDF fields without joining digits or reaching past an unreadable line", async () => {
+  const { fields } = await previewDebtStatementFile(pdfFile([
+    "Opening balance: GBP 1~50.00",
+    "New balance", "GBP 178.00~", "GBP 999.00",
+    "Fees~ charged: GBP 5.00",
+    "Interest charged: GBP 2.00",
+  ]));
+  assert.deepEqual(fields, { interestCharged: 2 });
+});
+
+it("still refuses NULs in text and CSV uploads", async () => {
+  for (const name of ["statement.txt", "statement.csv"]) {
+    await assert.rejects(previewDebtStatementFile(new File(["Opening balance: GBP 150.00\nregistered of\0ce"], name)), /readable statement/);
+  }
 });

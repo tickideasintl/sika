@@ -1,4 +1,5 @@
 import { MAX_INTEREST_BUCKETS, sumInterestBreakdown, type InterestBucket } from "@/lib/debt-interest";
+import { toCents } from "@/lib/debt-statement-payments";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { checkCurrencies, currencyBesideAmount, currencyDeclared, type CurrencyCheck } from "@/lib/file-currency";
 import { parseCsvLine } from "@/lib/transaction-import";
@@ -234,8 +235,56 @@ function readAprs(lines: string[]) {
   return { aprs: [...aprs], interestBreakdown, interestCredits, interestForecast };
 }
 
+// Capital on Tap prints every component, including zeroes. Leave an aggregate
+// unread if a component is damaged instead of silently reporting a partial sum.
+function readAccountActivity(lines: string[], fields: DebtStatementImportPreview["fields"]) {
+  function cents(label: string) {
+    let result: number | undefined;
+    labelValue(lines, [label], (value) => { result ??= readMoney(value); });
+    return result == null ? undefined : toCents(result);
+  }
+
+  const spend = cents("card spend");
+  const transfers = cents("transfers & atms");
+  if (spend != null && transfers != null && spend + transfers >= 0) {
+    fields.newSpending = (spend + transfers) / 100;
+  }
+
+  const payments = [
+    "direct debit", "debit card", "instant bank transfer", "manual bank transfer",
+    "smart repay", "savings to credit transfer", "other repayment",
+  ].map(cents);
+  if (payments.every((payment) => payment != null)) {
+    fields.payments = Math.abs(payments.reduce((sum, value) => sum + value, 0)) / 100;
+  }
+
+  const points = cents("point redemption");
+  const adjustment = cents("adjustments");
+  const fees = cents("other charges \\(fee\\)");
+  if (adjustment == null) return;
+  if (points != null) {
+    fields.credits = (Math.abs(points) + Math.max(0, -adjustment)) / 100;
+  }
+  // Debit adjustments increase the balance, like other charges.
+  if (fees != null && fees >= 0) {
+    fields.feesCharged = (fees + Math.max(0, adjustment)) / 100;
+  }
+}
+
 export function parseDebtStatement(text: string, currency: string = DEFAULT_CURRENCY): DebtStatementImportPreview {
-  const { lines, multipleRecords } = normalizeLines(text);
+  const { lines: normalized, multipleRecords } = normalizeLines(text);
+  // Unmapped PDF glyphs can split a label, sign or number. Keep the row
+  // in place so a label above it cannot pick up the next unrelated value.
+  const readable = normalized.map((line) => line.includes("\0") ? "" : line);
+  const hasAccountActivity = readable.some((line) => /^capital on tap points accrued/i.test(line)) ||
+    (readable.some((line) => /^spending activity$/i.test(line)) &&
+      readable.some((line) => /^repayment activity$/i.test(line)));
+  // Rewards dates, individual cardholder totals and monthly rate examples
+  // below the account summary aren't statement figures.
+  const summaryEnd = hasAccountActivity ? readable.findIndex((line) =>
+    /^(?:rewards plan|annual fee|payment date|account statement|expense statement for)\b/i.test(line),
+  ) : -1;
+  const lines = summaryEnd < 0 ? readable : readable.slice(0, summaryEnd);
   const fields: DebtStatementImportPreview["fields"] = {};
   const ends = new Set<string>();
 
@@ -250,14 +299,16 @@ export function parseDebtStatement(text: string, currency: string = DEFAULT_CURR
   }
 
   const year = fields.statementDate ? Number(fields.statementDate.slice(0, 4)) : undefined;
-  for (const [index, line] of lines.entries()) {
+  for (const [index, line] of readable.entries()) {
     const label = rangeLabel.exec(line);
-    const value = (label ? line.slice(label[0].length) || lines[index + 1] : line) ?? "";
+    const value = (label ? line.slice(label[0].length) || readable[index + 1] : line) ?? "";
     const range = readRange(value.replace(/^from\s+/i, ""), year);
     if (!range) continue;
-    fields.periodStart ??= range[0];
-    fields.periodEnd ??= range[1];
     ends.add(range[1]);
+    if (index < lines.length) {
+      fields.periodStart ??= range[0];
+      fields.periodEnd ??= range[1];
+    }
   }
   const end = fields.periodEnd ?? fields.statementDate;
   if (!fields.periodStart && end) {
@@ -272,6 +323,7 @@ export function parseDebtStatement(text: string, currency: string = DEFAULT_CURR
     });
   }
   for (const key of Object.keys(amountLabels) as AmountField[]) {
+    if (hasAccountActivity && key === "newSpending") continue;
     labelValue(lines, amountLabels[key], (value) => {
       if (key === "newSpending" && value.search(percentage) >= 0 && !annotatedAmount.test(value)) return;
       const amount = readMoney(value);
@@ -281,6 +333,7 @@ export function parseDebtStatement(text: string, currency: string = DEFAULT_CURR
       else if (amount >= 0) fields[key] ??= amount;
     });
   }
+  if (hasAccountActivity) readAccountActivity(lines, fields);
   const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
   if (fields.interestCharged == null && !interestBreakdown.length) {
     const postedInterest = readPostedInterest(lines);
@@ -303,5 +356,5 @@ export function parseDebtStatement(text: string, currency: string = DEFAULT_CURR
   const confidence = fields.periodStart && fields.periodEnd && fields.openingBalance != null &&
     fields.closingBalance != null ? "high" : Object.keys(fields).length || aprs.length ? "partial" : "none";
 
-  return { fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1, currency: checkCurrencies(statedCurrencies(lines), currency) };
+  return { fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1, currency: checkCurrencies(statedCurrencies(normalized), currency) };
 }

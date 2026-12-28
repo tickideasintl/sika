@@ -184,7 +184,9 @@ export function StatementDialog({
   const set = (patch: Partial<typeof form>) => setForm((prev) => ({ ...prev, ...patch }));
   const editedSingleTotals = useRef<Partial<Record<"interestCharged" | "balanceSubjectToInterest", boolean>>>({});
   const duplicate = Boolean(imported && existingPeriodEnds.includes(form.periodEnd));
+  const canUsePeriodEnd = Boolean(imported && !extracted?.statementDate);
   const missing = imported?.missing.filter((field) => {
+    if (field === "statementDate") return false;
     if (field === "creditLimit") return isRevolving && extracted?.monthlySpendLimit == null;
     if (field === "apr") return !imported.interestForecast.length;
     if (field === "newSpending" || field === "minimumPayment") return isRevolving;
@@ -288,7 +290,7 @@ export function StatementDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (duplicate) return;
-    if (!form.statementDate) {
+    if (!form.statementDate && !canUsePeriodEnd) {
       setShowMore(true);
       toast({ title: "Statement date is required", variant: "destructive" });
       return;
@@ -338,7 +340,7 @@ export function StatementDialog({
         body: JSON.stringify({
           periodStart: form.periodStart,
           periodEnd: form.periodEnd,
-          statementDate: form.statementDate,
+          statementDate: form.statementDate || form.periodEnd,
           dueDate: form.dueDate || null,
           openingBalance: opening,
           closingBalance: closing,
@@ -396,11 +398,20 @@ export function StatementDialog({
               <strong className="font-semibold">{currencyLabel(currency)}</strong>.
             </p>
           )}
-          {Boolean(missing?.length) && (
-            <p className="rounded-xl border border-border/70 bg-sunken p-3 text-[12.5px] text-muted-foreground">
-              <span className="font-medium text-foreground">Not found: </span>
-              {missing?.map((field) => importFieldLabels[field]).join(", ")}.
-            </p>
+          {(canUsePeriodEnd || Boolean(missing?.length)) && (
+            <div className="space-y-1 rounded-xl border border-border/70 bg-sunken p-3 text-[12.5px] text-muted-foreground">
+              {canUsePeriodEnd && (
+                <p className="text-foreground">
+                  No statement date found. Leave it blank to use the period end.
+                </p>
+              )}
+              {Boolean(missing?.length) && (
+                <p>
+                  Not found: {missing?.map((field) => importFieldLabels[field]).join(", ")}.
+                  {missing?.includes("apr") && " You can save without an APR."}
+                </p>
+              )}
+            </div>
           )}
           {duplicate && (
             <p role="alert" className="rounded-xl border border-border/70 bg-sunken p-3 text-[12.5px] text-obligation">
@@ -732,7 +743,9 @@ export function StatementDialog({
             <div className="space-y-1.5 rounded-2xl border border-border/70 bg-sunken p-4">
               {preview.rate ? (
                 <p className="text-[12.5px] tabular-nums">
-                  <span className="text-muted-foreground">Rate this period </span>
+                  <span className="text-muted-foreground">
+                    {preview.rate.estimated ? "Estimated rate" : "Rate this period"}{" "}
+                  </span>
                   <span className="font-semibold">
                     {preview.rate.periodRatePercent.toFixed(2)}%
                   </span>
@@ -740,7 +753,6 @@ export function StatementDialog({
                     {" "}
                     over {preview.rate.periodDays} days ·{" "}
                     {preview.rate.annualisedPercent.toFixed(1)}% a year
-                    {preview.rate.estimated && " (est.)"}
                   </span>
                 </p>
               ) : (
@@ -758,7 +770,9 @@ export function StatementDialog({
               {preview.printed && (
                 <>
                   <p className="text-[12.5px] tabular-nums text-muted-foreground">
-                    {formatCurrency(preview.printed.printedTotal)} in payments and credits from the statement
+                    {extracted?.payments != null && extracted.credits != null && extracted.paymentsAndCredits == null
+                      ? `${formatCurrency(extracted.payments)} in payments and ${formatCurrency(extracted.credits)} in credits from the statement`
+                      : `${formatCurrency(preview.printed.printedTotal)} in payments and credits from the statement`}
                   </p>
                   {preview.printed.residual === 0 ? (
                     <p className="text-[12.5px] text-muted-foreground">
@@ -844,8 +858,11 @@ export function StatementDialog({
                     type="date"
                     value={form.statementDate}
                     onChange={(e) => set({ statementDate: e.target.value })}
-                    required
+                    required={!canUsePeriodEnd}
                   />
+                  {canUsePeriodEnd && !form.statementDate && (
+                    <p className="text-[11.5px] text-muted-foreground">Leave blank to use the period end.</p>
+                  )}
                 </div>
               </div>
 

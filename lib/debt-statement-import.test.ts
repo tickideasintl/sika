@@ -312,3 +312,142 @@ describe("debt statement import", () => {
     assert.ok(result.missing.includes("interestCharged"));
   });
 });
+
+const capitalOnTap = `Statement Summary
+04 September 2026 - 03 October 2026
+EXAMPLE TRADING LTD
+Capital on Tap Points Accrued
+This month: 640 points
+Points balance: 1200 points
+Selected Repayment Option
+Minimum
+(See Repayment Options)
+Repayment Details
+Minimum Amount Due: £151.95
+Due Date
+09 October 2026
+Opening Balance
+£1,200.50
+Spending Activity
++£724.00
+Card Spend: £640.25
+Transfers & ATMs: £50.00
+Interest: £21.75
+Other Charges (Fee): £12.00
+Repayment Activity
+-£405.00
+Direct Debit: -£100.00
+Debit Card: £0.00
+Instant Bank Transfer: £0.00
+Manual Bank Transfer: -£300.00
+Smart Repay: £0.00
+Point Redemption: -£5.00
+Savings to Credit Transfer: £0.00
+Adjustments: £0.00
+Other Repayment: £0.00
+Closing Balance
+£1,519.50
+Rewards Plan
+Free
+Annual Fee
+£0.00
+Plan Starts
+05/09/2026
+Payment Date
+04/09/2026
+Account Statement
+Authorised Date Cleared Date Type Card Description Amount (£) Balance (£)
+- 04/09/2026 - - Opening Balance - 1200.50
+03/09/2026 04/09/2026 Card Example Shop - London 400.25 1600.75
+- 10/09/2026 DD - Direct Debit -100.00 1500.75
+- 03/10/2026 Interest - Interest Charge (04/09/2026 - 03/10/2026) 21.75 ...
+- 03/10/2026 - - Closing Balance - 1519.50
+Monthly interest on card purchase balances was 3.74% and monthly interest on ATM withdrawal and cash transfer balances was 3.74%.
+Expense Statement for First Person
+Authorised Date Cleared Date Type Description Amount(£)
+03/09/2026 04/09/2026 Card Example Shop - London 400.25
+TOTAL SPEND 400.25(c) Copyright 2026.
+Expense Statement for Second Person
+TOTAL SPEND 240.00(c) Copyright 2026.`;
+
+describe("Capital on Tap account summary", () => {
+  it("uses account activity across both cardholders and separates repayments from points", () => {
+    const { fields, aprs } = parseDebtStatement(capitalOnTap);
+    assert.deepEqual(fields, {
+      periodStart: "2026-09-04", periodEnd: "2026-10-03", dueDate: "2026-10-09",
+      openingBalance: 1200.5, closingBalance: 1519.5, minimumPayment: 151.95,
+      newSpending: 690.25, interestCharged: 21.75, feesCharged: 12, payments: 400, credits: 5,
+    });
+    assert.deepEqual(aprs, []);
+    assertBalances(fields);
+  });
+
+  function assertBalances(fields: ReturnType<typeof parseDebtStatement>["fields"]) {
+    assert.equal(getImportedStatementReconciliation({
+      openingBalance: fields.openingBalance!, closingBalance: fields.closingBalance!,
+      newSpending: fields.newSpending, feesCharged: fields.feesCharged!,
+      interestCharged: fields.interestCharged!, paymentsInPeriod: 0,
+    }, fields)?.residual, 0);
+  }
+
+  it("keeps zero payments separate from a points credit", () => {
+    const { fields } = parseDebtStatement(capitalOnTap
+      .replace("-£100.00", "£0.00").replace("-£300.00", "£0.00")
+      .replace("-£405.00", "-£5.00").replace("£1,519.50", "£1,919.50"));
+    assert.equal(fields.payments, 0);
+    assert.equal(fields.credits, 5);
+    assertBalances(fields);
+  });
+
+  it("includes every payment method once", () => {
+    const { fields } = parseDebtStatement(capitalOnTap
+      .replace(/(Debit Card|Instant Bank Transfer|Smart Repay|Savings to Credit Transfer|Other Repayment): £0.00/g, "$1: -£1.11")
+      .replace("-£405.00", "-£410.55").replace("£1,519.50", "£1,513.95"));
+    assert.equal(fields.payments, 405.55);
+    assert.equal(fields.credits, 5);
+    assertBalances(fields);
+  });
+
+  it("treats credit adjustments as credits and debit adjustments as charges", () => {
+    for (const [adjustment, activity, closing, fees, credits] of [
+      ["-£3.10", "-£408.10", "£1,516.40", 12, 8.1],
+      ["+£3.10", "-£401.90", "£1,522.60", 15.1, 5],
+    ] as const) {
+      const { fields } = parseDebtStatement(capitalOnTap
+        .replace("Adjustments: £0.00", `Adjustments: ${adjustment}`)
+        .replace("-£405.00", activity).replace("£1,519.50", closing));
+      assert.equal(fields.payments, 400);
+      assert.equal(fields.feesCharged, fees);
+      assert.equal(fields.credits, credits);
+      assertBalances(fields);
+    }
+  });
+
+  it("never fills gaps from plan details, cardholder totals or monthly rates", () => {
+    const result = parseDebtStatement(capitalOnTap
+      .replace("Due Date\n09 October 2026", "")
+      .replace("Other Charges (Fee): £12.00", "")
+      .replace("Card Spend: £640.25", "")
+      .concat("\nPurchases 3.74% monthly"));
+    assert.equal(result.fields.dueDate, undefined);
+    assert.equal(result.fields.feesCharged, undefined);
+    assert.equal(result.fields.newSpending, undefined);
+    assert.deepEqual(result.aprs, []);
+  });
+
+  it("leaves an affected total unread if a label or amount contains an unmapped glyph", () => {
+    for (const [text, field] of [
+      ["Card Spend", "newSpending"], ["£50.00", "newSpending"],
+      ["Direct Debit", "payments"], ["300.00", "payments"],
+      ["Point Redemption", "credits"], ["£12.00", "feesCharged"],
+      ["£1,519.50", "closingBalance"], ["09 October", "dueDate"],
+      ["03 October", "periodEnd"],
+    ] as const) {
+      for (const damaged of [`\0${text}`, `${text}\0`, `${text.slice(0, 2)}\0${text.slice(2)}`]) {
+        const { fields } = parseDebtStatement(capitalOnTap.replace(text, damaged));
+        assert.equal(fields[field], undefined, damaged);
+        assert.equal(fields.openingBalance, 1200.5);
+      }
+    }
+  });
+});

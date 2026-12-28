@@ -53,7 +53,7 @@ export async function previewDebtStatementFile(file: FormDataEntryValue | null, 
       ? "This PDF does not contain selectable text. For scanned statements, enter the statement manually."
       : "This statement file does not contain any text.");
   }
-  if (text.length > MAX_TEXT_LENGTH || text.includes("\0")) {
+  if (text.length > MAX_TEXT_LENGTH || (!isPdf && text.includes("\0"))) {
     throw new DebtStatementUploadError("Upload a readable statement export for a single billing period.");
   }
 
