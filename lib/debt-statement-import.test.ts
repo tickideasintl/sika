@@ -451,3 +451,31 @@ describe("Capital on Tap account summary", () => {
     }
   });
 });
+
+it("nets returned debits against payments without turning a net return into a payment", () => {
+  const returned = capitalOnTap.replace("-£100.00", "£100.00");
+  assert.equal(parseDebtStatement(returned).fields.payments, 200);
+  const { fields } = parseDebtStatement(returned.replace("-£300.00", "£0.00"));
+  assert.equal(fields.payments, undefined);
+  assert.equal(fields.credits, 5);
+});
+
+it("does not count a points clawback as a credit", () => {
+  const { fields } = parseDebtStatement(capitalOnTap.replace("-£5.00", "£5.00"));
+  assert.equal(fields.credits, undefined);
+  assert.equal(fields.payments, 400);
+});
+
+it("flags incomplete account repayments for review and keeps the readable component", () => {
+  for (const [label, field, other, amount] of [
+    ["Direct Debit", "payments", "credits", 5],
+    ["Point Redemption", "credits", "payments", 400],
+  ] as const) {
+    const preview = parseDebtStatement(capitalOnTap.replace(label, label + "\0"));
+    assert.equal(preview.incompleteRepayments, true);
+    assert.ok(preview.missing.includes(field));
+    assert.equal(preview.fields[other], amount);
+  }
+  assert.equal(parseDebtStatement(capitalOnTap).incompleteRepayments, false);
+  assert.equal(parseDebtStatement("Payment received: £400.00").incompleteRepayments, false);
+});

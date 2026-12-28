@@ -192,8 +192,10 @@ export function StatementDialog({
     if (field === "newSpending" || field === "minimumPayment") return isRevolving;
     if (field === "principalPaid" || field === "interestPaid") return !isRevolving;
     if (field === "interestCharged" || field === "balanceSubjectToInterest") return !importedTotals || hasInterestCredits;
+    if (field === "payments" || field === "credits") return imported.incompleteRepayments;
+    if (field === "paymentsAndCredits" && imported.incompleteRepayments) return false;
     if (field === "paymentsAndCredits") return extracted?.payments == null && extracted?.credits == null;
-    return field !== "payments" && field !== "credits";
+    return true;
   });
 
   // Optional per-APR split. While it is on, the top-level interest and basis
@@ -279,7 +281,7 @@ export function StatementDialog({
       paid,
       paymentEvidence,
       missingPayment: getReconciledPaymentShortfall(paymentEvidence?.amount ?? null, paid, residual),
-      printed: extracted ? getImportedStatementReconciliation(
+      printed: extracted && !imported?.incompleteRepayments ? getImportedStatementReconciliation(
         { ...reconciliationInput, interestCharged: chargedInterest },
         extracted,
         loan,
@@ -767,6 +769,13 @@ export function StatementDialog({
                 {formatCurrency(preview.paid)} in payments recorded in this period
               </p>
 
+              {imported?.incompleteRepayments && (
+                <p className="text-[12.5px] tabular-nums text-obligation">
+                  {extracted?.payments != null && `Payments found: ${formatCurrency(extracted.payments)}. `}
+                  {extracted?.credits != null && `Credits found: ${formatCurrency(extracted.credits)}. `}
+                  Sika couldn’t check the balance because the repayment details are incomplete.
+                </p>
+              )}
               {preview.printed && (
                 <>
                   <p className="text-[12.5px] tabular-nums text-muted-foreground">
@@ -810,7 +819,7 @@ export function StatementDialog({
                   {formatCurrency(Math.abs(preview.residual))} difference against payments recorded in Sika.
                 </p>
               )}
-              {preview.residualSignificant && preview.printed?.residual !== 0 && (
+              {!imported?.incompleteRepayments && preview.residualSignificant && preview.printed?.residual !== 0 && (
                 <p className="text-[12.5px] tabular-nums text-obligation">
                   {formatCurrency(Math.abs(preview.residual))} unexplained — a refund,
                   cashback, or a fee not entered. Saved either way.

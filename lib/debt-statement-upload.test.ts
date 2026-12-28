@@ -133,3 +133,54 @@ it("still refuses NULs in text and CSV uploads", async () => {
     await assert.rejects(previewDebtStatementFile(new File(["Opening balance: GBP 150.00\nregistered of\0ce"], name)), /readable statement/);
   }
 });
+
+describe("PDF interest figures with unmapped glyphs", () => {
+  const commercial = [
+    "Barclaycard Commercial",
+    "Statement period: 4 Jul - 3 Aug 2026",
+    "Previous balance: GBP 1200.00",
+    "Total of charges and adjustments: GBP 20.00",
+    "New balance: GBP 1220.00",
+    "Balance Value Monthly Rate Estimated Interest",
+    "PURCHASE 1220.00 2.00% 24.40",
+    "03 Aug 2026 PURCHASE *FINANCE CHARGE* 20.00",
+  ];
+
+  it("does not turn next month's estimate into a charge, credit or APR after a damaged heading", async () => {
+    const preview = await previewDebtStatementFile(pdfFile(commercial.map((line) =>
+      line.replace("Estimated", "Es~mated"))));
+    assert.deepEqual(preview.aprs, []);
+    assert.deepEqual(preview.interestBreakdown, []);
+    assert.equal(preview.fields.credits, undefined);
+    assert.ok(preview.fields.interestCharged == null || preview.fields.interestCharged === 20);
+    assert.ok(preview.fields.feesCharged == null || preview.fields.feesCharged === 0);
+  });
+
+  it("does not guess the order of interest and balance columns", async () => {
+    const preview = await previewDebtStatementFile(pdfFile([
+      "Previous balance: GBP 1200.00",
+      "Interest char~ged | APR | Balance subject to interest",
+      "Purchases | GBP 20.00 | 24.90% | GBP 1200.00",
+    ]));
+    assert.deepEqual(preview.interestBreakdown, []);
+    assert.deepEqual(preview.aprs, []);
+  });
+
+  it("never moves missing interest to fees or reports a partial sum of finance charges", async () => {
+    for (const rows of [
+      ["03 Aug 2026 PURCHASE *FIN~ANCE CHARGE* 20.00"],
+      ["02 Aug 2026 PURCHASE *FINANCE CHARGE* 16.~87", "03 Aug 2026 CASH *FINANCE CHARGE* 3.13"],
+      ["Interest charged: GBP 20.0~0"],
+      ["Interest char~ged: GBP 20.00"],
+      ["Purchases | 24.90% | GBP 1000.00 | GBP 16.~87", "Cash | 15.00% | GBP 200.00 | GBP 3.13"],
+    ]) {
+      const { fields, interestBreakdown } = await previewDebtStatementFile(pdfFile([
+        ...commercial.slice(0, 5), ...rows,
+      ]));
+      assert.equal(fields.interestCharged, undefined);
+      assert.equal(fields.feesCharged, undefined);
+      assert.equal(fields.credits, undefined);
+      assert.deepEqual(interestBreakdown, []);
+    }
+  });
+});

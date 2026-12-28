@@ -46,6 +46,7 @@ export type DebtStatementImportPreview = {
   interestBreakdown: InterestBucket[];
   interestCredits: number[];
   interestForecast: InterestForecast[];
+  incompleteRepayments: boolean;
   missing: DebtStatementImportField[];
   confidence: "high" | "partial" | "none";
   multiplePeriods: boolean;
@@ -255,15 +256,17 @@ function readAccountActivity(lines: string[], fields: DebtStatementImportPreview
     "smart repay", "savings to credit transfer", "other repayment",
   ].map(cents);
   if (payments.every((payment) => payment != null)) {
-    fields.payments = Math.abs(payments.reduce((sum, value) => sum + value, 0)) / 100;
+    // Repayments reduce the debt. A returned debit offsets money paid.
+    const paid = payments.reduce((sum, value) => sum - value, 0);
+    if (paid >= 0) fields.payments = paid / 100;
   }
 
   const points = cents("point redemption");
   const adjustment = cents("adjustments");
   const fees = cents("other charges \\(fee\\)");
   if (adjustment == null) return;
-  if (points != null) {
-    fields.credits = (Math.abs(points) + Math.max(0, -adjustment)) / 100;
+  if (points != null && points <= 0) {
+    fields.credits = (Math.max(0, -adjustment) - points) / 100;
   }
   // Debit adjustments increase the balance, like other charges.
   if (fees != null && fees >= 0) {
@@ -334,14 +337,18 @@ export function parseDebtStatement(text: string, currency: string = DEFAULT_CURR
     });
   }
   if (hasAccountActivity) readAccountActivity(lines, fields);
-  const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(lines);
+  // A damaged row may be a forecast heading, a column order or one of
+  // several interest charges. Only trust directly labelled figures in
+  // that case. Even one missing charge can turn interest into inferred fees.
+  const interestLines = lines.includes("") ? [] : lines;
+  const { aprs, interestBreakdown, interestCredits, interestForecast } = readAprs(interestLines);
   if (fields.interestCharged == null && !interestBreakdown.length) {
-    const postedInterest = readPostedInterest(lines);
+    const postedInterest = readPostedInterest(interestLines);
     if (postedInterest != null) fields.interestCharged = postedInterest;
   }
   const interest = fields.interestCharged ?? sumInterestBreakdown(interestBreakdown)?.interestCharged ?? 0;
   const reportedFees = fields.feesCharged ?? 0;
-  labelValue(lines, ["total of charges and adjustments"], (value) => {
+  labelValue(interestLines, ["total of charges and adjustments"], (value) => {
     const amount = readMoney(value);
     if (amount == null) return;
     const remainder = Math.round((amount - interest - reportedFees) * 100) / 100;
@@ -356,5 +363,10 @@ export function parseDebtStatement(text: string, currency: string = DEFAULT_CURR
   const confidence = fields.periodStart && fields.periodEnd && fields.openingBalance != null &&
     fields.closingBalance != null ? "high" : Object.keys(fields).length || aprs.length ? "partial" : "none";
 
-  return { fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence, multiplePeriods: multipleRecords || ends.size > 1, currency: checkCurrencies(statedCurrencies(normalized), currency) };
+  return {
+    fields, aprs, interestBreakdown, interestCredits, interestForecast, missing, confidence,
+    incompleteRepayments: hasAccountActivity && (fields.payments == null || fields.credits == null),
+    multiplePeriods: multipleRecords || ends.size > 1,
+    currency: checkCurrencies(statedCurrencies(normalized), currency),
+  };
 }
