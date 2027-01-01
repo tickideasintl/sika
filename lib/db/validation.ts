@@ -1282,7 +1282,9 @@ export const aiProviderSchema = z.enum([
 
 export const aiProviderSettingsSchema = z.object({
   provider: aiProviderSchema,
-  apiEndpoint: z.string().url("Must be a valid URL").min(1, "API endpoint is required"),
+  apiEndpoint: z.url({
+    error: (issue) => issue.code === "invalid_format" ? "Must be a valid URL" : undefined,
+  }).min(1, "API endpoint is required"),
   apiKey: z.string().min(1, "API key is required").optional(),
   model: z.string().min(1, "Model is required"),
   isEnabled: z.boolean().default(true),
@@ -1290,7 +1292,7 @@ export const aiProviderSettingsSchema = z.object({
 
 export const aiProviderSettingsUpdateSchema = z.object({
   provider: aiProviderSchema.optional(),
-  apiEndpoint: z.string().url().optional(),
+  apiEndpoint: z.url().optional(),
   apiKey: z.string().optional(),
   model: z.string().optional(),
   isEnabled: z.boolean().optional(),

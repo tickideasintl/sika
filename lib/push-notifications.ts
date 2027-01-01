@@ -16,7 +16,7 @@ import {
   releaseDeliveries,
 } from "@/lib/notification-deliveries";
 
-const endpointSchema = z.string().url().max(2048).refine(
+const endpointSchema = z.url().max(2048).refine(
   (value) => new URL(value).protocol === "https:",
   "Push endpoint must use HTTPS",
 );

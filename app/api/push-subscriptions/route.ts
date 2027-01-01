@@ -11,7 +11,7 @@ import {
   unsubscribe,
 } from "@/lib/push-notifications";
 
-const endpointSchema = z.string().url().max(2048);
+const endpointSchema = z.url().max(2048);
 const requestSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("status"), endpoint: endpointSchema.optional() }),
   z.object({
