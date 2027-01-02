@@ -19,6 +19,7 @@ export interface Workspace {
   name: string;
   type: "personal" | "business";
   currency: string;
+  year_end_month: number;
   envelope_budgeting_enabled: boolean;
   /** Null while VAT is off. */
   vat_start_date: string | null;
@@ -44,7 +45,7 @@ interface WorkspaceContextValue {
   updateWorkspace: (
     id: string,
     input: Partial<
-      Pick<Workspace, "name" | "type" | "currency" | "envelope_budgeting_enabled">
+      Pick<Workspace, "name" | "type" | "currency" | "year_end_month" | "envelope_budgeting_enabled">
     >,
   ) => Promise<void>;
 }
@@ -171,7 +172,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     async (
       id: string,
       input: Partial<
-        Pick<Workspace, "name" | "type" | "currency" | "envelope_budgeting_enabled">
+        Pick<Workspace, "name" | "type" | "currency" | "year_end_month" | "envelope_budgeting_enabled">
       >,
     ) => {
       // eslint-disable-next-line no-restricted-syntax -- user-scoped (requireAuth); the target workspace is the path segment, not the header.

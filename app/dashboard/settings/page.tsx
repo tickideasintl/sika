@@ -13,6 +13,7 @@ import { PasswordSettings } from "@/components/dashboard/password-settings";
 import { BudgetVatNote } from "@/components/dashboard/vat/budget-vat-note";
 import { VatSettings } from "@/components/dashboard/vat/vat-settings";
 import { WorkspaceCurrencySettings } from "@/components/dashboard/workspace-currency-settings";
+import { WorkspaceYearSettings } from "@/components/dashboard/workspace-year-settings";
 import { WorkspaceMembersSettings } from "@/components/dashboard/workspace-members-settings";
 
 const sections: SettingsSection[] = [
@@ -24,6 +25,7 @@ const sections: SettingsSection[] = [
   { id: "notifications", label: "Notifications" },
   { id: "ai-provider", label: "AI provider" },
   { id: "currency", label: "Currency" },
+  { id: "year-ends", label: "Year ends" },
   { id: "vat", label: "VAT" },
   { id: "workspace-members", label: "Workspace members" },
   { id: "password", label: "Password" },
@@ -115,6 +117,10 @@ export default function SettingsPage() {
 
           <section id="currency" tabIndex={-1} className="scroll-mt-6">
             <WorkspaceCurrencySettings />
+          </section>
+
+          <section id="year-ends" tabIndex={-1} className="scroll-mt-6">
+            <WorkspaceYearSettings />
           </section>
 
           <VatSettings />

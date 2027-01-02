@@ -194,6 +194,50 @@ describe("restoring a backup from an earlier release", { skip }, () => {
     }
   });
 
+  it("defaults populated 0059 books to December on upgrade and restore, and keeps later choices", async () => {
+    const journal = JSON.parse(await readFile("db/migrations/meta/_journal.json", "utf8"));
+    const before = journal.entries.findIndex(({ tag }: { tag: string }) => tag === "0060_workspace_year_end");
+    assert.equal(journal.entries[before - 1].tag, "0059_refunds");
+    const source = await createDatabase("years");
+    const url = databaseUrl(source);
+    await migrateTo(source, before);
+    await query(url, `
+      INSERT INTO users (id, name, email) VALUES ('u', 'Ama', 'ama@example.test');
+      INSERT INTO workspaces (id, user_id, name, type, is_default, vat_quarter_ends)
+        VALUES ('a', 'u', 'Home', 'personal', true, null), ('b', 'u', 'Studio', 'business', false, 1);
+      INSERT INTO transactions (id, user_id, workspace_id, amount, date, type, category)
+        VALUES ('t', 'u', 'b', 45, '2028-02-29', 'expense', 'Supplies');
+    `);
+    const storage = () => query(url, "SELECT pg_relation_filenode('workspaces') AS node");
+    const books = (name: string) => query(databaseUrl(name),
+      "SELECT id, year_end_month, vat_quarter_ends FROM workspaces ORDER BY id");
+    const expected = [
+      { id: "a", year_end_month: 12, vat_quarter_ends: null },
+      { id: "b", year_end_month: 12, vat_quarter_ends: 1 },
+    ];
+    const old = await createDatabase("old_years");
+    const restored = restore(dump(source), old);
+    assert.equal(restored.status, 0, restored.output);
+    assert.deepEqual(await books(old), expected);
+
+    const original = await storage();
+    await migrateTo(source, journal.entries.length);
+    assert.deepEqual(await storage(), original, "no table rewrite");
+    assert.deepEqual(await books(source), expected);
+    for (const invalid of ["0", "13", "null"]) {
+      await assert.rejects(query(url, `UPDATE workspaces SET year_end_month = ${invalid}`), /constraint/);
+    }
+    await query(url, "UPDATE workspaces SET year_end_month = 2 WHERE id = 'b'");
+    const current = await createDatabase("current_years");
+    const result = restore(dump(source), current);
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(await books(current), [expected[0], { ...expected[1], year_end_month: 2 }]);
+    for (const name of [source, old, current]) {
+      assert.deepEqual(await query(databaseUrl(name), "SELECT workspace_id, amount, date::text FROM transactions"),
+        [{ workspace_id: "b", amount: "45.00", date: "2028-02-29" }]);
+    }
+  });
+
   it("refuses a damaged backup without touching the target", async () => {
     const target = await createDatabase("damaged");
     const bytes = await readFile(archive);

@@ -251,11 +251,13 @@ export const workspaces = pgTable(
     // The months VAT quarters end in: 0 for March, 1 for April, 2 for May, and
     // every third month after. Empty follows the start date.
     vatQuarterEnds: smallint("vat_quarter_ends"),
+    yearEndMonth: smallint("year_end_month").notNull().default(12),
     isDefault: boolean("is_default").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("chk_workspaces_year_end_month", sql`${t.yearEndMonth} between 1 and 12`),
     index("idx_workspaces_user").on(t.userId),
     uniqueIndex("idx_workspaces_user_name").on(t.userId, t.name),
     check(

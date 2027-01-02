@@ -186,6 +186,7 @@ export const workspaceUpdateSchema = z
     name: z.string().min(1).max(100).optional(),
     type: workspaceTypeSchema.optional(),
     currency: currencySchema.optional(),
+    yearEndMonth: z.number().int().min(1).max(12).optional(),
     envelopeBudgetingEnabled: z.boolean().optional(),
   })
   .refine(
@@ -193,6 +194,7 @@ export const workspaceUpdateSchema = z
       data.name !== undefined ||
       data.type !== undefined ||
       data.currency !== undefined ||
+      data.yearEndMonth !== undefined ||
       data.envelopeBudgetingEnabled !== undefined,
     { message: "At least one field must be provided for update" },
   );
@@ -825,6 +827,8 @@ export const analyticsPeriodSchema = z.enum([
   "quarterly",
   "year",
   "yearly",
+  "this-year",
+  "last-year",
   "custom",
 ]);
 

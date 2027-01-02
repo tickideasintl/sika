@@ -8,6 +8,7 @@ import {
   financialAccounts,
   goals,
 } from "@/db/schema";
+import { getYearEndMonth } from "./workspaces";
 import { getCostOfBorrowing } from "./debt-statements";
 import { balanceAt } from "./financial-accounts";
 import { getMonthlyTotal as getRecurringMonthlyTotal } from "./recurring-outgoings";
@@ -503,8 +504,11 @@ export async function getAnalytics(
     endDate: custom?.endDate,
     comparison: comparisonMode,
   });
-  const range = getDateRange(period, custom);
-  const previousRange = getComparisonDateRange(range, comparisonMode);
+  const workspacePeriod = period === "this-year" || period === "last-year";
+  const range = workspacePeriod
+    ? getDateRange(period, undefined, custom?.endDate, await getYearEndMonth(workspaceId))
+    : getDateRange(period, custom);
+  const previousRange = getComparisonDateRange(range, comparisonMode, period);
 
   const where = and(
     eq(transactions.workspaceId, workspaceId),

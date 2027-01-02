@@ -26,6 +26,7 @@ export interface UpdateInput {
   name?: string;
   type?: WorkspaceType;
   currency?: string;
+  yearEndMonth?: number;
   envelopeBudgetingEnabled?: boolean;
 }
 
@@ -54,6 +55,7 @@ export async function list(userId: string) {
       name: workspaces.name,
       type: workspaces.type,
       currency: workspaces.currency,
+      yearEndMonth: workspaces.yearEndMonth,
       envelopeBudgetingEnabled: workspaces.envelopeBudgetingEnabled,
       vatStartDate: workspaces.vatStartDate,
       vatOpeningBalance: workspaces.vatOpeningBalance,
@@ -79,6 +81,16 @@ export async function list(userId: string) {
       ),
     )
     .orderBy(workspaces.createdAt);
+}
+
+export async function getYearEndMonth(workspaceId: string) {
+  workspaceIdSchema.parse(workspaceId);
+  const [row] = await db
+    .select({ yearEndMonth: workspaces.yearEndMonth })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId));
+  if (!row) throw new Error("Workspace not found");
+  return row.yearEndMonth;
 }
 
 export async function getAccess(userId: string, id: string) {
@@ -239,6 +251,7 @@ export async function update(userId: string, id: string, input: UpdateInput) {
         ...(validInput.name !== undefined && { name: validInput.name }),
         ...(validInput.type !== undefined && { type: validInput.type }),
         ...(validInput.currency !== undefined && { currency: validInput.currency }),
+        ...(validInput.yearEndMonth !== undefined && { yearEndMonth: validInput.yearEndMonth }),
         ...(validInput.envelopeBudgetingEnabled !== undefined && {
           envelopeBudgetingEnabled: validInput.envelopeBudgetingEnabled,
         }),

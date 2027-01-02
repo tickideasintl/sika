@@ -1,6 +1,7 @@
 import { exchangeRate, originalAmountText } from "@sika/core/foreign-payment";
+import { workspaceYear } from "./db/helpers";
 
-export type StatementPeriod = "week" | "month" | "quarter";
+export type StatementPeriod = "week" | "month" | "quarter" | "year";
 export type StatementFormat = "csv" | "html";
 
 export type StatementRange = { startDate: string; endDate: string };
@@ -37,10 +38,15 @@ function isoDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-export function statementRange(period: StatementPeriod, date: string): StatementRange | null {
+export function statementRange(period: StatementPeriod, date: string, yearEndMonth = 12): StatementRange | null {
   if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date)) return null;
   const anchor = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(anchor.getTime()) || isoDate(anchor) !== date) return null;
+
+  if (period === "year") {
+    const range = workspaceYear(date, yearEndMonth);
+    return range.endDate.length === 10 ? range : null;
+  }
 
   if (period === "week") {
     anchor.setUTCDate(anchor.getUTCDate() - (anchor.getUTCDay() + 6) % 7);

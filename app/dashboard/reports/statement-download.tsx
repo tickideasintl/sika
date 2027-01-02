@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { apiFetchBlob } from "@/hooks/use-api";
 import { useToast } from "@/hooks/use-toast";
+import { localDateString } from "@/lib/civil-date";
 import { statementFilename, statementRange, type StatementFormat, type StatementPeriod } from "@/lib/transaction-statement";
 
 export function StatementDownload() {
@@ -17,13 +18,10 @@ export function StatementDownload() {
   const [period, setPeriod] = useState<StatementPeriod>("month");
   const [date, setDate] = useState("");
   const [downloading, setDownloading] = useState<StatementFormat | null>(null);
-  const range = statementRange(period, date);
+  const range = statementRange(period, date, activeWorkspace?.year_end_month);
 
   useEffect(() => {
-    const today = new Date();
-    const month = String(today.getMonth() + 1).padStart(2, "0");
-    const day = String(today.getDate()).padStart(2, "0");
-    setDate(`${today.getFullYear()}-${month}-${day}`);
+    setDate(localDateString());
   }, []);
 
   async function download(format: StatementFormat) {
@@ -70,6 +68,7 @@ export function StatementDownload() {
               <option value="week">Week (Monday–Sunday)</option>
               <option value="month">Calendar month</option>
               <option value="quarter">Calendar quarter</option>
+              <option value="year">Year</option>
             </select>
           </div>
           <div className="min-w-0 space-y-2">

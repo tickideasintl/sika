@@ -17,6 +17,8 @@ export type Period =
   | "quarterly"
   | "year"
   | "yearly"
+  | "this-year"
+  | "last-year"
   | "custom";
 
 export interface DateRange {
@@ -51,6 +53,17 @@ export function addUtcMonths(date: string, months: number) {
   );
 }
 
+/** Inclusive reporting year containing a civil date. Month numbers run from 1 to 12. */
+export function workspaceYear(date: string, yearEndMonth: number): DateRange {
+  const anchor = parseUtcDate(date);
+  const endYear = anchor.getUTCFullYear() + (anchor.getUTCMonth() >= yearEndMonth ? 1 : 0);
+  // The one-based end month is also the zero-based index of the following month.
+  return {
+    startDate: formatUtcDate(new Date(Date.UTC(endYear - 1, yearEndMonth, 1))),
+    endDate: formatUtcDate(new Date(Date.UTC(endYear, yearEndMonth, 0))),
+  };
+}
+
 /** The `months` whole months ending on `endDate`. */
 function trailingMonths(endDate: string, months: number): DateRange {
   return { startDate: addUtcDays(addUtcMonths(endDate, -months), 1), endDate };
@@ -82,6 +95,7 @@ export function getDateRange(
   period: Period,
   custom?: Partial<DateRange>,
   endDate = formatUtcDate(new Date()),
+  yearEndMonth = 12,
 ): DateRange {
   if (period === "custom" && custom?.startDate && custom?.endDate) {
     return { startDate: custom.startDate, endDate: custom.endDate };
@@ -90,6 +104,12 @@ export function getDateRange(
   const start = parseUtcDate(endDate);
 
   switch (period) {
+    case "this-year":
+      return { startDate: workspaceYear(endDate, yearEndMonth).startDate, endDate };
+    case "last-year": {
+      const current = workspaceYear(endDate, yearEndMonth);
+      return workspaceYear(addUtcDays(current.startDate, -1), yearEndMonth);
+    }
     case "week":
     case "weekly":
       start.setUTCDate(start.getUTCDate() - 6);
@@ -126,8 +146,13 @@ function subtractUtcYear(date: string) {
 export function getComparisonDateRange(
   range: DateRange,
   mode: ComparisonMode,
+  period?: Period,
 ): DateRange {
-  if (mode === "previous-year") {
+  // A full year ends just before the next one starts, even across a leap day.
+  if (period === "last-year") {
+    return { startDate: subtractUtcYear(range.startDate), endDate: addUtcDays(range.startDate, -1) };
+  }
+  if (period === "this-year" || mode === "previous-year") {
     return {
       startDate: subtractUtcYear(range.startDate),
       endDate: subtractUtcYear(range.endDate),

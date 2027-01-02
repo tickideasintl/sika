@@ -15,6 +15,7 @@ import { Download, Calendar, TrendingDown, TrendingUp, Wallet, PiggyBank, Sparkl
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { localDateString } from "@/lib/civil-date";
 import { belowZeroNote } from "@/lib/refund-copy";
 import { formatCurrency } from "@/lib/utils";
 import { apiFetch } from "@/hooks/use-api";
@@ -30,7 +31,7 @@ import {
   type MonthlySeriesPoint,
 } from "@/lib/report-series";
 
-type Period = "weekly" | "monthly" | "quarterly" | "yearly" | "custom";
+type Period = "weekly" | "monthly" | "quarterly" | "yearly" | "this-year" | "last-year" | "custom";
 type ComparisonMode = "previous-period" | "previous-year";
 
 interface DateRange {
@@ -106,6 +107,8 @@ const PERIOD_OPTIONS: { value: Period; label: string }[] = [
   { value: "monthly", label: "Last 30 days" },
   { value: "quarterly", label: "Last 3 months" },
   { value: "yearly", label: "Last 12 months" },
+  { value: "this-year", label: "This year" },
+  { value: "last-year", label: "Last year" },
   { value: "custom", label: "Custom range" },
 ];
 
@@ -290,6 +293,9 @@ export function AnalyticsCharts() {
     setLoading(true);
     try {
       let url = `/api/analytics?period=${period}&comparison=${comparisonMode}`;
+      if (period === "this-year" || period === "last-year") {
+        url += `&endDate=${localDateString()}`;
+      }
       if (period === "custom" && startDate && endDate) {
         url += `&startDate=${startDate}&endDate=${endDate}`;
       }
@@ -436,15 +442,14 @@ export function AnalyticsCharts() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-2">
-            <Calendar className="size-4 text-muted-foreground" />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Reporting period"
-            className="flex flex-wrap gap-1.5"
+            className="flex flex-wrap items-center gap-1.5"
           >
+            <Calendar className="mr-1 hidden size-4 text-muted-foreground sm:block" aria-hidden="true" />
             {PERIOD_OPTIONS.map((option) => {
               const active = option.value === period;
               return (
@@ -463,7 +468,6 @@ export function AnalyticsCharts() {
                 </button>
               );
             })}
-          </div>
           </div>
 
           {period === "custom" && (
@@ -489,7 +493,7 @@ export function AnalyticsCharts() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             role="group"
             aria-label="Comparison baseline"
@@ -523,7 +527,7 @@ export function AnalyticsCharts() {
 
       {periodSummary && (
         <p className="text-sm text-muted-foreground">
-          Comparing <span className="font-medium text-foreground">{periodSummary.current}</span> with <span className="font-medium text-foreground">{periodSummary.previous}</span>
+          Comparing <span className="whitespace-nowrap font-medium text-foreground">{periodSummary.current}</span> with <span className="whitespace-nowrap font-medium text-foreground">{periodSummary.previous}</span>
           {vatOn && ". VAT is left out, so these can differ from the full amounts in Transactions and statements."}
         </p>
       )}
