@@ -149,7 +149,9 @@ export function getComparisonDateRange(
   period?: Period,
 ): DateRange {
   // A full year ends just before the next one starts, even across a leap day.
-  if (period === "last-year") {
+  const completeYear = period === "this-year" &&
+    addUtcDays(range.endDate, 1) === addUtcMonths(range.startDate, 12);
+  if (period === "last-year" || completeYear) {
     return { startDate: subtractUtcYear(range.startDate), endDate: addUtcDays(range.startDate, -1) };
   }
   if (period === "this-year" || mode === "previous-year") {

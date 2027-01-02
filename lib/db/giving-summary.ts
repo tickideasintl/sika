@@ -1,14 +1,16 @@
 import { and, asc, count, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { givingDesignations, givingRecipients, transactions } from "@/db/schema";
+import { getGivingYear } from "./giving-year";
 import { workspaceIdSchema } from "./validation";
 
-export async function getAnnualSummary(workspaceId: string, year: number) {
+export async function getAnnualSummary(workspaceId: string, year?: number, today?: string) {
   workspaceIdSchema.parse(workspaceId);
-  if (!Number.isInteger(year) || year < 1900 || year > 9999) {
+  if (year !== undefined && (!Number.isInteger(year) || year < 1900 || year > 9999)) {
     throw new Error("Year must be a whole number between 1900 and 9999");
   }
 
+  const { startDate, endDate } = await getGivingYear(workspaceId, { year, today });
   const rows = await db
     .select({
       recipientId: transactions.givingRecipientId,
@@ -25,8 +27,8 @@ export async function getAnnualSummary(workspaceId: string, year: number) {
       and(
         eq(transactions.workspaceId, workspaceId),
         eq(transactions.type, "giving"),
-        gte(transactions.date, `${year}-01-01`),
-        lte(transactions.date, `${year}-12-31`),
+        gte(transactions.date, startDate),
+        lte(transactions.date, endDate),
       ),
     )
     .groupBy(
@@ -79,7 +81,9 @@ export async function getAnnualSummary(workspaceId: string, year: number) {
     amount: Math.round((recipient.amount + Number.EPSILON) * 100) / 100,
   }));
   return {
-    year,
+    year: Number(endDate.slice(0, 4)),
+    startDate,
+    endDate,
     giftCount: recipientRows.reduce((sum, row) => sum + row.giftCount, 0),
     amount:
       Math.round(

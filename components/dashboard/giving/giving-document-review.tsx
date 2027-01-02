@@ -13,11 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useApiQuery, useWorkspaceCurrency } from "@/hooks/use-api";
+import { useWorkspaceCurrency } from "@/hooks/use-api";
 import { TRANSACTION_CHANGED_EVENT } from "@/lib/client-events";
 import { formatCurrency } from "@/lib/utils";
 import type { ApiGivingDocumentReviewTransaction } from "@/types";
 import { GivingSupportingDocuments } from "./giving-supporting-documents";
+import { useGivingRange } from "./use-giving-range";
 
 interface ReviewResponse {
   period_start: string;
@@ -29,11 +30,6 @@ interface ReviewResponse {
   transactions: ApiGivingDocumentReviewTransaction[];
 }
 
-function currentYearRange() {
-  const year = new Date().getFullYear();
-  return { start: `${year}-01-01`, end: `${year}-12-31` };
-}
-
 function displayDate(value: string) {
   return new Date(`${value}T00:00:00`).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -42,18 +38,13 @@ function displayDate(value: string) {
   });
 }
 
-export function GivingDocumentReview() {
+export function GivingDocumentReview({ today }: { today: string }) {
   const currency = useWorkspaceCurrency();
-  const [initialRange] = useState(currentYearRange);
-  const [periodStart, setPeriodStart] = useState(initialRange.start);
-  const [periodEnd, setPeriodEnd] = useState(initialRange.end);
-  const [appliedRange, setAppliedRange] = useState(initialRange);
   const [page, setPage] = useState(0);
   const [selectedTransaction, setSelectedTransaction] =
     useState<ApiGivingDocumentReviewTransaction | null>(null);
-  const query = useApiQuery<ReviewResponse>(
-    `/api/giving-document-review?startDate=${appliedRange.start}&endDate=${appliedRange.end}&page=${page}`,
-  );
+  const { query, periodStart, periodEnd, setPeriodStart, setPeriodEnd, applyRange } =
+    useGivingRange<ReviewResponse>("/api/giving-document-review", today, page);
   const refresh = query.refresh;
 
   useEffect(() => {
@@ -67,9 +58,9 @@ export function GivingDocumentReview() {
     }
   }, [page, query.data?.transactions.length, query.loading]);
 
-  const applyRange = () => {
+  const applyAndResetPage = () => {
     setPage(0);
-    setAppliedRange({ start: periodStart, end: periodEnd });
+    applyRange();
   };
 
   return (
@@ -90,7 +81,7 @@ export function GivingDocumentReview() {
             <Label htmlFor="document-review-end" className="text-xs">To</Label>
             <Input id="document-review-end" type="date" value={periodEnd} min={periodStart} onChange={(event) => setPeriodEnd(event.target.value)} className="mt-1 h-9" />
           </div>
-          <Button type="button" variant="outline" size="sm" disabled={!periodStart || !periodEnd || periodEnd < periodStart} onClick={applyRange}>Apply</Button>
+          <Button type="button" variant="outline" size="sm" disabled={!periodStart || !periodEnd || periodEnd < periodStart} onClick={applyAndResetPage}>Apply</Button>
         </div>
       </div>
 

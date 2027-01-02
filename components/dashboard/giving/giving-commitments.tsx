@@ -18,6 +18,7 @@ import type {
   ApiGivingRecipient,
   GivingCommitmentFrequency,
 } from "@/types";
+import { useGivingRange } from "./use-giving-range";
 
 const NO_DESIGNATION = "__no_designation__";
 
@@ -34,25 +35,15 @@ interface ProgressResponse {
   commitments: ApiGivingCommitment[];
 }
 
-function currentYearRange() {
-  const year = new Date().getFullYear();
-  return { start: `${year}-01-01`, end: `${year}-12-31` };
-}
-
-export function GivingCommitments() {
+export function GivingCommitments({ today }: { today: string }) {
   const { toast } = useToast();
   const currency = useWorkspaceCurrency();
-  const [initialRange] = useState(currentYearRange);
-  const [periodStart, setPeriodStart] = useState(initialRange.start);
-  const [periodEnd, setPeriodEnd] = useState(initialRange.end);
-  const [appliedRange, setAppliedRange] = useState(initialRange);
   const [showIncomeContext, setShowIncomeContext] = useState(false);
   const recipientsQuery = useApiQuery<{ recipients: ApiGivingRecipient[] }>(
     "/api/giving-recipients?active=true",
   );
-  const progressQuery = useApiQuery<ProgressResponse>(
-    `/api/giving-commitments?startDate=${appliedRange.start}&endDate=${appliedRange.end}`,
-  );
+  const { query: progressQuery, periodStart, periodEnd, setPeriodStart, setPeriodEnd, applyRange } =
+    useGivingRange<ProgressResponse>("/api/giving-commitments", today);
   const recipients = recipientsQuery.data?.recipients ?? [];
   const refreshRecipients = recipientsQuery.refresh;
   const refreshProgress = progressQuery.refresh;
@@ -224,7 +215,7 @@ export function GivingCommitments() {
           <div className="flex flex-wrap items-end gap-2">
             <div><Label htmlFor="giving-period-start" className="text-xs">From</Label><Input id="giving-period-start" type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} className="mt-1 h-9" /></div>
             <div><Label htmlFor="giving-period-end" className="text-xs">To</Label><Input id="giving-period-end" type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} className="mt-1 h-9" /></div>
-            <Button variant="outline" size="sm" disabled={!periodStart || !periodEnd || periodEnd < periodStart} onClick={() => setAppliedRange({ start: periodStart, end: periodEnd })}>Apply</Button>
+            <Button variant="outline" size="sm" disabled={!periodStart || !periodEnd || periodEnd < periodStart} onClick={applyRange}>Apply</Button>
           </div>
         </div>
         {progressQuery.data && (

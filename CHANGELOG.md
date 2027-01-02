@@ -7,6 +7,13 @@ All notable changes to Sika will be documented in this file.
 ### Reports
 
 - **Set when each workspace’s year ends** in Settings. This year, Last year and yearly transaction statements follow your choice. The default is December
+- Workspace exports are now version 14 and include the month each workspace’s year ends
+
+### Giving
+
+- **Giving follows your workspace’s year.** Commitments and supporting document review open
+  on that year. The annual summary and its CSV show the dates covered. If your year ends in
+  February, choose 2027 for 1 March 2026 to 28 February 2027
 
 ### Debts
 

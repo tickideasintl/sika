@@ -195,6 +195,12 @@ describe("workspace reporting years", () => {
       const next = getDateRange("last-year", undefined, "2029-03-01", 2);
       assert.deepEqual(next, { startDate: "2028-03-01", endDate: "2029-02-28" });
       assert.deepEqual(getComparisonDateRange(next, mode, "last-year"), leap);
+      const complete = getDateRange("this-year", undefined, "2029-02-28", 2);
+      assert.deepEqual(getComparisonDateRange(complete, mode, "this-year"), leap);
+      const partial = getDateRange("this-year", undefined, "2029-02-27", 2);
+      assert.deepEqual(getComparisonDateRange(partial, mode, "this-year"), {
+        startDate: "2027-03-01", endDate: "2028-02-27",
+      });
       assert.deepEqual(getDateRange("last-year", undefined, "2029-02-28", 2), leap);
       assert.deepEqual(getComparisonDateRange(leap, mode, "last-year"), {
         startDate: "2026-03-01", endDate: "2027-02-28",

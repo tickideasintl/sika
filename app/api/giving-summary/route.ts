@@ -6,16 +6,22 @@ import { getAnnualSummary } from "@/lib/db/giving-summary";
 export async function GET(request: NextRequest) {
   try {
     const { workspaceId } = await requireAuthWithWorkspace("viewer");
-    const rawYear = request.nextUrl.searchParams.get("year") ?? String(new Date().getFullYear());
-    if (!/^\d{4}$/.test(rawYear) || Number(rawYear) < 1900) {
+    const rawYear = request.nextUrl.searchParams.get("year");
+    if (rawYear !== null && (!/^\d{4}$/.test(rawYear) || Number(rawYear) < 1900)) {
       return NextResponse.json(
         { error: "Year must be a whole number between 1900 and 9999" },
         { status: 400 },
       );
     }
-    const summary = await getAnnualSummary(workspaceId, Number(rawYear));
+    const summary = await getAnnualSummary(
+      workspaceId,
+      rawYear === null ? undefined : Number(rawYear),
+      request.nextUrl.searchParams.get("today") ?? undefined,
+    );
     return NextResponse.json({
       year: summary.year,
+      period_start: summary.startDate,
+      period_end: summary.endDate,
       gift_count: summary.giftCount,
       amount: summary.amount,
       recipients: summary.recipients.map((recipient) => ({

@@ -1,19 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthWithWorkspace } from "@/lib/auth-server";
 import { errorResponse } from "@/lib/api-errors";
+import { getGivingRange } from "@/lib/db/giving-year";
 import * as commitmentsService from "@/lib/db/giving-commitments";
-
-function currentYearRange() {
-  const year = new Date().getFullYear();
-  return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
-}
 
 export async function GET(request: NextRequest) {
   try {
     const { workspaceId } = await requireAuthWithWorkspace("viewer");
-    const defaults = currentYearRange();
-    const startDate = request.nextUrl.searchParams.get("startDate") ?? defaults.startDate;
-    const endDate = request.nextUrl.searchParams.get("endDate") ?? defaults.endDate;
+    const { startDate, endDate } = await getGivingRange(workspaceId, request.nextUrl.searchParams);
     const progress = await commitmentsService.getProgress(
       workspaceId,
       startDate,

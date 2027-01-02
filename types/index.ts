@@ -499,6 +499,8 @@ export interface ApiGivingDocumentReviewTransaction {
 
 export interface ApiAnnualGivingSummary {
   year: number
+  period_start: string
+  period_end: string
   gift_count: number
   amount: number
   recipients: Array<{

@@ -1,3 +1,8 @@
+"use client";
+
+import { Fragment, useState } from "react";
+import { useWorkspace } from "@/contexts/workspace-context";
+import { localDateString } from "@/lib/civil-date";
 import { GivingManagement } from "@/components/dashboard/giving/giving-management";
 import { GivingCommitments } from "@/components/dashboard/giving/giving-commitments";
 import { GivingDocumentReview } from "@/components/dashboard/giving/giving-document-review";
@@ -6,6 +11,9 @@ import { StewardshipAllocations } from "@/components/dashboard/giving/stewardshi
 import { PageHeader } from "@/components/dashboard/page-header";
 
 export default function GivingPage() {
+  const { activeWorkspace } = useWorkspace();
+  const [today] = useState(localDateString);
+
   return (
     <div className="flex flex-col gap-[18px] pb-4">
       <PageHeader kicker="Giving" title="Giving workspace" />
@@ -14,9 +22,11 @@ export default function GivingPage() {
         retain both its purpose and where it went.
       </p>
       <StewardshipAllocations />
-      <GivingCommitments />
-      <GivingDocumentReview />
-      <AnnualGivingSummary />
+      <Fragment key={activeWorkspace?.year_end_month}>
+        <GivingCommitments today={today} />
+        <GivingDocumentReview today={today} />
+        <AnnualGivingSummary today={today} />
+      </Fragment>
       <div className="pt-2">
         <h2 className="font-display text-base font-semibold">Recipients & funds</h2>
         <p className="mt-1 text-xs text-muted-foreground">Manage where gifts go and the funds they support.</p>
