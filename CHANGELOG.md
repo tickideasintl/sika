@@ -4,6 +4,10 @@ All notable changes to Sika will be documented in this file.
 
 ## [Unreleased]
 
+### Reports
+
+- **Set when each workspace’s year ends** in Settings. This year, Last year and yearly transaction statements follow your choice. The default is December
+
 ### Debts
 
 - **Import Capital on Tap statements** with spending across all cards, fees, and payments shown separately from points and other credits

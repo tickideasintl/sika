@@ -44,6 +44,7 @@ describe(
           id: workspaceId,
           userId,
           name: "Home & Family",
+          yearEndMonth: 2,
           type: "personal",
           currency: "GBP",
           isDefault: true,
@@ -135,7 +136,8 @@ describe(
 
         const exported = await createWorkspaceExport(workspaceId, generatedAt);
         assert.equal(exported.format, WORKSPACE_EXPORT_FORMAT);
-        assert.equal(exported.version, 13);
+        assert.equal(exported.version, 14);
+        assert.equal(exported.workspace.yearEndMonth, 2);
         assert.equal(exported.generatedAt, generatedAt.toISOString());
         assert.equal(exported.workspace.id, workspaceId);
         assert.deepEqual(Object.keys(exported.data), [...WORKSPACE_EXPORT_DATASETS]);

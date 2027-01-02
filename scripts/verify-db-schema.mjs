@@ -104,6 +104,8 @@ const REQUIRED_COLUMNS = [
   { table: "transactions", column: "rebill_vat_rate_basis_points" },
   // migration 0057 — credit notes off what clients owe
   { table: "invoices", column: "billed_costs_amount" },
+  // migration 0060 — workspace reporting year
+  { table: "workspaces", column: "year_end_month" },
 ];
 
 const REQUIRED_INDEXES = ["idx_workspace_memberships_user_workspace"];

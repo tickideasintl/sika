@@ -11,6 +11,7 @@ function toWorkspace(row: NonNullable<Awaited<ReturnType<typeof wsService.getByI
     name: row.name,
     type: row.type,
     currency: row.currency,
+    year_end_month: row.yearEndMonth,
     envelope_budgeting_enabled: row.envelopeBudgetingEnabled,
     vat_start_date: row.vatStartDate,
     vat_opening_balance: Number(row.vatOpeningBalance),
@@ -56,6 +57,7 @@ export async function PUT(
       name: body.name,
       type: body.type,
       currency: body.currency,
+      yearEndMonth: body.yearEndMonth ?? body.year_end_month,
       envelopeBudgetingEnabled:
         body.envelopeBudgetingEnabled ?? body.envelope_budgeting_enabled,
     });

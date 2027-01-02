@@ -175,3 +175,44 @@ describe("getComparisonDateRange", () => {
     );
   });
 });
+
+describe("workspace reporting years", () => {
+  it("defaults to December and starts over on the viewer's first day of January", () => {
+    assert.deepEqual(getDateRange("this-year", undefined, "2027-12-31"), {
+      startDate: "2027-01-01", endDate: "2027-12-31",
+    });
+    assert.deepEqual(getDateRange("this-year", undefined, "2028-01-01"), {
+      startDate: "2028-01-01", endDate: "2028-01-01",
+    });
+    assert.deepEqual(getDateRange("last-year", undefined, "2028-01-01"), {
+      startDate: "2027-01-01", endDate: "2027-12-31",
+    });
+  });
+
+  for (const mode of ["previous-period", "previous-year"] as const) {
+    it(`compares whole years across leap days with ${mode}`, () => {
+      const leap = { startDate: "2027-03-01", endDate: "2028-02-29" };
+      const next = getDateRange("last-year", undefined, "2029-03-01", 2);
+      assert.deepEqual(next, { startDate: "2028-03-01", endDate: "2029-02-28" });
+      assert.deepEqual(getComparisonDateRange(next, mode, "last-year"), leap);
+      assert.deepEqual(getDateRange("last-year", undefined, "2029-02-28", 2), leap);
+      assert.deepEqual(getComparisonDateRange(leap, mode, "last-year"), {
+        startDate: "2026-03-01", endDate: "2027-02-28",
+      });
+    });
+
+    it(`compares the same dates so far with ${mode}`, () => {
+      for (const [today, endDate] of [
+        ["2027-03-01", "2026-03-01"],
+        ["2027-11-05", "2026-11-05"],
+        ["2028-02-29", "2027-02-28"],
+      ]) {
+        const range = getDateRange("this-year", undefined, today, 2);
+        assert.deepEqual(range, { startDate: "2027-03-01", endDate: today });
+        assert.deepEqual(getComparisonDateRange(range, mode, "this-year"), {
+          startDate: "2026-03-01", endDate,
+        });
+      }
+    });
+  }
+});

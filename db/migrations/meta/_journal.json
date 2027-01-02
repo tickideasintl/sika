@@ -421,6 +421,13 @@
       "when": 1798233248094,
       "tag": "0059_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798882809861,
+      "tag": "0060_workspace_year_end",
+      "breakpoints": true
     }
   ]
 }

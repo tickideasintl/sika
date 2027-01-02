@@ -11,7 +11,7 @@ import {
 
 const workspaceExport: WorkspaceExport = {
   format: "sika-workspace-export",
-  version: 13,
+  version: 14,
   generatedAt: "2026-08-14T10:30:00.000Z",
   workspace: {
     id: "workspace-1",
@@ -25,6 +25,7 @@ const workspaceExport: WorkspaceExport = {
     vatOpeningBalance: "0.00",
     vatBasis: null,
     vatQuarterEnds: null,
+    yearEndMonth: 2,
     isDefault: true,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -95,6 +96,8 @@ describe("workspace ZIP archive", () => {
     assert.ok(entries["attachments.json"]);
 
     const exportedWorkspace = JSON.parse(new TextDecoder().decode(entries["workspace.json"]));
+    assert.equal(exportedWorkspace.version, 14);
+    assert.equal(exportedWorkspace.workspace.yearEndMonth, 2);
     assert.equal(exportedWorkspace.workspace.id, workspaceExport.workspace.id);
     const attachmentIndex = JSON.parse(new TextDecoder().decode(entries["attachments.json"]));
     assert.equal(attachmentIndex.format, WORKSPACE_ARCHIVE_FORMAT);

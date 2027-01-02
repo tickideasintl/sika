@@ -68,3 +68,20 @@ describe("transaction statement", () => {
     assert.match(statementHtml({ ...statement, transactions: [] }, quarter), /No transactions in this period/);
   });
 });
+
+it("covers the whole workspace year containing the selected date", () => {
+  const leap = { startDate: "2027-03-01", endDate: "2028-02-29" };
+  assert.deepEqual(statementRange("year", "2027-02-28", 2), {
+    startDate: "2026-03-01", endDate: "2027-02-28",
+  });
+  assert.deepEqual(statementRange("year", "2027-03-01", 2), leap);
+  assert.deepEqual(statementRange("year", "2028-02-29", 2), leap);
+  assert.deepEqual(statementRange("year", "2028-03-01", 2), {
+    startDate: "2028-03-01", endDate: "2029-02-28",
+  });
+  assert.deepEqual(statementRange("year", "2028-02-29"), {
+    startDate: "2028-01-01", endDate: "2028-12-31",
+  });
+  assert.equal(statementRange("year", "2027-02-29", 2), null);
+  assert.equal(statementRange("year", "9999-03-01", 2), null);
+});

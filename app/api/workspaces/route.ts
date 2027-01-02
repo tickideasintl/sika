@@ -13,6 +13,7 @@ function toWorkspace(row: WorkspaceRow) {
     name: row.name,
     type: row.type,
     currency: row.currency,
+    year_end_month: row.yearEndMonth,
     envelope_budgeting_enabled: row.envelopeBudgetingEnabled,
     vat_start_date: row.vatStartDate,
     vat_opening_balance: Number(row.vatOpeningBalance),

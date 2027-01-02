@@ -1,0 +1,2 @@
+ALTER TABLE "workspaces" ADD COLUMN "year_end_month" smallint DEFAULT 12 NOT NULL;--> statement-breakpoint
+ALTER TABLE "workspaces" ADD CONSTRAINT "chk_workspaces_year_end_month" CHECK ("workspaces"."year_end_month" between 1 and 12);
