@@ -17,10 +17,6 @@ const MODE_COPY: Record<RebillMode, { label: string; hint: string }> = {
   bundled: { label: "In retainer", hint: "Already covered by their retainer" },
 };
 
-export function rebillModeLabel(mode: RebillMode): string {
-  return MODE_COPY[mode].label;
-}
-
 export function rebillModeHint(mode: RebillMode): string {
   return MODE_COPY[mode].hint;
 }
